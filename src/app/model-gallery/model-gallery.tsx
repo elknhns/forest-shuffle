@@ -6,18 +6,17 @@ import React, { useEffect, useRef, useState } from "react";
 import type { BufferGeometry } from "three";
 
 import { species } from "../../game/engine/cards";
-import { detailedModels, type Detail, type ModelName } from "../games/[inviteCode]/forest-3d/detailed/catalog";
+import { detailedModels, otherModels, type Detail, type ModelName } from "../games/[inviteCode]/forest-3d/detailed/catalog";
 import { loadModel } from "../games/[inviteCode]/forest-3d/model-library";
 import { modelGeometry } from "../games/[inviteCode]/forest-3d/models";
 import { createContactSheet, createModelStage } from "./model-stage";
-import { sampleForest } from "./sample-forest";
+import { forestWith, sampleForest } from "./sample-forest";
 
 const ForestScene = dynamic(() => import("../games/[inviteCode]/forest-3d/forest-scene"), { ssr: false });
 
 type DetailedSpecies = keyof typeof detailedModels;
 type Version = Detail | "simple";
 
-const forest = { id: "sample", name: "the gallery", forest: sampleForest() };
 const ids = Object.keys(detailedModels) as DetailedSpecies[];
 
 async function geometriesOf(id: DetailedSpecies, version: Version): Promise<BufferGeometry[]> {
@@ -28,14 +27,20 @@ async function geometriesOf(id: DetailedSpecies, version: Version): Promise<Buff
   return loaded.filter((geometry) => geometry !== undefined);
 }
 
+/** In the address, `?forest=chaffinch,wood-ant,sapling` picks who lives in the whole forest. */
+function shownForest() {
+  const wanted = new URLSearchParams(window.location.search).get("forest")?.split(",");
+  return { id: "sample", name: "the gallery", forest: wanted ? forestWith(wanted) : sampleForest(), caveCount: 5 };
+}
+
 export function ModelGallery() {
   const [id, setId] = useState<DetailedSpecies>("birch");
-  const [whole, setWhole] = useState(false);
+  const [forest, setForest] = useState<ReturnType<typeof shownForest> | null>(null);
   const [everything, setEverything] = useState(false);
-  if (whole) {
+  if (forest) {
     return (
       <main style={{ display: "flex", flexDirection: "column", gap: 8, height: "100dvh", padding: 12 }}>
-        <div><Button onClick={() => setWhole(false)} variant="default">Back to the models</Button></div>
+        <div><Button onClick={() => setForest(null)} variant="default">Back to the models</Button></div>
         <ForestScene onInspect={() => undefined} player={forest} />
       </main>
     );
@@ -54,7 +59,7 @@ export function ModelGallery() {
         <Stack>
           <Title order={1} size="h2">Model gallery</Title>
           <Group>
-            <Button onClick={() => setWhole(true)}>Show a whole forest</Button>
+            <Button onClick={() => setForest(shownForest())}>Show a whole forest</Button>
             <Button onClick={() => setEverything(true)} variant="default">Show every model</Button>
           </Group>
           <NativeSelect
@@ -78,7 +83,7 @@ export function ModelGallery() {
 /** All models side by side. In the address, `?only=wolf,lynx` picks some and `&turn=1.5&tilt=0.9` turns them. */
 function ContactSheet() {
   const container = useRef<HTMLDivElement>(null);
-  const names = Object.values(detailedModels).flat() as ModelName[];
+  const names: ModelName[] = [...Object.values(detailedModels).flat(), ...otherModels];
   const query = new URLSearchParams(window.location.search);
   const only = query.get("only")?.split(",");
   const shown = names.filter((name) => !only || only.includes(name));

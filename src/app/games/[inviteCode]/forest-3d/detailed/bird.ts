@@ -1,8 +1,8 @@
 import { Vector3, type BufferGeometry, type Color } from "three";
 
 import type { Detail } from "./catalog";
-import { bead, eyes, finish, fur, mirrored, sculpt, simplified, skinFromSide, type Bone, type Paint, type Point } from "./sculpt";
-import { sheet, tint } from "./surface";
+import { bead, eyes, finish, fur, mirrored, sculpt, simplified, skinFromSide, smoothstep, type Bone, type Paint, type Point } from "./sculpt";
+import { mix, sheet, tint } from "./surface";
 import { limb } from "./tree-kit";
 
 type Ball = readonly [x: number, y: number, radius: number];
@@ -11,7 +11,7 @@ export type WingRow = "primary" | "secondary" | "covert" | "lesser";
 /** The recipes put the feet at this height; the finished bird is lowered to stand at 0. */
 const GROUND = 0.075;
 
-/** A perched bird that faces +x. */
+/** A bird that faces +x. */
 export type Bird = {
   scale: number;
   rump: Ball;
@@ -34,7 +34,8 @@ export type Bird = {
 
 const vane = (along: number) => Math.min(1, Math.sqrt(along * 5 + 0.05)) * (along > 0.78 ? Math.sqrt(Math.max(0, 1 - ((along - 0.78) / 0.22) ** 2)) : 1);
 
-export async function bird(shape: Bird, detail: Detail): Promise<BufferGeometry> {
+/** In flight the body is level, the legs are tucked away and the wings are spread; the chest stays where it was. */
+export async function bird(shape: Bird, detail: Detail, flying = false): Promise<BufferGeometry> {
   const { rump, chest, head, neck = 0.8, color, headColor, wing, tail, beak, legs, eye } = shape;
   const near = detail === "near";
   const [columns, rows] = near ? [4, 9] : [2, 3];
@@ -51,7 +52,7 @@ export async function bird(shape: Bird, detail: Detail): Promise<BufferGeometry>
   const toe = (forward: number, sideways: number): Bone => ({ from: ankle, to: [forward, GROUND + thick * 0.6, ankle[2] + sideways], radius: [thick * 0.95, thick * 0.6], color: toeColor, blend: 0.005 });
   const bones: Bone[] = [
     ...trunk,
-    ...mirrored([
+    ...mirrored(flying ? [] : [
       { from: hip, to: [hip[0] + 0.01, (hip[1] + ankle[1]) * 0.47, hip[2]], radius: [rump[2] * 0.62, legs.feathered ? thick * 2.4 : thick * 1.7], color, endColor: shank, blend: 0.05 },
       { from: [hip[0] + 0.01, (hip[1] + ankle[1]) * 0.5, hip[2]], to: ankle, radius: [legs.feathered ? thick * 2.4 : thick * 1.1, legs.feathered ? thick * 1.5 : thick], color: shank, blend: 0.01 },
       toe(0.07, 0),
@@ -95,7 +96,7 @@ export async function bird(shape: Bird, detail: Detail): Promise<BufferGeometry>
     }
   };
   const count = near ? 7 : 5;
-  for (let index = 0; index < count; index += 1) {
+  for (let index = 0; index < count && !flying; index += 1) {
     const t = index / (count - 1);
     lay("primary", index, onWing(0.42, 0.25 + t * 0.4), onWing(1 - t * 0.2, 0.12 + t * 0.42), wing.width * 0.13, 0.004 + (1 - t) * 0.005);
     lay("secondary", index, onWing(0.2, 0.05 + t * 0.75), onWing(0.76 - t * 0.14, 0.02 + t * 0.95), wing.width * 0.15, 0.011 + (1 - t) * 0.005);
@@ -152,6 +153,67 @@ export async function bird(shape: Bird, detail: Detail): Promise<BufferGeometry>
     ...(near ? [body, fur(body, 6500, ([x, y]) => (y < rump[1] - rump[2] ? 0 : y > hy - hr * 0.9 ? (x > hx + hr * 0.3 ? 0 : length * 0.45) : length), { lift: 0.05, width, tip: 1.04, vary: 0.13 })] : [await simplified(body, 0.2)]),
     ...pieces
   ]);
+  if (flying) {
+    return finish([levelled(model, shape), ...spreadWings(shape, near)]).translate(0, -GROUND, 0).scale(shape.scale, shape.scale, shape.scale);
+  }
   return model.translate(0, -GROUND, 0).scale(shape.scale, shape.scale, shape.scale);
 }
 
+
+/** Turns the body around its chest until it lies flat; the head moves along but keeps looking ahead. */
+function levelled(model: BufferGeometry, { rump, chest, head }: Bird): BufferGeometry {
+  const angle = -Math.atan2(chest[1] - rump[1], chest[0] - rump[0]) * 0.85;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const turn = (x: number, y: number) => [chest[0] + x * cos - y * sin, chest[1] + x * sin + y * cos];
+  const [towardsHead, headUp] = [head[0] - chest[0], head[1] - chest[1]];
+  const neck = Math.hypot(towardsHead, headUp);
+  const [headX, headY] = turn(towardsHead, headUp);
+  const [position, normal] = [model.getAttribute("position"), model.getAttribute("normal")];
+  for (let vertex = 0; vertex < position.count; vertex += 1) {
+    const [x, y] = [position.getX(vertex), position.getY(vertex)];
+    const isHead = smoothstep(0.35, 0.95, ((x - chest[0]) * towardsHead + (y - chest[1]) * headUp) / neck ** 2);
+    const [turnedX, turnedY] = turn(x - chest[0], y - chest[1]);
+    position.setXY(vertex, turnedX + (headX + x - head[0] - turnedX) * isHead, turnedY + (headY + y - head[1] - turnedY) * isHead);
+    const [nx, ny] = [normal.getX(vertex), normal.getY(vertex)];
+    normal.setXY(vertex, (nx * cos - ny * sin) * (1 - isHead) + nx * isHead, (nx * sin + ny * cos) * (1 - isHead) + ny * isHead);
+  }
+  return model;
+}
+
+/** Wings stretched out to both sides, with the same feathers as the folded ones. */
+function spreadWings({ chest, wing }: Bird, near: boolean): BufferGeometry[] {
+  const [columns, rows] = near ? [4, 9] : [2, 3];
+  const length = Math.hypot(wing.tip[0] - wing.shoulder[0], wing.tip[1] - wing.shoulder[1]) * 1.35;
+  const chord = wing.width * 1.6;
+  const shoulder: Point = [chest[0] + 0.05, chest[1] + chest[2] * 0.5, chest[2] * 0.45];
+  const wrist: Point = [shoulder[0] + 0.06, shoulder[1] + 0.03, shoulder[2] + length * 0.42];
+  const hand: Point = [wrist[0] - 0.02, wrist[1] + 0.01, wrist[2] + length * 0.16];
+  const pieces: BufferGeometry[] = [];
+  const count = near ? 9 : 6;
+  for (const side of [1, -1]) {
+    /** `angle` is 0 straight outwards and a quarter turn straight back. */
+    const feather = (row: WingRow, index: number, root: Point, angle: number, reach: number, half: number, lift: number) => {
+      const [back, out] = [-Math.sin(angle), Math.cos(angle)];
+      pieces.push(
+        sheet(
+          columns,
+          rows,
+          (u, v) => {
+            const across = (u * 2 - 1) * half * vane(v);
+            return [root[0] + back * reach * v + out * across, root[1] + lift + (1 - Math.abs(u * 2 - 1)) * half * 0.15 - v * v * reach * 0.06, (root[2] + out * reach * v - back * across) * side];
+          },
+          (u, v) => wing.color(row, index % 7, v, u * 2 - 1)
+        )
+      );
+    };
+    for (let index = 0; index < count; index += 1) {
+      const t = index / (count - 1);
+      feather("primary", index, mix(hand, wrist, t), 0.2 + t * 1.15, length * (0.5 - t * 0.13), chord * 0.17, (1 - t) * 0.006);
+      feather("secondary", index, mix(wrist, shoulder, t), 1.38 + t * 0.2, chord * 1.1, length * 0.055, 0.008 + t * 0.005);
+      feather("covert", index, mix(hand, shoulder, t), 1.2 + t * 0.35, chord * 0.62, length * 0.06, 0.017 + t * 0.004);
+      feather("lesser", index, mix(hand, shoulder, t), 1.2 + t * 0.35, chord * 0.36, length * 0.06, 0.025 + t * 0.003);
+    }
+    pieces.push(limb([shoulder, wrist, hand].map(([x, y, z]) => new Vector3(x, y + 0.012, z * side)), (along) => 0.024 * (1 - along * 0.6), near ? 12 : 4, near ? 8 : 4, () => wing.color("lesser", 4, 0.3, 0)));
+  }
+  return pieces;
+}

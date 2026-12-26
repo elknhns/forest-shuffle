@@ -38,9 +38,26 @@ describe("model library", () => {
     expect(reported).toHaveBeenCalledOnce();
   });
 
-  it("needs no download for a sapling", async () => {
+  it("shows every sapling with the same model, so it does not give its species away", async () => {
     const { lookOf } = await libraryWith(fromDisk);
-    expect(lookOf(null, "tree-1", true, vi.fn())?.smooth).toBe(false);
-    expect(fetch).not.toHaveBeenCalled();
+    const onLoaded = vi.fn();
+    lookOf(null, "tree-1", false, onLoaded);
+    await vi.waitFor(() => expect(onLoaded).toHaveBeenCalled());
+
+    expect(lookOf(null, "tree-1", false, onLoaded)!.geometry).toBe(lookOf(null, "tree-2", false, onLoaded)!.geometry);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/models/sapling-far.bin");
+  });
+
+  it("spreads the wings of a bird in the air, without changing its size", async () => {
+    const { lookOf } = await libraryWith(fromDisk);
+    const onLoaded = vi.fn();
+    lookOf("chaffinch", "bird-1", false, onLoaded);
+    await vi.waitFor(() => expect(onLoaded).toHaveBeenCalled());
+
+    const sitting = lookOf("chaffinch", "bird-1", false, onLoaded)!;
+    // Until the second model is here, it flies with folded wings.
+    expect(lookOf("chaffinch", "bird-1", false, onLoaded, true)!.geometry).toBe(sitting.geometry);
+    await vi.waitFor(() => expect(lookOf("chaffinch", "bird-1", false, onLoaded, true)!.geometry).not.toBe(sitting.geometry));
+    expect(lookOf("chaffinch", "bird-1", false, onLoaded, true)!.scale).toBe(sitting.scale);
   });
 });

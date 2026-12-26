@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { baseCards } from "./cards";
-import { layoutForest, TREE_SPACING, type Position } from "./forest-layout";
+import { CAVE, layoutForest, TREE_SPACING, type Position } from "./forest-layout";
 import { cardPicker, testTree } from "./testing";
 
 const distance = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -32,6 +32,31 @@ describe("3D forest layout", () => {
         expect(distance(position, other.position)).toBeGreaterThanOrEqual(TREE_SPACING - 0.001);
       }
     });
+  });
+
+  it("leaves the cave free, however large the forest gets", () => {
+    const forest = Array.from({ length: 40 }, (_, index) => ({ id: `t${index}`, cardId: null, slots }));
+    for (const { position } of layoutForest(forest)) {
+      expect(distance(position, CAVE.position)).toBeGreaterThan(5.4);
+    }
+  });
+
+  it("gives a single dweller room to roam, but not into the next tree or its neighbours", () => {
+    const pick = cardPicker();
+    const alone = layoutForest([testTree("t1", pick.tree("birch"), { left: [pick.dweller("european-hare", "left")] })])[0].dwellers[0];
+    expect(alone.room.out).toBeGreaterThan(0.8);
+    expect(distance(alone.position, [0, 0, 0]) + alone.room.out).toBeLessThan(TREE_SPACING / 2);
+
+    const hares = baseCards.flatMap((card) => (card.kind === "split" && card.faces.left?.species === "european-hare" ? [card.id] : []));
+    const crowd = layoutForest([testTree("t1", cardPicker().tree("birch"), { left: hares })])[0].dwellers;
+    crowd.forEach(({ room }) => expect(room.out).toBeLessThan(alone.room.out / 2));
+  });
+
+  it("sits birds lower on a sapling than on a tree", () => {
+    const pick = cardPicker();
+    const bird = [pick.dweller("bullfinch", "top")];
+    const [grown, young] = layoutForest([testTree("t1", pick.tree("oak"), { top: bird }), { id: "t2", cardId: null, slots: { ...slots, top: bird } }]);
+    expect(young.dwellers[0].position[1]).toBeLessThan(grown.dwellers[0].position[1]);
   });
 
   it("puts birds on branches, bats in the air and mushrooms on the ground", () => {

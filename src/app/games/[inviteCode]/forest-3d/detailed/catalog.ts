@@ -64,7 +64,16 @@ export const detailedModels = {
   moss: ["moss"]
 } as const satisfies Record<SpeciesId, readonly string[]>;
 
-export type ModelName = (typeof detailedModels)[keyof typeof detailedModels][number];
+/** Birds have a second model with spread wings, for while they are in the air. */
+const birds = ["great-spotted-woodpecker", "chaffinch", "bullfinch", "tawny-owl", "eurasian-jay", "goshawk"] as const satisfies SpeciesId[];
+type FlyingBird = `${(typeof birds)[number]}-flying`;
+
+/** Models that do not belong to one species. */
+export const otherModels = ["cave", "sapling", ...birds.map((bird) => `${bird}-flying` as const)] as const satisfies string[];
+
+export type ModelName = (typeof detailedModels)[keyof typeof detailedModels][number] | "cave" | "sapling" | FlyingBird;
+
+export const flyingModelFor = (species: SpeciesId): ModelName | null => birds.find((bird) => bird === species) ? (`${species}-flying` as FlyingBird) : null;
 
 export const modelUrl = (name: ModelName, detail: Detail): string => `/models/${name}-${detail}.bin`;
 

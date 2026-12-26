@@ -340,7 +340,7 @@ function fireflies(detail: Detail): BufferGeometry {
           const [angle, reach] = [index * 2.4, 0.085 + ((index * 5) % 7) * 0.008];
           return ball([-0.06 + Math.cos(angle) * reach, -0.014 + Math.sin(angle * 1.7) * 0.07, Math.sin(angle) * reach], 0.0065, tint("#fff9b8"), 0);
         })
-      ]).rotateY(turn).scale(size, size, size).translate(...at);
+      ]).rotateY(turn).scale(size * 0.55, size * 0.55, size * 0.55).translate(...at);
     })
   );
 }

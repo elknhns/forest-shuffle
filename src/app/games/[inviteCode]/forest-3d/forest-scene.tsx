@@ -9,7 +9,7 @@ import type { PlayerView } from "../../../../game/engine/view";
 import styles from "../game-board.module.css";
 import { createForestWorld, type ForestWorld } from "./world";
 
-type ForestSceneProps = { player: Pick<PlayerView, "id" | "name" | "forest">; onInspect: (faces: CardFace[]) => void };
+type ForestSceneProps = { player: Pick<PlayerView, "id" | "name" | "forest" | "caveCount">; onInspect: (faces: CardFace[]) => void };
 
 /** A 3D picture of one player's forest. Loaded on demand, because three.js is large. */
 export default function ForestScene({ player, onInspect }: ForestSceneProps) {
@@ -40,9 +40,9 @@ export default function ForestScene({ player, onInspect }: ForestSceneProps) {
     };
   }, []);
 
-  // Keep the player's own camera angle while their forest grows.
+  // Only another player's forest starts the camera over; a growing one leaves the player's own angle alone.
   useEffect(() => {
-    world.current?.show(layoutForest(player.forest), framedPlayerId.current !== player.id);
+    world.current?.show(layoutForest(player.forest), player.caveCount, framedPlayerId.current !== player.id);
     framedPlayerId.current = player.id;
   }, [player]);
 
@@ -52,7 +52,7 @@ export default function ForestScene({ player, onInspect }: ForestSceneProps) {
   const dwellerCount = player.forest.reduce((total, tree) => total + Object.values(tree.slots).flat().length, 0);
   return (
     <div
-      aria-label={`3D forest of ${player.name}: ${player.forest.length} trees and ${dwellerCount} dwellers`}
+      aria-label={`3D forest of ${player.name}: ${player.forest.length} trees and ${dwellerCount} dwellers, and a cave with ${player.caveCount} cards`}
       className={styles.scene}
       ref={container}
       role="img"

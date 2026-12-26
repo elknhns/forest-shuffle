@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, Mesh, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { BufferGeometry, CylinderGeometry, DirectionalLight, DoubleSide, FrontSide, Group, HemisphereLight, Mesh, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 /** Shows models next to each other on a turntable, all at the same height. Returns a clean-up function. */
@@ -10,7 +10,7 @@ export function createModelStage(container: HTMLElement, geometries: BufferGeome
   container.append(renderer.domElement);
 
   const scene = new Scene();
-  const material = new MeshStandardMaterial({ vertexColors: true, flatShading: !smooth, roughness: 0.9, side: smooth ? DoubleSide : undefined });
+  const material = new MeshStandardMaterial({ vertexColors: true, flatShading: !smooth, roughness: 0.9, side: smooth ? DoubleSide : FrontSide });
   const sizes = geometries.map((geometry) => {
     geometry.computeBoundingBox();
     const { min, max } = geometry.boundingBox!;

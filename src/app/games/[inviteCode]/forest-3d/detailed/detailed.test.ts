@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { species } from "../../../../../game/engine/cards";
 import { flying, TREE_SPACING } from "../../../../../game/engine/forest-layout";
-import { detailedModels, modelFor, modelUrl, type Detail, type ModelName } from "./catalog";
+import { detailedModels, modelFor, modelUrl, otherModels, type Detail, type ModelName } from "./catalog";
 import { decodeModel } from "./model-file";
 
-const names = Object.values(detailedModels).flat() as ModelName[];
-const hovering = new Set<ModelName>([...flying].flatMap((flyer) => detailedModels[flyer]));
+const names: ModelName[] = [...Object.values(detailedModels).flat(), ...otherModels];
+const hovering = new Set<ModelName>([...[...flying].flatMap((flyer) => detailedModels[flyer]), ...otherModels.filter((name) => name.endsWith("-flying"))]);
 const limits: Record<Detail, number> = { near: 90_000, far: 11_000 };
 
 async function stored(name: ModelName, detail: Detail) {

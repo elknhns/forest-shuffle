@@ -11,7 +11,7 @@ Not implemented yet: the Alpine, Woodland Edge, and Exploration expansions, and 
 - `src/game/engine` holds the rules as pure functions: `applyAction(state, playerId, action)` returns the next state.
 - `src/game/match-store.ts` stores that state and appends every action to `game_events`.
 - `src/app/games/[inviteCode]` is the waiting room and the board.
-- `src/app/games/[inviteCode]/forest-3d` draws a player's forest in 3D with three.js, for display only. Its models are generated in code. The detailed ones are baked into `public/models`: after changing a recipe in `forest-3d/detailed`, run `npm run models:bake`. In development, `/model-gallery` shows them up close.
+- `src/app/games/[inviteCode]/forest-3d` draws a player's forest in 3D with three.js, for display only. Its models are generated in code. The detailed ones are baked into `public/models`: after changing a recipe in `forest-3d/detailed`, run `npm run models:bake`. In development, `/model-gallery` shows them up close, and `/model-gallery?forest=wolf,chaffinch,sapling` fills its whole forest with the species you want to watch.
 
 Official card artwork and text are not included. The UI is designed to accept assets that the operator has permission to use.
 

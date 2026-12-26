@@ -223,13 +223,19 @@ const goshawk: Bird = {
   plumage: [0.04, 0.0085]
 };
 
-const perched = (shape: Bird) => (detail: Detail): Promise<BufferGeometry> => bird(shape, detail);
-
-export const birdBuilders = {
-  "great-spotted-woodpecker": perched(woodpecker),
-  chaffinch: perched(chaffinch),
-  bullfinch: perched(bullfinch),
-  "tawny-owl": perched(tawnyOwl),
-  "eurasian-jay": perched(jay),
-  goshawk: perched(goshawk)
+const birds = {
+  "great-spotted-woodpecker": woodpecker,
+  chaffinch,
+  bullfinch,
+  "tawny-owl": tawnyOwl,
+  "eurasian-jay": jay,
+  goshawk
 };
+type Builder = (detail: Detail) => Promise<BufferGeometry>;
+
+export const birdBuilders = Object.fromEntries(
+  Object.entries(birds).flatMap(([name, shape]) => [
+    [name, (detail: Detail) => bird(shape, detail)],
+    [`${name}-flying`, (detail: Detail) => bird(shape, detail, true)]
+  ])
+) as Record<keyof typeof birds | `${keyof typeof birds}-flying`, Builder>;

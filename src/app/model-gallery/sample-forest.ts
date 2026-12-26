@@ -1,4 +1,4 @@
-import { baseCards, treeSpecies, type Side, type SpeciesId } from "../../game/engine/cards";
+import { baseCards, sides, treeSpecies, type Side, type SpeciesId } from "../../game/engine/cards";
 import type { TreeView } from "../../game/engine/view";
 
 /** Two trees of every species with varied dwellers, and one birch full of hares. */
@@ -35,5 +35,24 @@ export function sampleForest(): TreeView[] {
         right: index % 3 === 1 ? once(deer, index) : pick(right, 2)
       }
     };
+  });
+}
+
+/** One tree for each of these species, or a sapling for "sapling", to watch them closely. */
+export function forestWith(wanted: string[]): TreeView[] {
+  const used = new Set<string>();
+  return wanted.flatMap((name, index): TreeView[] => {
+    const tree = baseCards.find((card) => card.kind === "tree" && !used.has(card.id) && (card.face.species === name || !treeSpecies.some((id) => id === name)));
+    const empty = { top: [], bottom: [], left: [], right: [] };
+    if (!tree) {
+      return [];
+    }
+    used.add(tree.id);
+    const card = baseCards.find((candidate) => candidate.kind === "split" && !used.has(candidate.id) && sides.some((side) => candidate.faces[side]?.species === name));
+    const side = card?.kind === "split" ? sides.find((candidate) => card.faces[candidate]?.species === name) : undefined;
+    if (card) {
+      used.add(card.id);
+    }
+    return [{ id: `watched-${index}`, cardId: name === "sapling" ? null : tree.id, slots: card && side ? { ...empty, [side]: [card.id] } : empty }];
   });
 }
