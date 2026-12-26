@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+
+import { baseCards } from "./cards";
+import { layoutForest, TREE_SPACING, type Position } from "./forest-layout";
+import { cardPicker, testTree } from "./testing";
+
+const distance = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const slots = { top: [], bottom: [], left: [], right: [] };
+
+describe("3D forest layout", () => {
+  it("shows one model per hare, all apart from each other and near their tree", () => {
+    const hares = baseCards.flatMap((card) => (card.kind === "split" && card.faces.left?.species === "european-hare" ? [card.id] : []));
+    const [tree] = layoutForest([testTree("t1", cardPicker().tree("birch"), { left: hares })]);
+
+    expect(hares.length).toBeGreaterThan(4);
+    expect(tree.dwellers).toHaveLength(hares.length);
+    tree.dwellers.forEach(({ position }, index) => {
+      expect(distance(position, [0, 0, 0])).toBeLessThan(TREE_SPACING / 2);
+      for (const other of tree.dwellers.slice(index + 1)) {
+        expect(distance(position, other.position)).toBeGreaterThan(0.6);
+      }
+    });
+  });
+
+  it("keeps trees apart and never moves them when the forest grows", () => {
+    const forest = Array.from({ length: 40 }, (_, index) => ({ id: `t${index}`, cardId: null, slots }));
+    const placed = layoutForest(forest);
+
+    expect(layoutForest(forest.slice(0, 7))).toEqual(placed.slice(0, 7));
+    placed.forEach(({ position }, index) => {
+      for (const other of placed.slice(index + 1)) {
+        expect(distance(position, other.position)).toBeGreaterThanOrEqual(TREE_SPACING - 0.001);
+      }
+    });
+  });
+
+  it("puts birds on branches, bats in the air and mushrooms on the ground", () => {
+    const pick = cardPicker();
+    const tree = testTree("t1", pick.tree("oak"), {
+      top: [pick.dweller("bullfinch", "top")],
+      left: [pick.dweller("barbastelle-bat", "left")],
+      bottom: [pick.dweller("fly-agaric", "bottom")]
+    });
+    const heights = Object.fromEntries(layoutForest([tree])[0].dwellers.map(({ face, position }) => [face.species, position[1]]));
+
+    expect(heights["fly-agaric"]).toBe(0);
+    expect(heights["barbastelle-bat"]).toBeGreaterThan(0);
+    expect(heights.bullfinch).toBeGreaterThan(heights["barbastelle-bat"]);
+  });
+
+  it("keeps a sapling's species hidden", () => {
+    expect(layoutForest([{ id: "t1", cardId: null, slots }])[0].face).toBeNull();
+  });
+});

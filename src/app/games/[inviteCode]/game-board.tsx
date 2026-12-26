@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge, Button, Group, Modal, Paper, Table, Text, Title } from "@mantine/core";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -13,6 +14,11 @@ import { CardArt, cardName, ForestTree } from "./card-art";
 import styles from "./game-board.module.css";
 import { PlayPanel } from "./play-panel";
 import { useGame } from "./use-game";
+
+const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), {
+  ssr: false,
+  loading: () => <Text p="lg">Growing the forest…</Text>
+});
 
 type Draft = { cardId: string; option: PlayOption | null; treeId: string | null; payment: string[] };
 
@@ -35,6 +41,7 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
   const [draft, setDraft] = useState<Draft | null>(null);
   const [caveCards, setCaveCards] = useState<string[]>([]);
   const [shownPlayerId, setShownPlayerId] = useState(view.viewerId ?? view.players[0].id);
+  const [showing3d, setShowing3d] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
 
   // Any move may invalidate what was being prepared.
@@ -158,23 +165,10 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
       </div>
 
       <div aria-label="Forests" role="region">
-        <div className={styles.players}>
-          {view.players.map((player) => (
-            <button
-              aria-pressed={player.id === shownPlayer.id}
-              className={styles.player}
-              key={player.id}
-              onClick={() => setShownPlayerId(player.id)}
-              type="button"
-            >
-              <strong>
-                {!finished && player.id === view.currentPlayerId ? "▸ " : ""}
-                {player.id === view.viewerId ? `${player.name} (you)` : player.name}
-              </strong>
-              <span>{points(player)} · {player.handCount} in hand · {player.caveCount} in cave</span>
-            </button>
-          ))}
-        </div>
+        <Group align="center" justify="space-between" mb="sm">
+          <PlayerTabs onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
+          <Button onClick={() => setShowing3d(true)} variant="light">View in 3D</Button>
+        </Group>
         <div className={styles.forest} ref={forestRef}>
           {shownPlayer.forest.length === 0 ? <Text c="dimmed">No trees yet.</Text> : null}
           {shownPlayer.forest.map((tree) => (
@@ -237,7 +231,20 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
         </div>
       )}
 
-      <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
+      <Modal
+        classNames={{ body: styles.sceneBody, content: styles.sceneContent, header: styles.sceneHeader }}
+        closeOnEscape={inspected.length === 0}
+        fullScreen
+        onClose={() => setShowing3d(false)}
+        opened={showing3d}
+        title={statusMessage(view, myTurn)}
+      >
+        <PlayerTabs onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
+        <ForestScene onInspect={setInspected} player={shownPlayer} />
+        <Text c="dimmed" size="sm" ta="center">Drag to look around, scroll or pinch to zoom, click a tree or animal for its card.</Text>
+      </Modal>
+
+      <Modal centered classNames={{ content: styles.detailsContent, header: styles.sceneHeader }} onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
         {inspected.map((face) => (
           <div className={styles.inspect} key={face.image}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -250,6 +257,30 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
         ))}
       </Modal>
     </main>
+  );
+}
+
+type PlayerTabsProps = { view: GameView; shownPlayerId: string; onSelect: (playerId: string) => void };
+
+function PlayerTabs({ view, shownPlayerId, onSelect }: PlayerTabsProps) {
+  return (
+    <div className={styles.players}>
+      {view.players.map((player) => (
+        <button
+          aria-pressed={player.id === shownPlayerId}
+          className={styles.player}
+          key={player.id}
+          onClick={() => onSelect(player.id)}
+          type="button"
+        >
+          <strong>
+            {view.status === "active" && player.id === view.currentPlayerId ? "▸ " : ""}
+            {player.id === view.viewerId ? `${player.name} (you)` : player.name}
+          </strong>
+          <span>{points(player)} · {player.handCount} in hand · {player.caveCount} in cave</span>
+        </button>
+      ))}
+    </div>
   );
 }
 

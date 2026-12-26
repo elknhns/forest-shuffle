@@ -61,7 +61,7 @@
   text-align: center;
 }
 
-.players { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.players { display: flex; flex-wrap: wrap; gap: 8px; }
 .player { display: grid; padding: 8px 12px; border: 1px solid #bac5b7; border-radius: 8px; background: var(--white); text-align: left; }
 .player span { color: var(--muted); font-size: .85rem; }
 .player[aria-pressed="true"] { border-color: var(--moss); box-shadow: inset 0 0 0 1px var(--moss); }
@@ -88,6 +88,14 @@
 .board .target { border: 2px dashed var(--moss); background: #d7eadf; font-size: 1.5rem; font-weight: 700; }
 .board .target[aria-pressed="true"] { border: 3px solid var(--sun); background: #fbe6cd; }
 .stack { position: absolute; right: 2px; bottom: 2px; padding: 0 5px; border-radius: 8px; color: var(--white); background: var(--moss-dark); font-size: .8rem; font-weight: 700; }
+
+/* Mantine renders <section> and <header>, which carry landing-page spacing on this site. */
+.sceneContent.sceneContent { display: flex; flex-direction: column; padding: 0; }
+.detailsContent.detailsContent { padding: 0; }
+.sceneHeader.sceneHeader { width: 100%; min-height: 0; }
+.sceneBody { display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 0; }
+.scene { flex: 1; min-height: 0; overflow: hidden; border-radius: 12px; background: linear-gradient(#cfe3ec, #f3f0df); }
+.scene canvas { display: block; touch-action: none; }
 
 .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
 .details summary { font-weight: 700; cursor: pointer; }

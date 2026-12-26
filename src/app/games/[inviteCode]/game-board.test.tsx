@@ -6,7 +6,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { applyAction } from "../../../game/engine/engine";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
-import { viewGame } from "../../../game/engine/view";
+import type { CardFace } from "../../../game/engine/cards";
+import { viewGame, type PlayerView } from "../../../game/engine/view";
 import { GameBoard } from "./game-board";
 
 beforeAll(() => {
@@ -25,7 +26,25 @@ afterEach(() => {
 const show = (view: ReturnType<typeof viewGame>) =>
   render(<MantineProvider><GameBoard initialView={view} inviteCode="MOSS42" /></MantineProvider>);
 
+// jsdom has no WebGL, so the 3D scene is replaced by its two connections to the board.
+vi.mock("./forest-3d/forest-scene", () => ({
+  default: ({ player, onInspect }: { player: PlayerView; onInspect: (faces: CardFace[]) => void }) => (
+    <button onClick={() => onInspect([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }])}>3D forest of {player.name}</button>
+  )
+}));
+
 describe("game board", () => {
+  it("opens a separate 3D view and closes only the card details on Escape", async () => {
+    show(viewGame(testGame(), "ana"));
+    fireEvent.click(screen.getByRole("button", { name: "View in 3D" }));
+    fireEvent.click(await screen.findByRole("button", { name: "3D forest of Ana" }));
+    expect(await screen.findByText("Red Fox")).toBeTruthy();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Red Fox")).toBeNull());
+    expect(screen.getByText("3D forest of Ana")).toBeTruthy();
+  });
+
   it("plays a card by choosing a half, a spot and the payment", async () => {
     const pick = cardPicker();
     const fox = pick.dweller("red-fox", "left");
