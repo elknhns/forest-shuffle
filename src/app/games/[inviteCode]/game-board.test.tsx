@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { MantineProvider } from "@mantine/core";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { applyAction } from "../../../game/engine/engine";
+import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
+import { viewGame } from "../../../game/engine/view";
+import { GameBoard } from "./game-board";
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const show = (view: ReturnType<typeof viewGame>) =>
+  render(<MantineProvider><GameBoard initialView={view} inviteCode="MOSS42" /></MantineProvider>);
+
+describe("game board", () => {
+  it("plays a card by choosing a half, a spot and the payment", async () => {
+    const pick = cardPicker();
+    const fox = pick.dweller("red-fox", "left");
+    const payment = [pick.tree("birch"), pick.tree("beech")];
+    const forest = [testTree("t1", pick.tree("oak")), testTree("t2", pick.tree("linden"))];
+    const state = testGame({}, [fox, ...payment], forest);
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      return Response.json({ view: viewGame(applyAction(state, "ana", action), "ana") });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    show(viewGame(state, "ana"));
+
+    const play = () => screen.getByRole("button", { name: "Play card" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: /^Red Fox \// }));
+    fireEvent.click(screen.getByRole("button", { name: /^Red Fox.*Left half/ }));
+    expect(play().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Place on the left of Linden" }));
+    fireEvent.click(screen.getByRole("button", { name: "Birch" }));
+    expect(play().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Beech" }));
+    fireEvent.click(play());
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Red Fox: details" })).toBeTruthy());
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({
+      version: 1,
+      action: { type: "play", cardId: fox, as: "left", treeId: "t2", payment }
+    });
+    expect(screen.getByText("Waiting for Budi")).toBeTruthy();
+  });
+
+  it("sends the chosen cards to the cave when a Raccoon was played", async () => {
+    const pick = cardPicker();
+    const hand = [pick.tree("birch"), pick.tree("beech"), pick.tree("oak")];
+    const state = testGame({ steps: [{ type: "raccoon" }] }, hand);
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      Response.json({ view: viewGame(applyAction(state, "ana", JSON.parse(String(init.body)).action), "ana") })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    show(viewGame(state, "ana"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Birch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Put 2 in the cave" }));
+
+    await waitFor(() => expect(screen.getByText(/3 in hand · 2 in cave/)).toBeTruthy());
+  });
+
+  it("lets the player stop playing cards with a Mole", async () => {
+    const state = testGame({ steps: [{ type: "play", reason: "mole", remaining: null, deferred: [] }] }, [cardPicker().tree("birch")]);
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      Response.json({ view: viewGame(applyAction(state, "ana", JSON.parse(String(init.body)).action), "ana") })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    show(viewGame(state, "ana"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Done playing cards" }));
+    await waitFor(() => expect(screen.getByText("Waiting for Budi")).toBeTruthy());
+  });
+
+  it("does not let a waiting player act", () => {
+    const birch = cardPicker().tree("birch");
+    show(viewGame(testGame({ currentPlayer: 1 }, [birch]), "ana"));
+
+    expect((screen.getByRole("button", { name: "Draw from deck" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Birch" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("announces a shared victory", () => {
+    show(viewGame(testGame({ status: "finished" }), "ana"));
+    expect(screen.getByRole("heading", { name: "Ana and Budi share the victory" })).toBeTruthy();
+  });
+});

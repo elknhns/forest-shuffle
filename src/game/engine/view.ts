@@ -1,0 +1,78 @@
+import { scorePlayers, type PlayerScore } from "./scoring";
+import type { ForestTree, GameState, LogEntry } from "./state";
+import type { Tag } from "./cards";
+
+/** A sapling's card stays hidden, so its `cardId` is null for everyone. */
+export type TreeView = Omit<ForestTree, "cardId" | "sapling"> & { cardId: string | null };
+
+export type PlayerView = {
+  id: string;
+  name: string;
+  handCount: number;
+  caveCount: number;
+  forest: TreeView[];
+  score: PlayerScore;
+};
+
+export type PendingDecision =
+  | { type: "draw-second" }
+  | { type: "raccoon" }
+  | { type: "play"; reason: "mole" | "free"; tag: Tag | null; many: boolean };
+
+/** Everything one player may see. The deck order and other hands never leave the server. */
+export type GameView = {
+  version: number;
+  status: GameState["status"];
+  turn: number;
+  viewerId: string | null;
+  currentPlayerId: string;
+  players: PlayerView[];
+  hand: string[];
+  clearing: string[];
+  deckCount: number;
+  winterCards: number;
+  extraTurns: number;
+  pending: PendingDecision | null;
+  log: LogEntry[];
+};
+
+export function viewGame(state: GameState, viewerId: string | null): GameView {
+  const scores = scorePlayers(state.players.map(({ forest, cave }) => ({ forest, caveCount: cave.length })));
+
+  return {
+    version: state.version,
+    status: state.status,
+    turn: state.turn,
+    viewerId,
+    currentPlayerId: state.players[state.currentPlayer].id,
+    players: state.players.map((player, index) => ({
+      id: player.id,
+      name: player.name,
+      handCount: player.hand.length,
+      caveCount: player.cave.length,
+      forest: player.forest.map(({ id, cardId, sapling, slots }) => ({ id, slots, cardId: sapling ? null : cardId })),
+      score: scores[index]
+    })),
+    hand: state.players.find(({ id }) => id === viewerId)?.hand ?? [],
+    clearing: state.clearing,
+    deckCount: state.deck.length,
+    winterCards: state.winterCards,
+    extraTurns: state.extraTurns,
+    pending: pendingDecision(state),
+    log: state.log
+  };
+}
+
+function pendingDecision(state: GameState): PendingDecision | null {
+  if (state.drawing) {
+    return { type: "draw-second" };
+  }
+  const step = state.steps[0];
+  if (step?.type === "raccoon") {
+    return { type: "raccoon" };
+  }
+  if (step?.type === "play") {
+    return { type: "play", reason: step.reason, tag: step.tag ?? null, many: step.remaining === null };
+  }
+  return null;
+}

@@ -1,0 +1,420 @@
+import { baseCards, cardFace, earnsBonus, getCard, getSpecies, sides, winterCardIds, type Ability, type Card, type Side, type Tag } from "./cards";
+import { canOccupy, countSpecies, countTag, dwellersIn, hasTag } from "./forest";
+import {
+  CLEARING_LIMIT,
+  HAND_LIMIT,
+  RuleError,
+  STARTING_HAND,
+  type GameAction,
+  type GamePlayer,
+  type GameState,
+  type PlayAs,
+  type Step
+} from "./state";
+
+/** Returns an integer from 0 up to, but not including, the limit. */
+export type RandomInt = (limit: number) => number;
+
+const LOG_LENGTH = 80;
+const removedCards: Record<number, number> = { 2: 30, 3: 20, 4: 10, 5: 0 };
+
+export function createGame(seats: Array<{ id: string; name: string }>, random: RandomInt): GameState {
+  const removed = removedCards[seats.length];
+  if (removed === undefined) {
+    throw new RuleError("Forest Shuffle needs 2 to 5 players");
+  }
+
+  const deck = buildDeck(removed, random);
+  const state: GameState = {
+    rules: "base",
+    status: "active",
+    version: 1,
+    turn: 1,
+    players: seats.map(({ id, name }) => ({ id, name, hand: deck.splice(0, STARTING_HAND), forest: [], cave: [] })),
+    currentPlayer: random(seats.length),
+    deck,
+    clearing: [],
+    winterCards: 0,
+    extraTurns: 0,
+    drawing: false,
+    steps: [],
+    activeMushrooms: {},
+    nextTreeId: 1,
+    log: []
+  };
+  log(state, "starts the game");
+  return state;
+}
+
+/** The lower third holds the winter cards: one on top of it, two shuffled in. */
+function buildDeck(removed: number, random: RandomInt): string[] {
+  const cards = shuffle(baseCards.map(({ id }) => id), random).slice(removed);
+  const lowerThird = cards.splice(cards.length - Math.floor(cards.length / 3));
+  const [first, ...others] = winterCardIds;
+  return [...cards, first, ...shuffle([...lowerThird, ...others], random)];
+}
+
+function shuffle<T>(items: T[], random: RandomInt): T[] {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const other = random(index + 1);
+    [result[index], result[other]] = [result[other], result[index]];
+  }
+  return result;
+}
+
+/** Applies one player decision. The given state is never changed; an illegal action throws a RuleError. */
+export function applyAction(previous: GameState, playerId: string, action: GameAction): GameState {
+  if (previous.status === "finished") {
+    throw new RuleError("This game is over");
+  }
+  if (previous.players[previous.currentPlayer].id !== playerId) {
+    throw new RuleError("It is not your turn");
+  }
+
+  const state = structuredClone(previous);
+  state.version += 1;
+
+  if (action.type === "draw") {
+    drawAction(state, action);
+    return state;
+  }
+
+  if (action.type === "play") {
+    playAction(state, action);
+  } else if (action.type === "raccoon") {
+    raccoonAction(state, action.cardIds);
+  } else {
+    finishPlaying(state);
+  }
+
+  resolveSteps(state);
+  if (state.status === "active" && state.steps.length === 0) {
+    endTurn(state);
+  }
+  return state;
+}
+
+function currentPlayer(state: GameState): GamePlayer {
+  return state.players[state.currentPlayer];
+}
+
+function log(state: GameState, text: string): void {
+  state.log = [...state.log, { version: state.version, playerId: currentPlayer(state).id, text }].slice(-LOG_LENGTH);
+}
+
+function removeFrom(cards: string[], cardId: string, message: string): void {
+  const index = cards.indexOf(cardId);
+  if (index < 0) {
+    throw new RuleError(message);
+  }
+  cards.splice(index, 1);
+}
+
+// --- Drawing -----------------------------------------------------------------
+
+function drawAction(state: GameState, action: Extract<GameAction, { type: "draw" }>): void {
+  if (state.steps.length > 0) {
+    throw new RuleError("Finish the card you played first");
+  }
+
+  const player = currentPlayer(state);
+  if (player.hand.length >= HAND_LIMIT) {
+    throw new RuleError("You already hold 10 cards, so you must play one");
+  }
+
+  if (action.source === "clearing") {
+    removeFrom(state.clearing, action.cardId, "That card is no longer in the clearing");
+    player.hand.push(action.cardId);
+    log(state, `took ${describeCard(action.cardId)} from the clearing`);
+  } else {
+    drawCards(state, 1);
+    if (state.status === "finished") {
+      return;
+    }
+  }
+
+  const canDrawAgain = player.hand.length < HAND_LIMIT && state.deck.length + state.clearing.length > 0;
+  if (!state.drawing && canDrawAgain) {
+    state.drawing = true;
+  } else {
+    endTurn(state);
+  }
+}
+
+/** Takes the top card. Winter cards are set aside and replaced; the third one ends the game. */
+function takeTopCard(state: GameState): string | null {
+  for (;;) {
+    const cardId = state.deck.shift();
+    if (cardId === undefined) {
+      finishGame(state);
+      return null;
+    }
+    if (getCard(cardId).kind !== "winter") {
+      return cardId;
+    }
+
+    state.winterCards += 1;
+    log(state, `revealed winter card ${state.winterCards} of 3`);
+    if (state.winterCards === winterCardIds.length) {
+      finishGame(state);
+      return null;
+    }
+  }
+}
+
+function finishGame(state: GameState): void {
+  state.status = "finished";
+  state.steps = [];
+  state.drawing = false;
+  state.extraTurns = 0;
+}
+
+function drawCards(state: GameState, count: number): void {
+  const player = currentPlayer(state);
+  let drawn = 0;
+  while (drawn < count && player.hand.length < HAND_LIMIT) {
+    const cardId = takeTopCard(state);
+    if (cardId === null) {
+      break;
+    }
+    player.hand.push(cardId);
+    drawn += 1;
+  }
+  if (drawn > 0) {
+    log(state, `drew ${drawn} card${drawn === 1 ? "" : "s"} from the deck`);
+  }
+}
+
+// --- Playing cards -----------------------------------------------------------
+
+function playAction(state: GameState, action: Extract<GameAction, { type: "play" }>): void {
+  if (state.drawing) {
+    throw new RuleError("Draw your second card first");
+  }
+  const step = state.steps[0];
+  if (step && step.type !== "play") {
+    throw new RuleError("Finish the current effect first");
+  }
+
+  const free = step?.reason === "free";
+  if (free && step.tag && !matchesTag(action.cardId, action.as, step.tag)) {
+    throw new RuleError("That card cannot be played with this effect");
+  }
+
+  const cardSteps = placeCard(state, action, free);
+  if (!step) {
+    state.steps = cardSteps;
+    return;
+  }
+
+  // Everything this step plays is placed first; effects follow once the player is done.
+  step.deferred.push(...cardSteps);
+  if (step.remaining !== null) {
+    step.remaining -= 1;
+  }
+  if (step.remaining === 0) {
+    finishPlaying(state);
+  }
+}
+
+function finishPlaying(state: GameState): void {
+  const step = state.steps[0];
+  if (step?.type !== "play") {
+    throw new RuleError("There is nothing to finish");
+  }
+  state.steps = [...step.deferred, ...state.steps.slice(1)];
+}
+
+function placeCard(state: GameState, action: Extract<GameAction, { type: "play" }>, free: boolean): Step[] {
+  const player = currentPlayer(state);
+  removeFrom(player.hand, action.cardId, "That card is not in your hand");
+
+  const card = getCard(action.cardId);
+  const sapling = action.as === "sapling";
+  const face = action.as === "sapling" ? undefined : cardFace(card, action.as);
+  if (!sapling && !face) {
+    throw new RuleError("That card cannot be played this way");
+  }
+
+  const definition = face && getSpecies(face.species);
+  const cost = free ? 0 : (definition?.cost ?? 0);
+  if (action.payment.length !== cost) {
+    throw new RuleError(`Pay exactly ${cost} card${cost === 1 ? "" : "s"}`);
+  }
+  for (const paidCardId of action.payment) {
+    removeFrom(player.hand, paidCardId, "Pay with other cards from your hand");
+    state.clearing.push(paidCardId);
+  }
+
+  const isTree = action.as === "tree" || action.as === "sapling";
+  if (action.as === "tree" || action.as === "sapling") {
+    player.forest.push({
+      id: `t${state.nextTreeId}`,
+      cardId: action.cardId,
+      sapling,
+      slots: { top: [], bottom: [], left: [], right: [] }
+    });
+    state.nextTreeId += 1;
+  } else if (face) {
+    const tree = player.forest.find(({ id }) => id === action.treeId);
+    if (!tree) {
+      throw new RuleError("Choose a tree in your forest");
+    }
+    if (!canOccupy(tree, action.as, face.species)) {
+      throw new RuleError("That spot is already occupied");
+    }
+    tree.slots[action.as].push(action.cardId);
+  }
+  log(state, sapling ? "planted a sapling" : `played ${definition?.name}${free ? " for free" : ""}`);
+
+  const steps: Step[] = isTree ? [{ type: "reveal" }] : [];
+  const mushroomDraws = countMushroomDraws(state, action.cardId, action.as);
+  if (mushroomDraws > 0) {
+    steps.push({ type: "ability", ability: { type: "draw", count: mushroomDraws } });
+  }
+  if (!free && face && definition) {
+    const bonusEarned = earnsBonus(face.symbol, action.payment);
+    const abilities = [...(definition.effect ?? []), ...(bonusEarned ? (definition.bonus ?? []) : [])];
+    steps.push(...abilities.map((ability): Step => ({ type: "ability", ability })));
+  }
+  return steps;
+}
+
+function countMushroomDraws(state: GameState, cardId: string, as: PlayAs): number {
+  const mushrooms = state.activeMushrooms;
+  if (as === "tree" || as === "sapling") {
+    return mushrooms.chanterelle ?? 0;
+  }
+  return (
+    (as === "top" ? (mushrooms["penny-bun"] ?? 0) : 0) +
+    (as === "bottom" ? (mushrooms["parasol-mushroom"] ?? 0) : 0) +
+    (matchesTag(cardId, as, "paw") ? (mushrooms["fly-agaric"] ?? 0) : 0)
+  );
+}
+
+function matchesTag(cardId: string, as: PlayAs, tag: Tag): boolean {
+  const face = as === "sapling" ? undefined : cardFace(getCard(cardId), as);
+  return face !== undefined && hasTag(face, tag);
+}
+
+function raccoonAction(state: GameState, cardIds: string[]): void {
+  if (state.steps[0]?.type !== "raccoon") {
+    throw new RuleError("Play a Raccoon first");
+  }
+  const player = currentPlayer(state);
+  for (const cardId of cardIds) {
+    removeFrom(player.hand, cardId, "That card is not in your hand");
+    player.cave.push(cardId);
+  }
+  if (cardIds.length > 0) {
+    log(state, `put ${cardIds.length} card${cardIds.length === 1 ? "" : "s"} in the cave`);
+  }
+  state.steps[0] = { type: "ability", ability: { type: "draw", count: cardIds.length } };
+}
+
+// --- Effects and turn flow ---------------------------------------------------
+
+/** Resolves automatic steps until the player has a decision to make or nothing is left. */
+function resolveSteps(state: GameState): void {
+  while (state.status === "active" && state.steps.length > 0) {
+    const step = state.steps[0];
+    if (needsDecision(state, step)) {
+      return;
+    }
+
+    state.steps.shift();
+    if (step.type === "reveal") {
+      const cardId = takeTopCard(state);
+      if (cardId !== null) {
+        state.clearing.push(cardId);
+      }
+    } else if (step.type === "play") {
+      state.steps.unshift(...step.deferred);
+    } else if (step.type === "ability") {
+      const next = resolveAbility(state, step.ability);
+      if (next) {
+        state.steps.unshift(next);
+      }
+    }
+  }
+}
+
+function resolveAbility(state: GameState, ability: Ability): Step | null {
+  const player = currentPlayer(state);
+  switch (ability.type) {
+    case "draw":
+      drawCards(state, ability.count);
+      return null;
+    case "draw-per":
+      drawCards(state, ability.per === "deer" ? countTag(player.forest, "deer") : countSpecies(player.forest, ability.per));
+      return null;
+    case "extra-turn":
+      state.extraTurns += 1;
+      return null;
+    case "bear":
+      log(state, `moved ${state.clearing.length} clearing cards to the cave`);
+      player.cave.push(...state.clearing);
+      state.clearing = [];
+      return null;
+    case "raccoon":
+      return { type: "raccoon" };
+    case "free-play":
+      return { type: "play", reason: "free", tag: ability.tag, remaining: ability.any ? null : 1, deferred: [] };
+    case "mole":
+      return { type: "play", reason: "mole", remaining: null, deferred: [] };
+  }
+}
+
+function endTurn(state: GameState): void {
+  state.drawing = false;
+  if (state.clearing.length >= CLEARING_LIMIT) {
+    state.clearing = [];
+    log(state, "emptied the clearing");
+  }
+
+  if (state.extraTurns > 0) {
+    state.extraTurns -= 1;
+    log(state, "takes another turn");
+  } else {
+    state.currentPlayer = (state.currentPlayer + 1) % state.players.length;
+  }
+  state.turn += 1;
+
+  // Mushrooms work from the turn after they were played.
+  state.activeMushrooms = {};
+  for (const { face } of dwellersIn(currentPlayer(state).forest)) {
+    if (hasTag(face, "mushroom")) {
+      state.activeMushrooms[face.species] = (state.activeMushrooms[face.species] ?? 0) + 1;
+    }
+  }
+}
+
+function needsDecision(state: GameState, step: Step): boolean {
+  const player = currentPlayer(state);
+  if (step.type === "raccoon") {
+    return player.hand.length > 0;
+  }
+  if (step.type !== "play") {
+    return false;
+  }
+  return step.tag === undefined ? player.hand.length > 0 : hasFreePlay(player, step.tag);
+}
+
+function hasFreePlay(player: GamePlayer, tag: Tag): boolean {
+  return player.hand.some((cardId) =>
+    sides.some((side: Side) => {
+      const face = cardFace(getCard(cardId), side);
+      return face !== undefined && hasTag(face, tag) && player.forest.some((tree) => canOccupy(tree, side, face.species));
+    })
+  );
+}
+
+function describeCard(cardId: string): string {
+  const card: Card = getCard(cardId);
+  if (card.kind === "winter") {
+    return "a winter card";
+  }
+  const faces = card.kind === "tree" ? [card.face] : Object.values(card.faces);
+  return faces.map((face) => getSpecies(face.species).name).join(" / ");
+}

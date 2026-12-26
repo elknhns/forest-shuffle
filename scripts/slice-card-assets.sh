@@ -72,8 +72,14 @@ slice_region "$assets_root/base/hCards 2100x3262.webp" "$output_root/base-portra
 slice_region "$assets_root/base/hCards 2100x3262.webp" "$output_root/base-portrait" 85 0 2796 4 1 150 466
 slice_region "$assets_root/base/vCards 2100x3269.webp" "$output_root/base-landscape" 1 0 0 7 14 300 233
 
-# The unused portion below the five base trees is rules text, not cards.
+# The base trees fill the first row and three cards of the second one, followed
+# by the winter card (image 9). Below them are reference cards and the cave.
 slice_region "$assets_root/base/Trees 1500x2330.webp" "$output_root/base-trees" 1 0 0 5 1 300 466
+slice_region "$assets_root/base/Trees 1500x2330.webp" "$output_root/base-trees" 6 0 466 4 1 300 466
+
+# The last vCards position is the shared card back, which is also the sapling.
+slice_region "$assets_root/base/vCards 2100x3269.webp" "$output_root/base-special" 1 1800 2796 1 1 300 466
+slice_region "$assets_root/base/Trees 1500x2330.webp" "$output_root/base-special" 2 900 1864 1 1 466 300
 
 # Alpine combines two tall trees, portrait cards, and landscape cards in one
 # atlas. Each region is sliced at its native card boundary.

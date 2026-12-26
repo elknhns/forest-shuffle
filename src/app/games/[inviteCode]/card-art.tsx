@@ -1,0 +1,99 @@
+import React from "react";
+
+import { cardFace, getCard, getSpecies, saplingImage, sides, type CardFace, type Side } from "../../../game/engine/cards";
+import type { TreeView } from "../../../game/engine/view";
+import styles from "./game-board.module.css";
+
+export function cardName(cardId: string): string {
+  return cardFaces(cardId).map((face) => getSpecies(face.species).name).join(" / ");
+}
+
+export function cardFaces(cardId: string): CardFace[] {
+  const card = getCard(cardId);
+  if (card.kind === "winter") {
+    return [];
+  }
+  return card.kind === "tree" ? [card.face] : sides.flatMap((side) => cardFace(card, side) ?? []);
+}
+
+/** A whole card as it looks in a hand or in the clearing. */
+export function CardArt({ cardId }: { cardId: string }) {
+  const card = getCard(cardId);
+  const axis = card.kind === "split" ? card.axis : "single";
+  return (
+    <span className={styles.art} data-axis={axis}>
+      {cardFaces(cardId).map((face, index) => <Art key={index} src={face.image} />)}
+    </span>
+  );
+}
+
+// The sliced artwork is already small, so it is served as is.
+function Art({ src }: { src: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img alt="" draggable={false} src={src} />;
+}
+
+type ForestTreeProps = {
+  tree: TreeView;
+  /** Set while the player is choosing where to place a card. */
+  target: { side: Side; selected: boolean; onSelect: () => void } | null;
+  onInspect: (faces: CardFace[]) => void;
+};
+
+/** A tree with its dwellers tucked under the four sides, as on a real table. */
+export function ForestTree({ tree, target, onInspect }: ForestTreeProps) {
+  const treeFace = tree.cardId ? cardFaces(tree.cardId)[0] : null;
+  const name = treeFace ? getSpecies(treeFace.species).name : "Sapling";
+
+  return (
+    <div className={styles.tree} data-target={target ? "" : undefined}>
+      <button
+        aria-label={treeFace ? `${name}: details` : "Sapling"}
+        className={styles.trunk}
+        disabled={!treeFace}
+        onClick={() => treeFace && onInspect([treeFace])}
+        title={name}
+        type="button"
+      >
+        <Art src={treeFace?.image ?? saplingImage} />
+      </button>
+      {sides.map((side) => {
+        const faces = tree.slots[side].flatMap((cardId) => cardFace(getCard(cardId), side) ?? []);
+        const top = faces.at(-1);
+        if (target?.side === side) {
+          return (
+            <button
+              aria-label={`Place on the ${side} of ${name}`}
+              aria-pressed={target.selected}
+              className={`${styles.slot} ${styles.target}`}
+              data-side={side}
+              key={side}
+              onClick={target.onSelect}
+              type="button"
+            >
+              {top ? <Art src={top.image} /> : "+"}
+            </button>
+          );
+        }
+        if (!top) {
+          return null;
+        }
+        const dweller = getSpecies(top.species).name;
+        return (
+          <button
+            aria-label={`${dweller}${faces.length > 1 ? ` ×${faces.length}` : ""}: details`}
+            className={styles.slot}
+            data-side={side}
+            key={side}
+            onClick={() => onInspect([top])}
+            title={dweller}
+            type="button"
+          >
+            <Art src={top.image} />
+            {faces.length > 1 ? <span className={styles.stack}>×{faces.length}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

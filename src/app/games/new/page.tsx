@@ -20,7 +20,8 @@ import React from "react";
 
 import { getCurrentUser } from "../../../auth/server";
 import { CardAvatar } from "../../components/card-avatar";
-import { getTableStore } from "../../../game/server";
+import { getMatchStore, getTableStore } from "../../../game/server";
+import type { PlayerTable } from "../../../game/match-store";
 import { createTable, joinTable } from "./actions";
 
 export default async function NewGamePage() {
@@ -28,7 +29,10 @@ export default async function NewGamePage() {
   if (!user) {
     redirect("/login?next=%2Fgames%2Fnew");
   }
-  const publicTables = await getTableStore().listPublicWaiting(user.id);
+  const [publicTables, playerTables] = await Promise.all([
+    getTableStore().listPublicWaiting(user.id),
+    getMatchStore().listUnfinished(user.id)
+  ]);
 
   return (
     <main className="table-setup-page">
@@ -43,6 +47,27 @@ export default async function NewGamePage() {
               <Text c="dimmed" size="sm">Signed in as {user.displayName}</Text>
             </Group>
           </Group>
+
+          {playerTables.length > 0 ? (
+            <Stack gap="sm">
+              <Title order={2}>Your tables</Title>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
+                {playerTables.map((table) => (
+                  <Card key={table.inviteCode} padding="md" radius="lg" withBorder>
+                    <Group justify="space-between" wrap="nowrap">
+                      <div>
+                        <Text fw={800}>{table.playerDisplayNames.join(" · ")}</Text>
+                        <Text c="dimmed" size="sm">{playerTableStatus(table)}</Text>
+                      </div>
+                      <Button component="a" href={`/games/${table.inviteCode}`} variant={table.yourTurn ? "filled" : "light"}>
+                        {table.yourTurn ? "Play" : "Open"}
+                      </Button>
+                    </Group>
+                  </Card>
+                ))}
+              </SimpleGrid>
+            </Stack>
+          ) : null}
 
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl" verticalSpacing="xl">
             <Paper p="xl" radius="lg" shadow="sm" withBorder>
@@ -76,10 +101,10 @@ export default async function NewGamePage() {
 
                     <div>
                       <Text fw={500} size="sm">Expansions</Text>
-                      <Text c="dimmed" mb="xs" size="sm">Base game is always included.</Text>
+                      <Text c="dimmed" mb="xs" size="sm">Base game is always included. Expansion cards are not playable yet.</Text>
                       <Stack gap="xs">
-                        <Checkbox label="Alpine" name="expansions" value="alpine" />
-                        <Checkbox label="Woodland Edge" name="expansions" value="woodland-edge" />
+                        <Checkbox disabled label="Alpine" name="expansions" value="alpine" />
+                        <Checkbox disabled label="Woodland Edge" name="expansions" value="woodland-edge" />
                       </Stack>
                     </div>
 
@@ -139,6 +164,13 @@ export default async function NewGamePage() {
       </Container>
     </main>
   );
+}
+
+function playerTableStatus(table: PlayerTable): string {
+  if (table.status === "waiting") {
+    return "Waiting for players";
+  }
+  return table.yourTurn ? "Your turn" : "Waiting for another player";
 }
 
 function expansionLabel(expansion: "alpine" | "woodland-edge" | "exploration"): string {

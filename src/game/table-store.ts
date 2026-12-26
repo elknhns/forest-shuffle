@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 
-import postgres, { type Sql } from "postgres";
+import type { Sql } from "postgres";
 
 import type { ExpansionId, RoomSettings } from "./room";
 
@@ -43,7 +43,8 @@ export interface TableStore {
   create(input: NewTable): Promise<HostedTable>;
   findByInviteCode(inviteCode: string): Promise<TableSummary | null>;
   listPublicWaiting(playerId: string): Promise<PublicTable[]>;
-  join(input: { inviteCode: string; player: JoiningPlayer }): Promise<HostedTable>;
+  /** `viaInvite` is set when the player opened the table's own link, which private tables require. */
+  join(input: { inviteCode: string; player: JoiningPlayer; viaInvite?: boolean }): Promise<HostedTable>;
 }
 
 type CreatedTableRow = {
@@ -191,7 +192,7 @@ export class PostgresTableStore implements TableStore {
     }));
   }
 
-  async join(input: { inviteCode: string; player: JoiningPlayer }): Promise<HostedTable> {
+  async join(input: { inviteCode: string; player: JoiningPlayer; viaInvite?: boolean }): Promise<HostedTable> {
     return this.sql.begin(async (transaction) => {
       const [table] = await transaction<JoinableTableRow[]>`
         SELECT id, invite_code, status, visibility, max_players
@@ -204,7 +205,7 @@ export class PostgresTableStore implements TableStore {
         throw new Error("This table is no longer available");
       }
 
-      if (table.visibility !== "public") {
+      if (table.visibility !== "public" && !input.viaInvite) {
         throw new Error("This private table can only be joined from its invite link");
       }
 
@@ -234,10 +235,6 @@ export class PostgresTableStore implements TableStore {
       return { inviteCode: table.invite_code };
     });
   }
-}
-
-export function createPostgresTableStore(databaseUrl: string): PostgresTableStore {
-  return new PostgresTableStore(postgres(databaseUrl, { prepare: false }));
 }
 
 function createInviteCode(): string {

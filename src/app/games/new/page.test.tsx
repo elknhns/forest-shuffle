@@ -5,7 +5,8 @@ import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getCurrentUser } from "../../../auth/server";
-import { getTableStore } from "../../../game/server";
+import { getMatchStore, getTableStore } from "../../../game/server";
+import type { PlayerTable } from "../../../game/match-store";
 import NewGamePage from "./page";
 
 vi.mock("@mantine/core", async (importOriginal) => {
@@ -24,6 +25,7 @@ vi.mock("../../../auth/server", () => ({
 }));
 
 vi.mock("../../../game/server", () => ({
+  getMatchStore: vi.fn(),
   getTableStore: vi.fn()
 }));
 
@@ -52,6 +54,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function mockPlayerTables(tables: PlayerTable[] = []) {
+  vi.mocked(getMatchStore).mockReturnValue({
+    listUnfinished: vi.fn().mockResolvedValue(tables)
+  } as unknown as ReturnType<typeof getMatchStore>);
+}
+
 describe("new-game page", () => {
   it("lets a signed-in player configure a table before hosting it", async () => {
     vi.mocked(getCurrentUser).mockResolvedValue({
@@ -64,6 +72,7 @@ describe("new-game page", () => {
       listPublicWaiting: vi.fn().mockResolvedValue([])
     } as unknown as ReturnType<typeof getTableStore>);
 
+    mockPlayerTables();
     render(<MantineProvider>{await NewGamePage()}</MantineProvider>);
 
     expect(screen.getByRole("heading", { name: "Host a table" })).toBeTruthy();
@@ -97,6 +106,7 @@ describe("new-game page", () => {
       ])
     } as unknown as ReturnType<typeof getTableStore>);
 
+    mockPlayerTables([{ inviteCode: "OAK234", status: "active", playerDisplayNames: ["Moss", "Birch"], yourTurn: true }]);
     render(<MantineProvider>{await NewGamePage()}</MantineProvider>);
 
     expect(screen.getByRole("heading", { name: "Available tables" })).toBeTruthy();
@@ -105,5 +115,7 @@ describe("new-game page", () => {
     expect(screen.getByText("Fern · Moss")).toBeTruthy();
     expect(screen.getAllByText("Alpine")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Join table" })).toBeTruthy();
+    expect(screen.getByText("Your turn")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/games/OAK234");
   });
 });
