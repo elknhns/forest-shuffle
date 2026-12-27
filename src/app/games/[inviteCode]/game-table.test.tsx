@@ -5,6 +5,7 @@ import React, { useRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { applyAction } from "../../../game/engine/engine";
+import type { EventView } from "../../../game/engine/events";
 import type { GameState } from "../../../game/engine/state";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
@@ -33,18 +34,18 @@ afterEach(() => {
 });
 
 /** What the room does around the table. */
-function Table({ view, hasPicture, struggling }: { view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
+function Table({ view, hasPicture, struggling, watching }: { watching: EventView | null; view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
   const { view: current, ...game } = useGame("MOSS42", view);
   const [visitedId, visit] = useState("ana");
   const [graphicsOpen, setGraphicsOpen] = useState(false);
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onVisit={visit} scene={handlers} visitedId={visitedId} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onVisit={visit} scene={handlers} visitedId={visitedId} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
 }
-function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false) {
+function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false, watching: EventView | null = null) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  return render(<MantineProvider><Table hasPicture={hasPicture} struggling={struggling} view={view} /></MantineProvider>);
+  return render(<MantineProvider><Table hasPicture={hasPicture} struggling={struggling} view={view} watching={watching} /></MantineProvider>);
 }
 /** A server that plays by the rules and remembers. */
 function serve(state: GameState) {
@@ -184,6 +185,21 @@ describe("game table", () => {
     expect(world.lookDown).toHaveBeenLastCalledWith(true);
     click("3D view");
     expect(screen.queryByText(/The 3D picture is slow/)).toBeNull();
+  });
+
+  it("keeps what was being prepared while everybody watches, but lets nobody act", () => {
+    const pick = cardPicker();
+    const view = viewGame(testGame({}, [pick.tree("birch"), pick.tree("beech")]), "ana");
+    const table = (watching: EventView | null) => <MantineProvider><Table hasPicture struggling={false} view={view} watching={watching} /></MantineProvider>;
+    const { rerender } = show(view);
+    click("Birch");
+    click(/^Sapling/);
+    rerender(table({ id: 1, version: 1, playerId: "budi", type: "draw", cause: "turn", cards: [{ cardId: null, from: "deck" }] }));
+    expect(screen.getByText(/draws 1 card$/)).toBeTruthy();
+    expect(button("Birch, playing").getAttribute("aria-disabled")).toBe("true");
+    expect((button("Play card") as HTMLButtonElement).disabled).toBe(true);
+    rerender(table(null));
+    expect((button("Play card") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows either the log or the graphics settings", () => {

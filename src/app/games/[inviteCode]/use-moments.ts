@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { EventView } from "../../../game/engine/events";
+import type { GameView } from "../../../game/engine/view";
+import { landingMs, queueFor, sceneMs, viewBefore, type Moment } from "./moments";
+
+/** A world that does not answer holds the game up for no longer than this. */
+const GRACE_MS = 1000;
+
+type Watched = { moment: Moment; index: number };
+type Progress = {
+  /** Everything up to this version was watched or skipped; null when the game has just been opened. */
+  seen: number | null;
+  current: Watched | null;
+  /** The event whose result is already there, although its scene goes on. */
+  landed: number | null;
+  /** The last view without anything left to watch. */
+  settled: GameView | null;
+};
+type MomentOptions = {
+  /** False while nobody can see the world yet. */
+  ready: boolean;
+  still: boolean;
+  /** Shows one event; the next one waits for it. */
+  play: (event: EventView, ms: number) => Promise<void>;
+  /** Once, after the last scene. */
+  done: () => void;
+};
+
+/** Lets everybody watch the moves one after another. `shown` is the game up to what has been watched. */
+export function useMoments<View extends GameView | null>(view: View, { ready, still, play, done }: MomentOptions): { shown: View; watching: EventView | null } {
+  const [{ seen, current, landed, settled }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null });
+  const queue = useMemo(() => (view ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, view]);
+  const event = current?.moment.events[current.index] ?? null;
+  const calls = useRef({ play, done, view });
+  useEffect(() => {
+    calls.current = { play, done, view };
+  });
+
+  const [next] = queue;
+  useEffect(() => {
+    if (!view || current) {
+      return;
+    }
+    if (next && !document.hidden) {
+      if (ready) {
+        setProgress((known) => ({ ...known, current: { moment: next, index: 0 }, landed: null }));
+      }
+    } else if (settled !== view) {
+      setProgress({ seen: view.version, current: null, landed: null, settled: view });
+    }
+  }, [current, next, ready, settled, view]);
+
+  // Nobody watches in a hidden tab, so the game is simply there when they return.
+  useEffect(() => {
+    const skip = () => {
+      const { view: present, done: finish } = calls.current;
+      if (document.hidden && present) {
+        setProgress((known) => ({ ...known, seen: present.version, current: null, landed: null, settled: present }));
+        finish();
+      }
+    };
+    document.addEventListener("visibilitychange", skip);
+    return () => document.removeEventListener("visibilitychange", skip);
+  }, []);
+
+  const eventId = event?.id;
+  useEffect(() => {
+    if (!event) {
+      return;
+    }
+    let over = false;
+    const ms = sceneMs(event, still);
+    const end = () => {
+      if (over) {
+        return;
+      }
+      over = true;
+      setProgress((known) => {
+        if (!known.current) {
+          return known;
+        }
+        const { moment, index } = known.current;
+        return index + 1 < moment.events.length ? { ...known, current: { moment, index: index + 1 }, landed: null } : { ...known, seen: moment.version, current: null, landed: null };
+      });
+    };
+    const landing = setTimeout(() => setProgress((known) => ({ ...known, landed: event.id })), landingMs(event, still));
+    const guard = setTimeout(end, ms + GRACE_MS);
+    calls.current.play(event, ms).then(end, end);
+    return () => {
+      over = true;
+      clearTimeout(landing);
+      clearTimeout(guard);
+    };
+    // The same event comes again with every new view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, still]);
+
+  // The camera only goes home once nothing else follows.
+  const wasWatching = useRef(false);
+  const busy = current !== null || queue.length > 0;
+  useEffect(() => {
+    if (wasWatching.current && !busy) {
+      calls.current.done();
+    }
+    wasWatching.current = current !== null || (wasWatching.current && busy);
+  }, [busy, current]);
+
+  const shown = useMemo(() => {
+    if (!view) {
+      return view;
+    }
+    const rest = current ? current.moment.events.slice(current.index).filter(({ id }) => id !== landed) : [];
+    const waiting = [...rest, ...queue.flatMap(({ events }) => events)];
+    const before = viewBefore(view, waiting, settled ?? undefined);
+    // The points and the end of the game wait for the very last scene.
+    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: player.score && (settled?.players.find(({ id }) => id === player.id)?.score ?? { ...player.score, groups: null }) })) } : before;
+  }, [current, landed, queue, settled, view]) as View;
+
+  return { shown, watching: event };
+}

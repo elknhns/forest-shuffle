@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { GameAction } from "../../../game/engine/state";
 import type { GameView } from "../../../game/engine/view";
 
-const POLL_MS = 3000;
+/** Often enough for everybody to watch a move at about the same time. */
+const POLL_MS = 1000;
 const OFFLINE = "The table could not be reached. Check your connection and try again.";
 
 export type Game = Omit<ReturnType<typeof useGame>, "view">;

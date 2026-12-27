@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { SignedInUser } from "../../../auth/service";
 import type { CardFace } from "../../../game/engine/cards";
+import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
@@ -17,6 +18,7 @@ import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
 import { useGame } from "./use-game";
 import { useGraphics } from "./use-graphics";
+import { useMoments } from "./use-moments";
 
 const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
 
@@ -37,7 +39,7 @@ type RoomProps = {
 
 /** One 3D world for as long as somebody is in the room. Waiting and playing both happen on top of it. */
 export function Room({ table, user, view: firstView, header }: RoomProps) {
-  const { view, ...game } = useGame(table.inviteCode, firstView);
+  const { view: present, ...game } = useGame(table.inviteCode, firstView);
   const world = useRef<ForestWorld | null>(null);
   const scene = useRef<SceneHandlers>({});
   /** After "late" the picture may still come; after "missing" it will not. */
@@ -54,6 +56,11 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
     return () => clearTimeout(timer);
   }, []);
+  const still = useStillness();
+  const play = useCallback((_event: EventView, ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)), []);
+  const goHome = useCallback(() => undefined, []);
+  // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
+  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, play, done: goHome });
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -62,7 +69,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
-  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.deckCount, open: visited === MIDDLE && mayDraw(view) } : undefined), [view, visited]);
+  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
 
   return (
     <>
@@ -72,7 +79,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
         )}
       </div>
       {view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} world={world} />
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>
@@ -92,6 +99,13 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
     </>
   );
+}
+
+/** Whether this device asks for less motion. */
+function useStillness(): boolean {
+  const [still, setStill] = useState(false);
+  useEffect(() => setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches), []);
+  return still;
 }
 
 /** Keeps the room current, so everyone enters the game once the host starts it. */

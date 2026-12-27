@@ -4,6 +4,7 @@ import { Modal } from "@mantine/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
+import type { EventView } from "../../../game/engine/events";
 import { playOptions, type PlayOption } from "../../../game/engine/options";
 import { HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
@@ -19,6 +20,7 @@ import styles from "./game-table.module.css";
 import { GraphicsButton } from "./graphics-panel";
 import { Hand, type DragPhase, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
+import { describe } from "./moments";
 import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
 import { TopBar } from "./top-bar";
 import { TurnClock } from "./turn-clock";
@@ -36,6 +38,8 @@ type GameTableProps = {
   game: Game & { view: GameView };
   visitedId: string;
   onVisit: (id: string) => void;
+  /** What everybody watches at the moment. Nobody can act meanwhile, but whatever was being prepared stays. */
+  watching: EventView | null;
   /** False when there is no 3D picture; then the cards are all there is. */
   hasPicture: boolean;
   world: React.RefObject<ForestWorld | null>;
@@ -64,7 +68,7 @@ export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: Ga
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, onCover, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, hasPicture, world, scene, onCover, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -87,7 +91,8 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
   const finished = view.status === "finished";
   const myTurn = !finished && view.currentPlayerId === view.viewerId;
   const pending = myTurn ? view.pending : null;
-  const canDraw = mayDraw(view) && !sending;
+  const busy = sending || watching !== null;
+  const canDraw = mayDraw(view) && !busy;
   const canPlay = myTurn && (pending === null || pending.type === "play");
   const choosingCave = pending?.type === "raccoon";
   const drewOne = pending?.type === "draw-second";
@@ -108,7 +113,7 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
       setWantsCards((wanted) => (wanted === false ? null : wanted));
     }
   }, [besideTree]);
-  const dragged = pulled && canPlay && view.hand.includes(pulled.cardId) ? pulled : null;
+  const dragged = pulled && canPlay && !watching && view.hand.includes(pulled.cardId) ? pulled : null;
   /** Where a tree may go right now: for the card in the air, or for the one being prepared. */
   const plantable = useMemo(() => {
     const cardId = dragged?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
@@ -245,6 +250,8 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
         onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
+      <p aria-live="polite" className={styles.caption} hidden={!watching}>{watching ? describe(watching, view) : null}</p>
+
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
@@ -265,18 +272,18 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
           {draft ? (
             <>
               <button className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</button>
-              {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || sending} onClick={() => void confirmPlay()} type="button">Play card</button> : null}
+              {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || busy} onClick={() => void confirmPlay()} type="button">Play card</button> : null}
             </>
           ) : null}
           {!draft && inMiddle && !drewOne ? <button className={`button ${styles.small}`} onClick={() => onVisit(ownId)} type="button">Back</button> : null}
           {!draft && !inMiddle && mayDraw(view) ? (
-            <button className={`button ${styles.small}`} data-main="" disabled={sending} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : "Draw cards"}</button>
+            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : "Draw cards"}</button>
           ) : null}
           {!draft && pending?.type === "play" ? (
-            <button className={`button ${styles.small}`} disabled={sending} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>
+            <button className={`button ${styles.small}`} disabled={busy} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>
           ) : null}
           {choosingCave ? (
-            <button className={`button ${styles.small}`} data-main="" disabled={sending} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
+            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
               {caveCards.length === 0 ? "Keep all cards" : `Put ${caveCards.length} in the cave`}
             </button>
           ) : null}
@@ -284,7 +291,7 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
             <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? <Results players={view.players} /> : <Hand cards={view.hand} enabled={canPlay || choosingCave} onDrag={canPlay && !draft?.option ? dragHandCard : undefined} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? <Results players={view.players} /> : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} onDrag={canPlay && !watching && !draft?.option ? dragHandCard : undefined} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
         </div>
