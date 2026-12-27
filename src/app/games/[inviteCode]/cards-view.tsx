@@ -18,10 +18,10 @@ const REACH = { x: 1.2, z: 1.75 };
 /** Where a tree may be planted, while the player is choosing. */
 export type Plots = { spots: number[]; chosen: number | null; onSelect: (spot: number) => void };
 
-type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; plots: Plots | null; /** What everybody watches being planted. */ arriving: { treeId: string; as: PlayAs } | null; onInspect: (faces: CardFace[]) => void };
+type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; /** How many winter cards were turned over; the ground turns white, the cards never do. */ winter: number; plots: Plots | null; /** What everybody watches being planted. */ arriving: { treeId: string; as: PlayAs } | null; onInspect: (faces: CardFace[]) => void };
 
 /** A forest from above, with every tree as its real cards in the place where it grows. */
-export function CardsView({ player, seat, own, target, plots, arriving, onInspect }: CardsViewProps) {
+export function CardsView({ player, seat, own, target, winter, plots, arriving, onInspect }: CardsViewProps) {
   const ground = useRef<HTMLElement>(null);
   const { soil, grass } = biomeOf(seat);
   const inCards = (spot: number) => {
@@ -49,7 +49,7 @@ export function CardsView({ player, seat, own, target, plots, arriving, onInspec
   }, [arrived, arriving?.treeId]);
 
   return (
-    <section aria-label={`Cards of ${player.name}`} className={styles.cards} data-small={player.forest.length <= 4} ref={ground} style={{ "--soil": soil.earth, "--grass": grass.lush } as React.CSSProperties}>
+    <section aria-label={`Cards of ${player.name}`} className={styles.cards} data-winter={winter} data-small={player.forest.length <= 4} ref={ground} style={{ "--soil": soil.earth, "--grass": grass.lush } as React.CSSProperties}>
       {places.length === 0 ? (
         <p className={styles.empty}>{own ? "Your land is still bare. Play a tree, or plant any card face down as a sapling." : `${player.name} has not planted anything yet.`}</p>
       ) : (

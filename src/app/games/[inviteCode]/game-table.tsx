@@ -236,13 +236,13 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
 
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
-  const hint = decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw);
+  const hint = watching ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw);
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
   return (
-    <main className={styles.table}>
+    <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3}>
       <h1 className={styles.unseen}>Forest Shuffle</h1>
-      {showingCards && cardsOf !== MIDDLE ? <CardsView arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
+      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
       {inMiddle && !(showingCards && cardsOf !== MIDDLE) ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
 
       <TopBar
@@ -252,7 +252,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
         onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
-      <p aria-live="polite" className={styles.caption} hidden={!watching}>{watching ? describe(watching, view) : null}</p>
+      <p aria-live="polite" className={styles.caption} hidden={!watching || watching.type === "winter"}>{watching && watching.type !== "winter" ? describe(watching, view) : null}</p>
 
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>

@@ -494,7 +494,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         break;
       case "winter": {
         const deck = middle.placeOf("deck");
-        flying.fly(`winter-${event.stage}`, deck, deck.clone().setY(deck.y + 3.4), { delay: FIRST_FLIGHT_MS });
+        flying.fly(`winter-${event.stage}`, deck, deck.clone().setY(deck.y + 2.6), { stays: true, delay: FIRST_FLIGHT_MS });
       }
     }
   }

@@ -4,9 +4,12 @@
 .small { min-height: 34px; padding: 0 14px; font-size: .88rem; white-space: nowrap; }
 .empty { max-width: 40ch; margin: 0; font-size: 1.05rem; }
 
+/* The blizzard takes them away; what comes after it is the final count. */
+.table[data-ending="true"] > :is(.top, .bottom, .panel) { visibility: hidden; transition: visibility 0s 1.4s; }
+
 .top { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: 8px 18px; padding: 10px 18px; pointer-events: none; }
 .top > a, .top button { pointer-events: auto; }
-.top :global(.brand) { font-size: 1.7rem; }
+.top :global(.brand) { font-size: 1.7rem; white-space: nowrap; }
 .tools { display: flex; gap: 8px; margin-left: auto; }
 .places { display: flex; gap: 6px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
 .place { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 11px; border: 0; border-radius: 9px 7px 10px 6px; background: rgb(248 251 250 / .94); }
@@ -96,7 +99,9 @@
 .deck { display: grid; place-content: center; color: var(--white); background: var(--moss-dark); text-align: center; }
 .deck span { font-size: 1.3em; font-weight: 700; }
 
-.cards { --tree: 92px; position: fixed; z-index: 1; inset: 0; display: grid; padding: 72px 24px 190px; overflow: auto; background: radial-gradient(ellipse 60% 55% at center, var(--grass) 60%, var(--soil)); animation: settle .5s ease-out; }
+.cards { --tree: 92px; position: fixed; z-index: 1; inset: 0; display: grid; padding: 72px 24px 190px; overflow: auto; background: radial-gradient(ellipse 60% 55% at center, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--grass)) 60%, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--soil))); animation: settle .5s ease-out; }
+.cards[data-winter="1"] { --snow: 45%; }
+.cards:is([data-winter="2"], [data-winter="3"]) { --snow: 92%; }
 .cards > .empty { place-self: center; padding: 10px 16px; border-radius: var(--cut); background: rgb(248 251 250 / .94); }
 .cards[data-small="true"] { --tree: 118px; }
 .map { position: relative; margin: auto; }
@@ -141,6 +146,11 @@
 .results h2 { font-size: 2.2rem; text-align: center; }
 .results ol { width: 100%; margin: 0 0 6px; padding-left: 1.4em; }
 .results b { float: right; }
+
+/* A full table needs the room of the title. */
+@media (max-width: 1360px) {
+  .top:has(.place:nth-child(6)) :is(:global(.brand), .visited) { display: none; }
+}
 
 @media (max-width: 760px) {
   .caption { top: 100px; }

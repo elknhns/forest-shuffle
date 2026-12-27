@@ -19,6 +19,7 @@ import styles from "./room.module.css";
 import { useGame } from "./use-game";
 import { useGraphics } from "./use-graphics";
 import { useMoments } from "./use-moments";
+import { WinterOverlay } from "./winter-overlay";
 
 const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
 
@@ -100,6 +101,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       )}
       {showingGraphics && graphics && picture !== "missing" ? <GraphicsPanel graphics={graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingGraphics(false)} /> : null}
       {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
+      <WinterOverlay stage={watching?.type === "winter" ? watching.stage : null} still={still} />
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
     </>
   );
