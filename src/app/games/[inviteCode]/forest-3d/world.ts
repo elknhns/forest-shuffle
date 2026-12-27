@@ -53,6 +53,8 @@ const APPROACH_MS = 5200;
 const APPROACH = { from: 3.4, to: 0.78 };
 /** A showcase looks from lower down and above the trees, which leaves room for a title in the sky. */
 const SHOWCASE = { height: 0.62, lift: 2.2 };
+/** Whatever stands this near to the middle of a spot belongs to its tree; half the way to the next one. */
+const TREE_REACH = 3.6;
 const CLICK_TOLERANCE_PX = 6;
 /** After a longer silence than this, nobody was looking and there is nothing to judge. */
 const SILENCE_MS = 3000;
@@ -583,15 +585,22 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return null;
     }
     raycaster.setFromCamera(pointerAt(clientX, clientY), camera);
+    const awayFrom = (from: Vector3) => (spot: number) => {
+      const [x, z] = placeOf(spot);
+      return Math.hypot(x - from.x, z - from.z);
+    };
+    // Whoever points at the crown of a tree means that tree, not the ground far behind it.
+    const [hit] = raycaster.intersectObjects([...island.items.values()].map(({ mesh }) => mesh), false);
+    const stands = hit && island.group.worldToLocal(hit.object.getWorldPosition(new Vector3()));
+    const tree = stands && marked.find((spot) => awayFrom(stands)(spot) < TREE_REACH);
+    if (tree !== undefined) {
+      return tree;
+    }
     const at = raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), 0), new Vector3());
     if (!at) {
       return null;
     }
-    island.group.worldToLocal(at);
-    const away = (spot: number) => {
-      const [x, z] = placeOf(spot);
-      return Math.hypot(x - at.x, z - at.z);
-    };
+    const away = awayFrom(island.group.worldToLocal(at));
     return island.contains(at.x, at.z) ? marked.reduce((best, spot) => (away(spot) < away(best) ? spot : best)) : null;
   }
 

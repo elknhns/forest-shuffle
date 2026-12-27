@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
+import { spotsOf } from "../../../game/engine/forest-spots";
 import { playOptions, type PlayOption } from "../../../game/engine/options";
 import { HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
@@ -131,8 +132,16 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     const cardId = dragged?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
     return cardId === null ? null : (playOptions(view, cardId).find(({ spots, blocked }) => spots && !blocked)?.spots ?? null);
   }, [dragged?.cardId, draft, view]);
+  /** The trees beside which the card in the air may be dropped, by the spot on which they stand. */
+  const welcoming = useMemo(() => {
+    const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
+    const open = dragged ? playOptions(view, dragged.cardId).filter(({ blocked }) => !blocked) : [];
+    return new Map(spotsOf(forest).flatMap((place, index) => (open.some(({ treeIds }) => treeIds?.includes(forest[index].id)) ? [[place, forest[index].id] as const] : [])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragged?.cardId, ownId, view]);
+  const marks = useMemo(() => (plantable || welcoming.size > 0 ? [...(plantable ?? []), ...welcoming.keys()] : null), [plantable, welcoming]);
   const spot = dragged ? dragged.spot : (draft?.spot ?? null);
-  useEffect(() => world.current?.markSpots(plantable, spot), [plantable, spot, world]);
+  useEffect(() => world.current?.markSpots(marks, spot), [marks, spot, world]);
   useEffect(() => () => clearSpots(world), [world]);
   useEffect(() => world.current?.lookDown(showingCards), [showingCards, world]);
 
@@ -197,23 +206,36 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     }
     setPulled(null);
     if (phase === "drop" && dragged && over !== null) {
-      setDraft({ cardId, turn: view.turn, option: null, treeId: null, spot: over, payment: [] });
+      const treeId = welcoming.get(over) ?? null;
+      const dropped: Draft = { cardId, turn: view.turn, option: null, treeId, spot: treeId ? null : over, payment: [] };
+      const ways = waysToPlay(dropped);
+      setDraft(treeId && ways.length === 1 ? choosing(dropped, ways[0]) : dropped);
     }
   }
 
-  function chooseOption(option: PlayOption) {
-    if (!draft) {
-      return;
-    }
-    const others = view.hand.filter((cardId) => cardId !== draft.cardId);
-    setDraft({
-      ...draft,
+  /** A card that was dropped on a tree can only be played beside that tree. */
+  function waysToPlay({ cardId, treeId }: Draft): PlayOption[] {
+    const options = playOptions(view, cardId);
+    return treeId ? options.filter(({ blocked, treeIds }) => !blocked && treeIds?.includes(treeId)) : options;
+  }
+
+  function choosing(prepared: Draft, option: PlayOption): Draft {
+    const others = view.hand.filter((cardId) => cardId !== prepared.cardId);
+    const [only, another] = option.treeIds ?? [];
+    return {
+      ...prepared,
       option,
-      treeId: option.treeIds?.length === 1 ? option.treeIds[0] : null,
-      spot: option.spots ? (option.spots.find((place) => place === draft.spot) ?? option.spots[0]) : null,
+      treeId: option.treeIds?.find((treeId) => treeId === prepared.treeId) ?? (another ? null : (only ?? null)),
+      spot: option.spots ? (option.spots.find((place) => place === prepared.spot) ?? option.spots[0]) : null,
       payment: option.cost > 0 ? suggestPayment(others, option.cost, option.face?.symbol ?? null) : []
-    });
-    onVisit(ownId);
+    };
+  }
+
+  function chooseOption(option: PlayOption) {
+    if (draft) {
+      setDraft(choosing(draft, option));
+      onVisit(ownId);
+    }
   }
 
   async function confirmPlay() {
@@ -253,7 +275,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   return (
     <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3}>
       <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle"}</h1>
-      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={finished ? 0 : view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
+      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={finished ? 0 : view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={marks && visited.id === ownId ? { spots: plantable ?? [], trees: [...welcoming.keys()], chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
       {inMiddle && !(showingCards && cardsOf !== MIDDLE) ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
 
       <TopBar
@@ -275,7 +297,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
               <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
             </div>
           ) : null}
-          {draft && !draft.option ? <PlayOptions onChoose={chooseOption} options={playOptions(view, draft.cardId)} /> : null}
+          {draft && !draft.option ? <PlayOptions onChoose={chooseOption} options={waysToPlay(draft)} /> : null}
           <p aria-live="polite" className={styles.prompt} hidden={!hint}>
             {hint}
             {bonus ? <span data-earned={bonus.earned}>{bonus.text}</span> : null}

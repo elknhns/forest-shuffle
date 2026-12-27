@@ -267,6 +267,63 @@ describe("game table", () => {
       }
     });
 
+    describe("beside a tree", () => {
+      const { state: withTree } = withFox();
+      const treeSpot = 0;
+      const drop = (name: RegExp) => {
+        Element.prototype.setPointerCapture = vi.fn();
+        const card = button(name);
+        for (const [type, x, y] of [["pointerdown", 400, 700], ["pointermove", 402, 680], ["pointermove", 420, 400], ["pointerup", 420, 400]] as const) {
+          fireEvent(card, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
+        }
+      };
+
+      it("chooses the tree on which an animal is dropped", async () => {
+        const server = serve(withTree);
+        world.spotAt.mockReturnValue(treeSpot);
+        show(viewGame(withTree, "ana"));
+        drop(/^Red Fox/);
+        expect(world.markSpots.mock.calls.some(([spots]) => spots?.includes(treeSpot) && spots.length > 1)).toBe(true);
+        // Only what fits beside this tree is offered.
+        expect(screen.queryByRole("button", { name: /^Sapling/ })).toBeNull();
+        click(/^Red Fox.*Left half/);
+        expect(button("Play card")).toBeTruthy();
+        expect(document.querySelector("[data-target] [aria-pressed=true]")).toBeTruthy();
+        expect(server.sent).toHaveLength(0);
+      });
+
+      it("asks nothing when only one half still fits there", () => {
+        const [tree, ...others] = withTree.players[0].forest;
+        const right = cardPicker().dweller("red-fox", "right");
+        const full = { ...tree, slots: { ...tree.slots, right: [right] } };
+        const [me, ...rest] = withTree.players;
+        world.spotAt.mockReturnValue(treeSpot);
+        show(viewGame({ ...withTree, players: [{ ...me, forest: [full, ...others] }, ...rest] }, "ana"));
+        drop(/^Red Fox/);
+        expect(screen.queryByRole("region", { name: "Play a card" })).toBeNull();
+        expect(button("Play card")).toBeTruthy();
+      });
+
+      it("does not offer a tree without room for the card", () => {
+        show(viewGame(state, "ana"));
+        world.spotAt.mockReturnValue(null);
+        pull();
+        expect(world.markSpots.mock.lastCall![0]).not.toContain(treeSpot);
+        pointer("pointercancel", 420, 400);
+      });
+    });
+
+    it("lets a mouse pull a card in any direction, but a finger only upwards", () => {
+      Element.prototype.setPointerCapture = vi.fn();
+      show(viewGame(state, "ana"));
+      const mouse = (type: string, x: number, y: number) => fireEvent(button("Birch"), Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }), { pointerType: "mouse" }));
+      mouse("pointerdown", 400, 700);
+      expect(Element.prototype.setPointerCapture).toHaveBeenCalled();
+      mouse("pointermove", 340, 690);
+      expect(document.querySelectorAll("[data-over]")).toHaveLength(1);
+      mouse("pointercancel", 340, 690);
+    });
+
     it("leaves a sideways movement to the hand itself", () => {
       show(viewGame(state, "ana"));
       pointer("pointerdown", 400, 700);

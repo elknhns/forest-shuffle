@@ -500,6 +500,19 @@ describe("the middle island", () => {
     expect(find("mark-1")).toBeUndefined();
   });
 
+  it("means the tree whose crown is pointed at, if that tree is marked", () => {
+    open();
+    world.markSpots([0, 1, 2, 3, 4], null);
+    draw(2000);
+    const tree = find("t0") as Mesh;
+    tree.geometry.computeBoundingBox();
+    const top = tree.localToWorld(tree.geometry.boundingBox!.getCenter(new Vector3())).project(drawn.camera as PerspectiveCamera);
+    const crown = [(top.x + 1) * 400, (1 - top.y) * 300] as const;
+    expect(world.spotAt(...crown)).toBe(0);
+    world.markSpots([1, 2, 3, 4], null);
+    expect(world.spotAt(...crown)).not.toBe(0);
+  });
+
   it("no longer shows a card that was taken", () => {
     open();
     world.table([beech], 80, true);

@@ -40,7 +40,8 @@
 .graphicsButton svg { display: none; }
 
 .bottom { position: fixed; z-index: 3; inset: auto 0 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: end; gap: 8px 16px; padding: 0 18px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
-.bottom button, .bottom form, .moves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bottom button { pointer-events: auto; }
+.moves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .views { grid-column: -2; display: flex; justify-content: flex-end; }
 .turn { margin: 0; padding: 5px 10px; border-radius: 8px; background: rgb(248 251 250 / .8); font-weight: 700; }
 .turn span { display: block; color: var(--moss-dark); }
@@ -110,6 +111,9 @@
 /* A new card comes down onto the ground; a card beside a tree only makes that tree stir. */
 .planted[data-arriving] { z-index: 1; animation: land .7s cubic-bezier(.2, .8, .3, 1.2); }
 @keyframes land { from { opacity: 0; transform: translate(-50%, -90%) scale(1.5); } }
+/* A tree that has room for the card in the air. */
+.planted[data-welcome] { outline: 2px dashed #b98207; outline-offset: 2px; border-radius: 8px; }
+.planted[data-welcome="chosen"] { outline: 4px solid var(--sun); }
 /* The card on its way to the ground, below the pointer or finger. */
 .dragged { position: fixed; z-index: 6; width: 92px; aspect-ratio: 300 / 466; border-radius: 7px; box-shadow: 0 10px 24px rgb(23 48 44 / .45); pointer-events: none; transform: translate(-50%, -100%) rotate(3deg); }
 .dragged[data-over="true"] { outline: 3px solid var(--sun); }
@@ -163,7 +167,7 @@
   .bottom { grid-template: "moves views" auto "hand hand" auto / 1fr auto; gap: 6px 10px; padding: 0 10px max(8px, env(safe-area-inset-bottom)); }
   .moves { grid-area: moves; }
   .bottom > .views { grid-area: views; }
-  .hand,   .hand { justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
+  .hand { grid-area: hand; justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
   .hand .card, .hand .card[data-role] { margin: 0 2px; }
   .hand .card { transform: none; }
   .options { flex-direction: column; align-items: stretch; width: calc(100vw - 24px); max-height: 46dvh; overflow-y: auto; }

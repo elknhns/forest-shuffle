@@ -16,7 +16,7 @@ const SCALE = { x: 0.34, z: 0.58 };
 const REACH = { x: 1.2, z: 1.75 };
 
 /** Where a tree may be planted, while the player is choosing. */
-export type Plots = { spots: number[]; chosen: number | null; onSelect: (spot: number) => void };
+export type Plots = { spots: number[]; /** Spots of trees that have room for the card in the air. */ trees: number[]; chosen: number | null; onSelect: (spot: number) => void };
 
 type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; /** How many winter cards were turned over; the ground turns white, the cards never do. */ winter: number; plots: Plots | null; /** What everybody watches being planted. */ arriving: { treeId: string; as: PlayAs } | null; onInspect: (faces: CardFace[]) => void };
 
@@ -28,7 +28,8 @@ export function CardsView({ player, seat, own, target, winter, plots, arriving, 
     const [x, z] = placeOf(spot);
     return { x: x * SCALE.x, z: z * SCALE.z };
   };
-  const planted = spotsOf(player.forest).map(inCards);
+  const taken = spotsOf(player.forest);
+  const planted = taken.map(inCards);
   const free = plots?.spots ?? [];
   const places = [...planted, ...free.map(inCards)];
   const [xs, zs] = [places.map(({ x }) => x), places.map(({ z }) => z)];
@@ -55,7 +56,7 @@ export function CardsView({ player, seat, own, target, winter, plots, arriving, 
       ) : (
         <div className={styles.map} style={{ width: `calc(var(--tree) * ${size.width})`, height: `calc(var(--tree) * ${size.height})` }}>
           {player.forest.map((tree, index) => (
-            <div className={styles.planted} data-arriving={tree.id === arriving?.treeId ? arriving.as : undefined} data-tree={tree.id} key={tree.id} style={{ left: `calc(var(--tree) * ${planted[index].x - left})`, top: `calc(var(--tree) * ${planted[index].z - top})` }}>
+            <div className={styles.planted} data-arriving={tree.id === arriving?.treeId ? arriving.as : undefined} data-spot={plots?.trees.includes(taken[index]) ? taken[index] : undefined} data-tree={tree.id} data-welcome={plots?.trees.includes(taken[index]) ? (taken[index] === plots.chosen ? "chosen" : "open") : undefined} key={tree.id} style={{ left: `calc(var(--tree) * ${planted[index].x - left})`, top: `calc(var(--tree) * ${planted[index].z - top})` }}>
               <ForestTree onInspect={onInspect} target={target(tree.id)} tree={tree} />
             </div>
           ))}
