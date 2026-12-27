@@ -139,7 +139,7 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
       <header className={styles.top}>
         <Link className="brand" href="/games">Forest Shuffle</Link>
         <PlayerTabs clock={myTurn ? null : clock} onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
-        <button className="button" onClick={() => setShowingScores(true)} type="button">Scores and log</button>
+        <button className="button" onClick={() => setShowingScores(true)} type="button">Log</button>
       </header>
 
       <section aria-label="Forests" className={styles.land}>
@@ -251,10 +251,7 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
         <p className={styles.help}>Drag to look around, scroll or pinch to zoom, click a tree or animal for its card, or another island to go there.</p>
       </Modal>
 
-      <Modal onClose={() => setShowingScores(false)} opened={showingScores} size="lg" title="Scores and log">
-        <div className={styles.scores}>
-          {view.players.map((player) => <ScoreTable key={player.id} player={player} />)}
-        </div>
+      <Modal onClose={() => setShowingScores(false)} opened={showingScores} size="lg" title="Log">
         <h2 className={styles.logTitle}>What happened</h2>
         <GameLog view={view} />
       </Modal>
@@ -314,6 +311,9 @@ function GameLog({ view, limit = Infinity }: { view: GameView; limit?: number })
 }
 
 function points(player: PlayerView): string {
+  if (player.score === null) {
+    return "";
+  }
   return `${player.score.total} point${player.score.total === 1 ? "" : "s"}`;
 }
 
@@ -359,28 +359,10 @@ function statusMessage(view: GameView, myTurn: boolean): string {
   }
 }
 
-function ScoreTable({ player }: { player: PlayerView }) {
-  return (
-    <table>
-      <caption>{player.name}</caption>
-      <tbody>
-        {player.score.lines.map((line) => (
-          <tr key={line.label}>
-            <th scope="row">{line.label} ×{line.count}</th>
-            <td>{line.points}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot>
-        <tr><th scope="row">Total</th><td>{player.score.total}</td></tr>
-      </tfoot>
-    </table>
-  );
-}
-
 function Results({ players }: { players: PlayerView[] }) {
-  const ranking = [...players].sort((a, b) => b.score.total - a.score.total);
-  const winners = ranking.filter(({ score }) => score.total === ranking[0].score.total);
+  const total = ({ score }: PlayerView) => score?.total ?? 0;
+  const ranking = [...players].sort((a, b) => total(b) - total(a));
+  const winners = ranking.filter((player) => total(player) === total(ranking[0]));
 
   return (
     <div className={styles.results}>

@@ -53,7 +53,7 @@ describe("waiting room", () => {
     await waitFor(() => expect(updateSettings).toHaveBeenCalled());
     const [inviteCode, formData] = vi.mocked(updateSettings).mock.calls[0];
     expect(inviteCode).toBe("MOSS42");
-    expect(Object.fromEntries(formData)).toEqual({ visibility: "private", maxPlayers: "5", turnSeconds: "180" });
+    expect(Object.fromEntries(formData)).toEqual({ visibility: "private", maxPlayers: "5", turnSeconds: "180", showPoints: "shown" });
   });
 
   it("never offers fewer seats than there are players", async () => {

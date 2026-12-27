@@ -126,12 +126,6 @@
 .help { margin: 0; color: var(--muted); font-size: .92rem; text-align: center; }
 .loading { padding: 20px; }
 
-.scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; align-items: start; margin-bottom: 28px; }
-.scores table { width: 100%; border-collapse: collapse; }
-.scores caption { padding-bottom: 4px; font-size: 1.1rem; font-weight: 700; text-align: left; }
-.scores th { padding: 3px 0; font-weight: 400; text-align: left; }
-.scores td { font-variant-numeric: tabular-nums; text-align: right; }
-.scores tfoot th, .scores tfoot td { padding-top: 6px; border-top: 1px solid var(--line); font-weight: 700; }
 
 .inspect { display: flex; gap: 16px; }
 .inspect img { max-width: 50%; max-height: 320px; border-radius: 8px; object-fit: contain; }

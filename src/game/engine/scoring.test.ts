@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { treeSpecies } from "./cards";
 import { scorePlayers } from "./scoring";
 import type { ForestTree } from "./state";
-import { cardPicker, testTree } from "./testing";
+import { growingForest } from "../random-forest";
+import { cardPicker, seededRandom, testTree } from "./testing";
 
 const score = (forest: ForestTree[], other: ForestTree[] = [], caveCount = 0) =>
   scorePlayers([{ forest, caveCount }, { forest: other, caveCount: 0 }])[0];
@@ -102,5 +103,27 @@ describe("scoring", () => {
     expect(points([tree], "Common Toad")).toBe(10);
     // Birch 1, Goshawk 3, Marten 5, Squeaker 1, Toads 10, Cave 7.
     expect(score([tree], [], 7).total).toBe(27);
+  });
+});
+
+describe("points by group", () => {
+  it("always adds up to the total", () => {
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const random = seededRandom(seed);
+      const forest = growingForest(40, random).at(-1)!.map(({ id, cardId, slots }) => testTree(id, cardId!, slots));
+      const [mine] = scorePlayers([{ forest, caveCount: random(9) }, { forest: [], caveCount: 0 }]);
+      expect(Object.values(mine.groups).reduce((sum, value) => sum + value, 0)).toBe(mine.total);
+    }
+  });
+
+  it("counts sets where their cards lie", () => {
+    const cards = cardPicker();
+    const tree = testTree("t1", cards.tree("horse-chestnut"), {
+      top: [cards.dweller("purple-emperor", "top")],
+      bottom: [cards.dweller("fire-salamander", "bottom")],
+      left: [cards.dweller("european-badger", "left")]
+    });
+    const other = testTree("t2", cards.tree("birch"), { top: [cards.dweller("peacock-butterfly", "top")] });
+    expect(score([tree, other], [], 3).groups).toEqual({ cave: 3, trees: 2, above: 3, below: 5, beside: 2 });
   });
 });

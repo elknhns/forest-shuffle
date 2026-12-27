@@ -1,9 +1,14 @@
-import { getSpecies, sides, treeSpecies, type SpeciesId, type TreeSpecies } from "./cards";
+import { getSpecies, sides, treeSpecies, type Side, type SpeciesId, type TreeSpecies } from "./cards";
 import { countSpecies, countTag, dwellersIn, dwellersOn, hasTag, treeSpeciesOf, type Dweller } from "./forest";
 import type { ForestTree } from "./state";
 
 export type ScoreLine = { label: string; count: number; points: number };
-export type PlayerScore = { total: number; lines: ScoreLine[] };
+/** In the order in which they are counted at the end. */
+export const scoreGroups = ["cave", "trees", "above", "below", "beside"] as const;
+export type ScoreGroup = (typeof scoreGroups)[number];
+export type PlayerScore = { total: number; lines: ScoreLine[]; groups: Record<ScoreGroup, number> };
+
+const groupOfSide: Record<Side, ScoreGroup> = { top: "above", bottom: "below", left: "beside", right: "beside" };
 
 const chestnutPoints = [0, 1, 4, 9, 16, 25, 36, 49];
 const butterflyPoints = [0, 0, 3, 6, 12, 20];
@@ -20,7 +25,9 @@ export function scorePlayers(players: Scorable[]): PlayerScore[] {
 function scorePlayer({ forest, caveCount }: Scorable, others: Scorable[]): PlayerScore {
   const dwellers = dwellersIn(forest);
   const lines = new Map<SpeciesId, ScoreLine>();
-  const add = (id: SpeciesId, points: number) => {
+  const groupOf = new Map<SpeciesId, ScoreGroup>();
+  const add = (id: SpeciesId, points: number, group: ScoreGroup) => {
+    groupOf.set(id, group);
     const line = lines.get(id) ?? { label: getSpecies(id).name, count: 0, points: 0 };
     lines.set(id, { ...line, count: line.count + 1, points: line.points + points });
   };
@@ -28,11 +35,11 @@ function scorePlayer({ forest, caveCount }: Scorable, others: Scorable[]): Playe
   for (const tree of forest) {
     const id = treeSpeciesOf(tree);
     if (id) {
-      add(id, treePoints(id, tree, forest, others));
+      add(id, treePoints(id, tree, forest, others), "trees");
     }
   }
   for (const dweller of dwellers) {
-    add(dweller.face.species, dwellerPoints(dweller, forest, dwellers, others));
+    add(dweller.face.species, dwellerPoints(dweller, forest, dwellers, others), groupOfSide[dweller.side]);
   }
 
   // Sets are worth one amount for the whole group instead of an amount per card.
@@ -46,15 +53,21 @@ function scorePlayer({ forest, caveCount }: Scorable, others: Scorable[]): Playe
   setPoints("fireflies", setValue(fireflyPoints, countSpecies(forest, "fireflies")));
   setPoints("fire-salamander", setValue(salamanderPoints, countSpecies(forest, "fire-salamander")));
 
+  const groups: Record<ScoreGroup, number> = { cave: caveCount, trees: 0, above: 0, below: 0, beside: 0 };
+  groupOf.forEach((group, id) => {
+    groups[group] += lines.get(id)?.points ?? 0;
+  });
+
   const result = [...lines.values()];
   const butterflies = butterflySets(dwellers);
   if (butterflies > 0) {
+    groups.above += butterflies;
     result.push({ label: "Butterfly sets", count: countTag(forest, "butterfly"), points: butterflies });
   }
   if (caveCount > 0) {
     result.push({ label: "Cave", count: caveCount, points: caveCount });
   }
-  return { total: result.reduce((sum, line) => sum + line.points, 0), lines: result };
+  return { total: result.reduce((sum, line) => sum + line.points, 0), lines: result, groups };
 }
 
 /** Number of trees, where each Violet Carpenter Bee adds one to the tree it occupies. */

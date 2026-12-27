@@ -180,6 +180,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
     formData.set("visibility", next.visibility);
     formData.set("maxPlayers", String(next.maxPlayers));
     formData.set("turnSeconds", String(next.turnSeconds ?? ""));
+    formData.set("showPoints", next.showPoints ? "shown" : "hidden");
     next.expansions.forEach((id) => formData.append("expansions", id));
     startSaving(async () => {
       show(next);
@@ -211,6 +212,14 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
         onChange={(turnSeconds) => change({ turnSeconds })}
         options={turnLimits.map(({ seconds, label }) => ({ value: seconds, label }))}
         value={shown.turnSeconds}
+      />
+      <Choice
+        disabled={!editable}
+        hint={shown.showPoints ? "Everyone sees everyone's total." : "Totals stay secret until the final count."}
+        label="Points during the game"
+        onChange={(points) => change({ showPoints: points === "shown" })}
+        options={[{ value: "shown", label: "Shown" }, { value: "hidden", label: "Hidden" }]}
+        value={shown.showPoints ? "shown" : "hidden"}
       />
       <fieldset>
         <legend>Expansions</legend>

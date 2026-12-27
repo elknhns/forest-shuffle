@@ -6,6 +6,8 @@ export type RoomSettings = {
   visibility: "public" | "private";
   /** How long a turn may take; null for no limit. */
   turnSeconds: number | null;
+  /** Whether everybody's points are visible during the game. */
+  showPoints: boolean;
 };
 
 export const playerCounts = [2, 3, 4, 5] as const;
@@ -21,4 +23,4 @@ export const turnLimits: ReadonlyArray<{ seconds: number | null; label: string }
 ];
 
 /** A new room is open to whoever gets the link; the host changes the rest while waiting. */
-export const defaultSettings: RoomSettings = { maxPlayers: 5, expansions: [], visibility: "private", turnSeconds: null };
+export const defaultSettings: RoomSettings = { maxPlayers: 5, expansions: [], visibility: "private", turnSeconds: null, showPoints: true };

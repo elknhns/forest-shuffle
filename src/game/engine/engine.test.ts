@@ -284,7 +284,7 @@ describe("complete games", () => {
 
       expect(game.winterCards).toBe(3);
       expect(JSON.parse(JSON.stringify(game))).toEqual(game);
-      expect(viewGame(game, null).players.every(({ score }) => Number.isInteger(score.total) && score.total >= 0)).toBe(true);
+      expect(viewGame(game, null).players.every(({ score }) => score !== null && Number.isInteger(score.total) && score.total >= 0)).toBe(true);
     }
     // Every kind of decision was exercised, not only plain turns.
     expect(Object.values(seen).every((count) => count > 20)).toBe(true);

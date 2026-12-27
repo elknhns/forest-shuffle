@@ -42,6 +42,7 @@ type GameRow = {
   expansions: unknown;
   state: GameState | null;
   turn_seconds: number | null;
+  show_points: boolean;
   /** Measured by the clock of the database, which also set the end of the turn. */
   seconds_left: number | null;
 };
@@ -65,7 +66,7 @@ export class PostgresMatchStore implements MatchStore {
       status: game.status,
       isHost: userId !== null && game.host_user_id === userId,
       isMember: seat !== undefined,
-      view: seat && game.state ? viewGame(game.state, seat.id, game.seconds_left) : null
+      view: seat && game.state ? viewGame(game.state, seat.id, { turnSecondsLeft: game.seconds_left, showPoints: game.show_points }) : null
     };
   }
 
@@ -156,7 +157,7 @@ export class PostgresMatchStore implements MatchStore {
 
       const state = applyAction(game.state, seat.id, input.action);
       const secondsLeft = await saveGame(transaction, game, seat.id, state, input.action.type, input.action);
-      return viewGame(state, seat.id, secondsLeft);
+      return viewGame(state, seat.id, { turnSecondsLeft: secondsLeft, showPoints: game.show_points });
     });
   }
 }
@@ -169,7 +170,7 @@ function selectGame(sql: Sql | TransactionSql, inviteCode: string, lock = false)
   // clock_timestamp() moves on while a transaction waits for its lock; now() does not.
   return sql<GameRow[]>`
     SELECT
-      id, host_user_id, status, expansions, state, turn_seconds,
+      id, host_user_id, status, expansions, state, turn_seconds, show_points,
       EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left
     FROM games
     WHERE invite_code = ${inviteCode.toUpperCase()}
@@ -194,6 +195,19 @@ function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]
   `;
 }
 
+/** Before a turn begins, everybody watches the move that ended the last one. */
+const SCENE_SECONDS = 5;
+
+type TurnTime = { limit: number | null; left: number | null; active: boolean; turn: "first" | "same" | "next" };
+
+/** The clock starts again with every turn, not with every move. */
+export function secondsForTurn({ limit, left, active, turn }: TurnTime): number | null {
+  if (limit === null || !active) {
+    return null;
+  }
+  return turn === "same" ? left : limit + (turn === "next" ? SCENE_SECONDS : 0);
+}
+
 /** Returns the seconds left for the current turn, or null without a limit. */
 async function saveGame(
   transaction: TransactionSql,
@@ -203,10 +217,8 @@ async function saveGame(
   eventType: string,
   payload: GameState | GameAction | Record<string, never>
 ): Promise<number | null> {
-  // The clock starts again with every turn, not with every move.
-  const newTurn = game.state?.turn !== state.turn;
-  const limit = state.status === "active" ? game.turn_seconds : null;
-  const secondsLeft = limit === null || newTurn ? limit : game.seconds_left;
+  const turn = game.state === null ? "first" : game.state.turn === state.turn ? "same" : "next";
+  const secondsLeft = secondsForTurn({ limit: game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn });
   await transaction`
     UPDATE games
     SET state = ${transaction.json(state)},

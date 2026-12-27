@@ -67,6 +67,7 @@ type TableSummaryRow = {
   max_players: RoomSettings["maxPlayers"];
   expansions: unknown;
   turn_seconds: number | null;
+  show_points: boolean;
   players: SeatedPlayer[];
 };
 
@@ -92,7 +93,7 @@ export class PostgresTableStore implements TableStore {
       try {
         const table = await this.sql.begin(async (transaction) => {
           const [game] = await transaction<CreatedTableRow[]>`
-            INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds)
+            INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points)
             VALUES (
               ${inviteCode},
               ${input.host.id},
@@ -100,7 +101,8 @@ export class PostgresTableStore implements TableStore {
               ${input.settings.visibility},
               ${input.settings.maxPlayers},
               ${transaction.json(input.settings.expansions)},
-              ${input.settings.turnSeconds}
+              ${input.settings.turnSeconds},
+              ${input.settings.showPoints}
             )
             RETURNING invite_code
           `;
@@ -135,6 +137,7 @@ export class PostgresTableStore implements TableStore {
         games.max_players,
         games.expansions,
         games.turn_seconds,
+        games.show_points,
         JSON_AGG(
           JSON_BUILD_OBJECT(
             'userId', seated.id,
@@ -164,6 +167,7 @@ export class PostgresTableStore implements TableStore {
         games.max_players,
         games.expansions,
         games.turn_seconds,
+        games.show_points,
         JSON_AGG(
           JSON_BUILD_OBJECT(
             'userId', seated.id,
@@ -240,6 +244,7 @@ export class PostgresTableStore implements TableStore {
           max_players = ${settings.maxPlayers},
           expansions = ${this.sql.json(settings.expansions)},
           turn_seconds = ${settings.turnSeconds},
+          show_points = ${settings.showPoints},
           updated_at = now()
       WHERE invite_code = ${inviteCode.toUpperCase()}
         AND host_user_id = ${hostId}
@@ -302,7 +307,8 @@ function toSummary(table: TableSummaryRow): TableSummary {
       visibility: table.visibility,
       maxPlayers: table.max_players,
       expansions: parseStoredExpansions(table.expansions),
-      turnSeconds: table.turn_seconds
+      turnSeconds: table.turn_seconds,
+      showPoints: table.show_points
     },
     players: table.players
   };

@@ -24,11 +24,17 @@ export function parseRoomSettings(formData: FormData): RoomSettings {
     throw new Error("Choose one of the listed turn limits");
   }
 
+  const points = formValue(formData, "showPoints");
+  if (points !== "shown" && points !== "hidden") {
+    throw new Error("Choose whether points are shown or hidden");
+  }
+
   return {
     visibility,
     maxPlayers: maxPlayers as RoomSettings["maxPlayers"],
     expansions: [...new Set(submittedExpansions)],
-    turnSeconds
+    turnSeconds,
+    showPoints: points === "shown"
   };
 }
 

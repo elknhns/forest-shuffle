@@ -1,4 +1,4 @@
-import { scorePlayers, type PlayerScore } from "./scoring";
+import { scorePlayers, type ScoreGroup } from "./scoring";
 import type { ForestTree, GameState, LogEntry } from "./state";
 import type { Tag } from "./cards";
 import { viewEvents, type EventView } from "./events";
@@ -12,7 +12,8 @@ export type PlayerView = {
   handCount: number;
   caveCount: number;
   forest: TreeView[];
-  score: PlayerScore;
+  /** Null while points are hidden; where they come from is only told after the game. */
+  score: { total: number; groups: Record<ScoreGroup, number> | null } | null;
 };
 
 export type PendingDecision =
@@ -41,7 +42,10 @@ export type GameView = {
   turnSecondsLeft: number | null;
 };
 
-export function viewGame(state: GameState, viewerId: string | null, turnSecondsLeft: number | null = null): GameView {
+type ViewOptions = { turnSecondsLeft?: number | null; showPoints?: boolean };
+
+export function viewGame(state: GameState, viewerId: string | null, { turnSecondsLeft = null, showPoints = true }: ViewOptions = {}): GameView {
+  const finished = state.status === "finished";
   const scores = scorePlayers(state.players.map(({ forest, cave }) => ({ forest, caveCount: cave.length })));
 
   return {
@@ -56,7 +60,7 @@ export function viewGame(state: GameState, viewerId: string | null, turnSecondsL
       handCount: player.hand.length,
       caveCount: player.cave.length,
       forest: player.forest.map(({ id, cardId, sapling, slots, spot }, index) => ({ id, slots, spot: spot ?? index, cardId: sapling ? null : cardId })),
-      score: scores[index]
+      score: finished || showPoints ? { total: scores[index].total, groups: finished ? scores[index].groups : null } : null
     })),
     hand: state.players.find(({ id }) => id === viewerId)?.hand ?? [],
     clearing: state.clearing,

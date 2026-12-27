@@ -126,7 +126,7 @@ describe("game board", () => {
   });
 
   it("counts down only when the room has a time limit", () => {
-    show(viewGame(testGame(), "ana", 65));
+    show(viewGame(testGame(), "ana", { turnSecondsLeft: 65 }));
     expect(screen.getAllByText("1:05").length).toBeGreaterThan(0);
     cleanup();
     show(viewGame(testGame(), "ana"));
