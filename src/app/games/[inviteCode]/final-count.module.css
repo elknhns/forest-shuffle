@@ -53,6 +53,12 @@
   .results th[scope="col"] { font-size: .82rem; }
   .results th[scope="col"] i { display: block; margin: 0 0 4px auto; }
   .results th[scope="col"] span { max-width: 8.5ch; }
+  /* Four or five players fit without scrolling. */
+  .results table[data-many="true"] :is(th, td) { padding: 6px 3px; }
+  .results table[data-many="true"] th[scope="row"] { font-size: .85rem; }
+  .results table[data-many="true"] th[scope="row"] i { margin-right: 5px; }
+  .results table[data-many="true"] th[scope="col"] { font-size: .72rem; }
+  .results table[data-many="true"] th[scope="col"] span { max-width: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .head h2, .results { animation: none; }

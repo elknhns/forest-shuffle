@@ -6,6 +6,8 @@ An async-first, self-hostable Forest Shuffle client.
 
 Anyone can create a room with one click, without an account, and share its link or code. While waiting, the host sets the seats, who can join and the time per turn; then 2 to 5 players play a complete base-game match with automatic scoring. The server applies every rule and only sends each player their own hand; browsers poll for the other players' moves.
 
+The 3D world fills the screen, and the hand, scores and log float above it. Everybody explores freely while a player thinks; once a move is made, every camera follows it together. Snow covers the islands as winter cards turn up. The third one ends the game in a blizzard, after which all forests are counted group by group. Every forest can also be read as cards, which is what browsers without WebGL show.
+
 Not implemented yet: the Alpine, Woodland Edge, and Exploration expansions. Promotional cards are intentionally excluded.
 
 - `src/game/engine` holds the rules as pure functions: `applyAction(state, playerId, action)` returns the next state.
@@ -27,7 +29,7 @@ npm install
 npm run dev
 ```
 
-Apply every migration once Postgres is healthy:
+Apply every migration once Postgres is healthy. An existing database needs the ones added since it was set up, at present up to `006`:
 
 ```sh
 for migration in db/migrations/*.sql; do

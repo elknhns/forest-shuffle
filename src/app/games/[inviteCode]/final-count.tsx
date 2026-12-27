@@ -111,11 +111,11 @@ function Results({ players, title, onBoards, onReplay }: ResultsProps) {
     <section aria-label="Results" className={styles.results}>
       <h2 className="display" ref={heading} tabIndex={-1}>{title}</h2>
       <div className={styles.scroll}>
-        <table>
+        <table data-many={players.length > 3}>
           <thead>
             <tr>
               <td />
-              {ranking.map((player) => <th key={player.id} scope="col"><i style={{ background: biomeOf(players.indexOf(player)).color }} /><span>{player.name}</span></th>)}
+              {ranking.map((player) => <th key={player.id} scope="col" title={player.name}><i style={{ background: biomeOf(players.indexOf(player)).color }} /><span>{player.name}</span></th>)}
             </tr>
           </thead>
           <tbody>

@@ -1,6 +1,6 @@
 # Dunia 3D layar penuh: desain
 
-Status: disetujui 27 Desember 2026. [Rencana pengerjaan](../plans/2026-12-27-fullscreen-world.md) menunggu persetujuan. Belum ada kode yang ditulis untuk desain ini.
+Status: disetujui 27 Desember 2026. [Rencana pengerjaan](../plans/2026-12-27-fullscreen-world.md) juga disetujui dan sudah dikerjakan di branch `feat/playable-base-game`.
 
 Tanda **(usul)** berarti keputusan perancang yang belum kamu tegaskan sendiri.
 

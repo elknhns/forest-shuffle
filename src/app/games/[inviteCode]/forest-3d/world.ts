@@ -487,7 +487,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       target.addScaledVector(right, middleOf(seen.map(({ across, nearer }) => across / (distance - nearer))));
       target.addScaledVector(up, middleOf(seen.map(({ high, nearer }) => high / (distance - nearer))));
     }
-    return { target, position: target.clone().addScaledVector(back, distance * (aspect < 1 ? 1.18 : 1.06)) };
+    return { target, position: target.clone().addScaledVector(back, distance * (aspect < 1 ? 1.4 : 1.06)) };
   }
 
   function writePoints() {
