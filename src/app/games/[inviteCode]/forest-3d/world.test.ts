@@ -26,6 +26,7 @@ const box = new BoxGeometry(1, 1, 1);
 vi.mock("./model-library", () => ({ lookOf: () => ({ geometry: box, smooth: true, scale: 1 }), caveLook: () => box }));
 
 const onVisit = vi.fn();
+const onReady = vi.fn();
 let resized: () => void;
 let shownId = "";
 let world: ForestWorld;
@@ -44,13 +45,14 @@ function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick: () => undefined, onVisit }, showcase);
+  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady }, showcase);
 }
 
 beforeEach(() => {
   now = 0;
   frames = [];
   onVisit.mockClear();
+  onReady.mockClear();
   // Things that jsdom leaves out: drawing text and following a pointer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   Object.assign(HTMLCanvasElement.prototype, { setPointerCapture() {}, releasePointerCapture() {} });
@@ -104,6 +106,16 @@ describe("the forest camera", () => {
     expect(cameraAt()).not.toEqual(whole);
     draw(2000);
     expect(cameraAt()).toEqual(whole);
+  });
+
+  it("reports its first complete picture once", () => {
+    start();
+    expect(onReady).not.toHaveBeenCalled();
+    show(forest(2), 0, true);
+    draw(200);
+    show(forest(3), 0, false);
+    draw(200);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it("stays where the player put it, until another forest is shown", () => {

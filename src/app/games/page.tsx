@@ -23,13 +23,13 @@ export default async function RoomsPage() {
       <main className="page">
         <div className={styles.top}>
           <h1 className="display">Rooms</h1>
-          <form action={createRoom}><SubmitButton main pending="Creating the room…">Create a room</SubmitButton></form>
+          <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">Create a room</SubmitButton></form>
           <form action={openRoom} className={styles.code}>
             <label className="field">
               Room code
               <input autoCapitalize="characters" autoComplete="off" className="input" maxLength={6} minLength={6} name="code" required />
             </label>
-            <SubmitButton pending="Opening…">Open</SubmitButton>
+            <SubmitButton mist="enter" pending="Opening…">Open</SubmitButton>
           </form>
         </div>
 
@@ -63,7 +63,7 @@ export default async function RoomsPage() {
                   <strong>{hostDisplayName}&apos;s room</strong>
                   <span>{players.length} of {settings.maxPlayers} players, {timePerTurn(settings.turnSeconds)}</span>
                 </div>
-                <form action={joinPublicRoom.bind(null, inviteCode)}><SubmitButton pending="Joining…">Join</SubmitButton></form>
+                <form action={joinPublicRoom.bind(null, inviteCode)}><SubmitButton mist="enter" pending="Joining…">Join</SubmitButton></form>
               </li>
             ))}
           </ul>

@@ -16,7 +16,7 @@ export function HomeContent({ user, waitingGames }: { user: SignedInUser | null;
       <h1 className={`display ${styles.title}`}>Forest Shuffle</h1>
       <div className={styles.start}>
         <div className={styles.actions}>
-          <form action={createRoom}><SubmitButton main pending="Creating the room…">Create a room</SubmitButton></form>
+          <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">Create a room</SubmitButton></form>
           <Link className="button" href="/learn">Learn to play</Link>
         </div>
         <p className={styles.note}>

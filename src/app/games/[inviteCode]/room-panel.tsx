@@ -1,7 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import React, { useActionState, useEffect, useOptimistic, useState, useTransition } from "react";
+import React, { useActionState, useEffect, useId, useOptimistic, useState, useTransition } from "react";
 
 import type { SignedInUser } from "../../../auth/service";
 import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from "../../../game/room";
@@ -10,9 +9,7 @@ import { CardAvatar } from "../../components/card-avatar";
 import { SubmitButton } from "../../components/submit-button";
 import { joinFromInvite, leaveRoom, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
 import { biomeOf } from "./forest-3d/biomes";
-import styles from "./waiting-room.module.css";
-
-const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
+import styles from "./room-panel.module.css";
 
 const expansions: Array<{ id: ExpansionId; name: string }> = [
   { id: "alpine", name: "Alpine" },
@@ -20,37 +17,33 @@ const expansions: Array<{ id: ExpansionId; name: string }> = [
   { id: "exploration", name: "Exploration" }
 ];
 
-type WaitingRoomProps = { table: TableSummary; user: SignedInUser | null };
+type RoomPanelProps = { table: TableSummary; user: SignedInUser | null };
 
-export function WaitingRoom({ table, user }: WaitingRoomProps) {
+/** Who is here and what will be played, floating above the world. Folded, only the next step stays. */
+export function RoomPanel({ table, user }: RoomPanelProps) {
   const { inviteCode, players, settings } = table;
   const me = players.find(({ userId }) => userId === user?.id);
   const full = players.length >= settings.maxPlayers;
-  const [visitedId, setVisitedId] = useState<string | null>(null);
-  const visited = players.find(({ userId }) => userId === visitedId) ?? me ?? players[0];
+  const [open, setOpen] = useState(true);
+  const contentId = useId();
 
   return (
-    <main className={styles.room}>
-      {/* The land where everybody's forest will grow: whoever sits down brings an island. */}
-      <div className={styles.land}>
-        <ForestScene
-          onInspect={() => undefined}
-          onVisit={setVisitedId}
-          players={players.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 }))}
-          visitedId={visited.userId}
-        />
+    <main aria-labelledby="room-title" className={styles.panel} data-open={open}>
+      <div className={styles.title}>
+        <h1 className="display" id="room-title">{me?.isHost ? "Your room" : `${table.hostDisplayName}'s room`}</h1>
+        <button aria-controls={contentId} aria-expanded={open} aria-label={open ? "Hide room panel" : "Show room panel"} className="button" data-plain="" onClick={() => setOpen(!open)} type="button">
+          {open ? "Hide" : "Show"}
+        </button>
       </div>
 
-      <div className={styles.board}>
-        <section aria-labelledby="room-title" className={styles.sheet}>
-          <h1 className="display" id="room-title">{me?.isHost ? "Your room" : `${table.hostDisplayName}'s room`}</h1>
-          <Invitation inviteCode={inviteCode} />
-
+      <div className={styles.content} hidden={!open} id={contentId}>
+        <Invitation inviteCode={inviteCode} />
+        <section>
           <h2 className={styles.heading}>Players <span>{players.length} of {settings.maxPlayers}</span></h2>
           <ul className={styles.seats}>
             {players.map((player, seat) => (
               <li key={player.userId} style={{ "--island": biomeOf(seat).color } as React.CSSProperties}>
-                <CardAvatar card={player.avatarCard} name={player.name} size="md" />
+                <CardAvatar card={player.avatarCard} name={player.name} />
                 <span>
                   <strong>{player.name}</strong> {[player.isHost && "host", player.userId === user?.id && "you"].filter(Boolean).join(", ")}
                 </span>
@@ -58,27 +51,24 @@ export function WaitingRoom({ table, user }: WaitingRoomProps) {
             ))}
             {Array.from({ length: Math.max(0, settings.maxPlayers - players.length) }, (_, index) => <li className={styles.open} key={index}>Open seat</li>)}
           </ul>
-          {me && user?.isGuest ? <NameForm action={renameGuest.bind(null, inviteCode)} label="Your name" name={me.name} submit="Save" /> : null}
         </section>
-
-        <section aria-labelledby="settings-title" className={styles.sheet}>
-          <h2 className={`display ${styles.settingsTitle}`} id="settings-title">Settings</h2>
+        {me && user?.isGuest ? <NameForm action={renameGuest.bind(null, inviteCode)} label="Your name" name={me.name} submit="Save" /> : null}
+        <section aria-labelledby="settings-title">
+          <h2 className={styles.heading} id="settings-title">Settings</h2>
           {me?.isHost ? null : <p className="hint">{table.hostDisplayName} chooses these.</p>}
           <Settings editable={me?.isHost ?? false} inviteCode={inviteCode} seated={players.length} settings={settings} />
         </section>
+      </div>
 
-        <div className={styles.next}>
-          <NextStep full={full} me={me} table={table} user={user} />
-        </div>
+      <div className={styles.next}>
+        <NextStep full={full} me={me} table={table} user={user} />
       </div>
     </main>
   );
 }
 
-const noTrees: never[] = [];
-
 /** The one thing this visitor can do next. */
-function NextStep({ table, me, user, full }: WaitingRoomProps & { me: TableSummary["players"][number] | undefined; full: boolean }) {
+function NextStep({ table, me, user, full }: RoomPanelProps & { me: TableSummary["players"][number] | undefined; full: boolean }) {
   const { inviteCode, players, settings } = table;
   if (!me) {
     if (full) {
@@ -96,7 +86,7 @@ function NextStep({ table, me, user, full }: WaitingRoomProps & { me: TableSumma
         }
       }}
     >
-      <button className="button" data-plain="" type="submit">{me.isHost ? "Close room" : "Leave room"}</button>
+      <SubmitButton mist="leave" pending="Leaving…" plain>{me.isHost ? "Close room" : "Leave room"}</SubmitButton>
     </form>
   );
   if (!me.isHost) {

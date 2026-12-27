@@ -1,6 +1,7 @@
 import { ColorSchemeScript, createTheme, MantineProvider } from "@mantine/core";
 import type { Metadata } from "next";
 import { Amatic_SC, Roboto_Condensed } from "next/font/google";
+import { MistProvider } from "./components/mist";
 import "@mantine/core/styles.css";
 import "./globals.css";
 
@@ -36,7 +37,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ColorSchemeScript defaultColorScheme="light" />
       </head>
       <body suppressHydrationWarning>
-        <MantineProvider defaultColorScheme="light" theme={theme}>{children}</MantineProvider>
+        <MantineProvider defaultColorScheme="light" theme={theme}><MistProvider>{children}</MistProvider></MantineProvider>
       </body>
     </html>
   );

@@ -55,7 +55,12 @@ export type ForestWorld = {
 };
 /** A forest to look at only: the camera comes out of the mist and then sways in front of it. */
 export type Showcase = { onReady: () => void };
-type Handlers = { onPick: (face: CardFace) => void; onVisit: (playerId: string) => void };
+type Handlers = {
+  onPick: (face: CardFace) => void;
+  onVisit: (playerId: string) => void;
+  /** After the first picture that has every model of the visited island. */
+  onReady?: () => void;
+};
 
 const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
 
@@ -68,7 +73,7 @@ function between(from: Vector3, to: Vector3, share: number): Vector3 {
 }
 
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
-export function createForestWorld(container: HTMLElement, { onPick, onVisit }: Handlers, showcase?: Showcase): ForestWorld {
+export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -102,6 +107,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit }: H
   let focusId: string | null = null;
   let frame = 0;
   let disposed = false;
+  let ready = false;
   let glide: { from: View; to: View; circling: boolean; startedAt: number | null } | null = null;
   let movedByPlayer = false;
   let movingCamera = false;
@@ -226,6 +232,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit }: H
       shadowsAt = now;
     }
     renderer.render(scene, camera);
+    if (!ready && berths.get(focusId ?? "")?.island.isLoaded()) {
+      ready = true;
+      onReady?.();
+    }
     // The forest is alive, so it goes on for as long as somebody can see it.
     if (!still && visible) {
       requestRender();

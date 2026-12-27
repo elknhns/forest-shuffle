@@ -5,9 +5,7 @@ import React from "react";
 import { getCurrentUser } from "../../../auth/server";
 import { getMatchStore, getTableStore } from "../../../game/server";
 import { SiteHeader } from "../../components/site-header";
-import { GameBoard } from "./game-board";
-import { LobbyRefresh } from "./lobby-refresh";
-import { WaitingRoom } from "./waiting-room";
+import { Room } from "./room";
 
 type RoomPageProps = {
   params: Promise<{ inviteCode: string }>;
@@ -23,17 +21,9 @@ export default async function RoomPage({ params }: RoomPageProps) {
   if (!table || !match) {
     notFound();
   }
-  if (match.view) {
-    return <GameBoard initialView={match.view} inviteCode={table.inviteCode} />;
-  }
-  if (match.status === "waiting") {
-    return (
-      <>
-        <LobbyRefresh />
-        <SiteHeader user={user} />
-        <WaitingRoom table={table} user={user} />
-      </>
-    );
+  if (match.view || match.status === "waiting") {
+    // The same component for waiting and playing, so the 3D world lives on when the game starts.
+    return <Room header={<SiteHeader user={user} />} key={table.inviteCode} table={table} user={user} view={match.view} />;
   }
   return (
     <>

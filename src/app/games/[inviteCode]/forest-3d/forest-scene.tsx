@@ -15,18 +15,26 @@ type ForestSceneProps = {
   visitedId: string;
   onInspect: (faces: CardFace[]) => void;
   onVisit: (playerId: string) => void;
+  /** The first picture with every model of the visited island. */
+  onReady?: () => void;
+  onUnavailable?: () => void;
+  /** For whoever tells the world to do more than show the forests. */
+  worldRef?: React.RefObject<ForestWorld | null>;
 };
 
+/** Islands belong to seats: somebody has another id while waiting than in the game. */
+const islandOf = (seat: number) => `seat-${seat}`;
+
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, onInspect, onVisit }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, onInspect, onVisit, onReady, onUnavailable, worldRef }: ForestSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
-  const handlers = useRef({ onInspect, onVisit });
+  const handlers = useRef({ onInspect, onVisit, onReady, onUnavailable, players });
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    handlers.current = { onInspect, onVisit };
-  }, [onInspect, onVisit]);
+    handlers.current = { onInspect, onVisit, onReady, onUnavailable, players };
+  }, [onInspect, onReady, onUnavailable, onVisit, players]);
 
   useEffect(() => {
     if (!container.current) {
@@ -35,21 +43,34 @@ export default function ForestScene({ players, visitedId, onInspect, onVisit }: 
     try {
       world.current = createForestWorld(container.current, {
         onPick: (face) => handlers.current.onInspect([face]),
-        onVisit: (playerId) => handlers.current.onVisit(playerId)
+        onVisit: (island) => {
+          const player = handlers.current.players.find((_, seat) => islandOf(seat) === island);
+          if (player) {
+            handlers.current.onVisit(player.id);
+          }
+        },
+        onReady: () => handlers.current.onReady?.()
       });
+      if (worldRef) {
+        worldRef.current = world.current;
+      }
     } catch (error) {
       console.error("The 3D forest could not start", error);
       setUnavailable(true);
+      handlers.current.onUnavailable?.();
     }
     return () => {
       world.current?.dispose();
       world.current = null;
+      if (worldRef) {
+        worldRef.current = null;
+      }
     };
-  }, []);
+  }, [worldRef]);
 
   useEffect(() => {
-    const forests = players.map(({ id, name, forest, caveCount }) => ({ id, name, trees: layoutForest(forest), caveCount }));
-    world.current?.show(forests, visitedId);
+    const forests = players.map(({ name, forest, caveCount }, seat) => ({ id: islandOf(seat), name, trees: layoutForest(forest), caveCount }));
+    world.current?.show(forests, islandOf(players.findIndex(({ id }) => id === visitedId)));
   }, [players, visitedId]);
 
   if (unavailable) {

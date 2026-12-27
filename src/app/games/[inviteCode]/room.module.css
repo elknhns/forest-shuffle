@@ -1,0 +1,19 @@
+.world { position: fixed; inset: 0; background: linear-gradient(#cfe0e6, #e6ece4); }
+/* The scene fills whatever it is put into. */
+.world > div { height: 100%; border-radius: 0; }
+.game { position: relative; background: linear-gradient(#f0f5f5, #c8d7d9); }
+
+/* Everything between the links lets the world behind it be dragged. */
+.header { position: relative; z-index: 2; pointer-events: none; }
+.header :global(.site-header) { width: 100%; padding: 10px 20px; }
+.header :global(.site-header) > * { pointer-events: auto; }
+
+.cards { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; background: linear-gradient(#cfe0e6, #e6ece4); }
+.cards p { max-width: 40ch; margin: 0; font-size: 1.15rem; }
+
+/* The panel already says who is who. */
+@media (max-width: 700px) {
+  .header :global(.site-header) { flex-wrap: nowrap; padding: 6px 14px; }
+  .header :global(.site-links) { flex-wrap: nowrap; }
+  .header :global(.who) { display: none; }
+}
