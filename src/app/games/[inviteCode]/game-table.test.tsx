@@ -14,7 +14,7 @@ import { useGame } from "./use-game";
 
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { lookDown: vi.fn() };
+const world = { lookDown: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
 let scene: React.RefObject<SceneHandlers>;
 let visited: string;
 
@@ -174,6 +174,108 @@ describe("game table", () => {
     show(viewGame(testGame(), "ana"));
     act(() => scene.current.onInspect?.([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }]));
     expect(await screen.findByText("Red Fox")).toBeTruthy();
+  });
+
+  describe("planting", () => {
+    const pick = cardPicker();
+    const [birch, beech] = [pick.tree("birch"), pick.tree("beech")];
+    const state = testGame({}, [birch, beech], [testTree("t1", pick.tree("oak"))]);
+    /** jsdom knows no pointer events with coordinates. */
+    const pointer = (type: string, clientX: number, clientY: number) => fireEvent(button("Birch"), new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY }));
+    const pull = () => {
+      Element.prototype.setPointerCapture = vi.fn();
+      pointer("pointerdown", 400, 700);
+      pointer("pointermove", 402, 680);
+      pointer("pointermove", 420, 400);
+    };
+
+    it("starts with the first open spot, so Play card works without a pointer", async () => {
+      const server = serve(state);
+      show(viewGame(state, "ana"));
+      click("Birch");
+      click(/^Sapling/);
+      const [spots, chosen] = world.markSpots.mock.lastCall!;
+      expect(chosen).toBe(spots[0]);
+      click("Play card");
+      await waitFor(() => expect(server.sent).toHaveLength(1));
+      expect(server.sent[0]).toMatchObject({ action: { as: "sapling", spot: spots[0] } });
+      await waitFor(() => expect(world.markSpots).toHaveBeenLastCalledWith(null, null));
+    });
+
+    it("plants where the card is dropped, after asking how to play it", async () => {
+      const server = serve(state);
+      world.spotAt.mockReturnValue(3);
+      show(viewGame(state, "ana"));
+      pull();
+      expect(world.markSpots.mock.lastCall![1]).toBe(3);
+      pointer("pointerup", 420, 400);
+      // The click that follows a drop does not put the card back.
+      click("Birch, playing");
+      expect(button(/^Birch.*Tree/)).toBeTruthy();
+      click(/^Sapling/);
+      click("Play card");
+      await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: birch, as: "sapling", spot: 3 } }));
+    });
+
+    it("puts the card back when it is dropped elsewhere or the drag is cancelled", () => {
+      show(viewGame(state, "ana"));
+      for (const [spot, end] of [[null, "pointerup"], [3, "pointercancel"]] as const) {
+        world.spotAt.mockReturnValue(spot);
+        pull();
+        pointer(end, 420, 400);
+        expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+        expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      }
+    });
+
+    it("leaves a sideways movement to the hand itself", () => {
+      show(viewGame(state, "ana"));
+      pointer("pointerdown", 400, 700);
+      pointer("pointermove", 340, 685);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+    });
+
+    it("moves the tree to another spot by pressing the ground", () => {
+      show(viewGame(state, "ana"));
+      click("Birch");
+      click(/^Sapling/);
+      act(() => scene.current.onSpot?.(4));
+      expect(world.markSpots.mock.lastCall![1]).toBe(4);
+    });
+
+    it("offers the same places in the cards view", () => {
+      show(viewGame(state, "ana"), false);
+      click("Birch");
+      click(/^Sapling/);
+      const places = screen.getAllByRole("button", { name: /^Plant at place/ });
+      expect(places[0].getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(places[2]);
+      expect(screen.getAllByRole("button", { name: /^Plant at place/ })[2].getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("clears the marks and keeps the card in hand when the server refuses", async () => {
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.body ? Response.json({ error: "Plant next to your forest" }, { status: 422 }) : new Response(null, { status: 204 })));
+      show(viewGame(state, "ana"));
+      click("Birch");
+      click(/^Sapling/);
+      click("Play card");
+      expect((await screen.findByRole("alert")).textContent).toBe("Plant next to your forest");
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      expect(button("Birch")).toBeTruthy();
+    });
+
+    it("drops nothing when time runs out during a drag", async () => {
+      vi.useFakeTimers();
+      const server = serve(state);
+      world.spotAt.mockReturnValue(3);
+      show(viewGame(state, "ana"));
+      pull();
+      server.state = { ...state, version: state.version + 1, turn: state.turn + 1, currentPlayer: 1 };
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      pointer("pointerup", 420, 400);
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+    });
   });
 
   it("plays a card by choosing a half, a spot and the payment", async () => {

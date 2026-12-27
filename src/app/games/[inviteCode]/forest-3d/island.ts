@@ -2,6 +2,7 @@ import { BufferGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMat
 
 import type { CardFace } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
+import { placeOf } from "../../../../game/engine/forest-spots";
 import { biomeOf } from "./biomes";
 import { createGround } from "./ground";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
@@ -68,7 +69,8 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   const group = new Group();
   const waiting = new BufferGeometry();
   const biome = biomeOf(seat);
-  const ground = createGround(group, biome, outlineOf(seat));
+  const outline = outlineOf(seat);
+  const ground = createGround(group, biome, outline);
   const { banner, dispose: disposeBanner } = createBanner(name, biome.color);
   banner.position.set(...BANNER);
   const { tag, write: writePoints, dispose: disposeTag } = createNameTag(name, biome.color);
@@ -103,6 +105,8 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   let radius = 0;
   let caveCards = 0;
   let settled = false;
+  /** Where the next tree may stand, while the player is choosing. */
+  let marked: Position[] = [];
   let tended = true;
   let updatedAt = -Infinity;
 
@@ -232,8 +236,8 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     return Object.assign(item, { home, rotation, place });
   }
 
-  /** Only what is new arrives; with `calm` it is simply there. */
-  function show(forest: PlacedTree[], caveCount: number, calm: boolean) {
+  /** Only what is new arrives; with `calm` it is simply there. The ground goes on for at least `reach`. */
+  function show(forest: PlacedTree[], caveCount: number, calm: boolean, reach = 0) {
     trees = forest;
     settled = calm;
     updatedAt = -Infinity;
@@ -255,7 +259,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     wanted.forEach((item, key) => items.set(key, item));
     caveCards = caveCount;
     paintMeadow();
-    radius = Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + MARGIN;
+    radius = Math.max(reach, Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + MARGIN);
     ground.resize(radius);
     bounds.scale.set(radius, 1, radius);
     bounds.updateMatrixWorld();
@@ -292,7 +296,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
 
   /** Where a camera with this opening angle and shape sees the whole island, on the island's own map. */
   function view(fov: number, aspect: number): View {
-    const places = [[0, 0, 0], CAVE.position, ...trees.map(({ position }) => position)] as Position[];
+    const places = [[0, 0, 0], CAVE.position, ...trees.map(({ position }) => position), ...marked] as Position[];
     const xs = places.map((position) => position[0]);
     const zs = places.map((position) => position[2]);
     const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
@@ -328,6 +332,15 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     view,
     /** Of the ground the forest needs; capes reach further. */
     radius: () => radius,
+    /** Makes sure that these spots are in every view of the island. */
+    mark(spots: number[]) {
+      marked = spots.map((spot) => {
+        const [x, z] = placeOf(spot);
+        return [x, 0, z];
+      });
+    },
+    /** Whether there is ground at this place on the island's own map. */
+    contains: (x: number, z: number) => Math.hypot(x, z) <= radius * outline(Math.atan2(z, x)),
     /** Whether every model has been loaded. */
     isLoaded: () => [...items.values()].every(({ bornAt }) => bornAt !== "waiting"),
     hideBanner() {

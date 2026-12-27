@@ -29,6 +29,7 @@ vi.mock("./model-library", () => ({ lookOf: () => ({ geometry: box, smooth: true
 const onVisit = vi.fn();
 const onReady = vi.fn();
 const onTake = vi.fn();
+const onSpot = vi.fn();
 let resized: () => void;
 let shownId = "";
 let world: ForestWorld;
@@ -47,7 +48,7 @@ function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake }, showcase);
+  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake, onSpot }, showcase);
 }
 
 beforeEach(() => {
@@ -474,6 +475,23 @@ describe("the middle island", () => {
     };
     expect(facing("ana")).toBeGreaterThan(0.9);
     expect(facing("budi")).toBeGreaterThan(0.9);
+  });
+
+  it("finds the open spot nearest to the pointer, and none beyond the ground", () => {
+    open();
+    world.markSpots([1, 2, 3], 2);
+    draw(2000);
+    for (const spot of [1, 2, 3]) {
+      const { clientX, clientY } = seen(`mark-${spot}`);
+      expect(world.spotAt(clientX + 4, clientY)).toBe(spot);
+    }
+    expect(world.spotAt(0, 0)).toBeNull();
+    click(seen("mark-3"));
+    expect(onSpot).toHaveBeenLastCalledWith(3);
+    world.markSpots(null, null);
+    draw(100);
+    expect(world.spotAt(400, 300)).toBeNull();
+    expect(find("mark-1")).toBeUndefined();
   });
 
   it("no longer shows a card that was taken", () => {

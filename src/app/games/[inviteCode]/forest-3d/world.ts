@@ -5,6 +5,7 @@ import {
   HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
+  Plane,
   Raycaster,
   Scene,
   Vector2,
@@ -14,6 +15,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import type { CardFace } from "../../../../game/engine/cards";
+import { placeOf } from "../../../../game/engine/forest-spots";
 import type { PlacedTree } from "../../../../game/engine/forest-layout";
 import { berthsFor, type Berth } from "./archipelago";
 import { createCameraRig, smooth } from "./camera";
@@ -24,7 +26,10 @@ import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createMist } from "./mist";
 import { clock, createMovingMaterial } from "./moving-material";
 import { WIDEST } from "./outline";
+import { createSpotMarks } from "./spot-marks";
 
+/** Ground around the place of a next tree. */
+const SPOT_MARGIN = 1.8;
 const DRIFT_MS = 900;
 const APPROACH_MS = 5200;
 /** How far away a showcase begins and ends, compared with the view of the whole island. */
@@ -43,7 +48,7 @@ const TINY = 0.75;
 const NEARBY = 22;
 
 /** One player's forest. The order of the islands is that of the seats. */
-export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number; /** Null while points are hidden. */ points?: number | null };
+export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number; /** Null while points are hidden. */ points?: number | null; /** Where the next tree may stand. */ spots?: number[] };
 /** How much of the picture is covered at each side, in pixels. */
 export type Insets = { top: number; right: number; bottom: number; left: number };
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
@@ -59,6 +64,10 @@ export type ForestWorld = {
   table(clearing: string[], deckCount: number | null, open: boolean): void;
   /** Centres every view in the part of the picture that nothing covers. */
   frame(insets: Insets): void;
+  /** Shows where the player may plant a tree on their own island; null for nowhere. */
+  markSpots(spots: number[] | null, chosen: number | null): void;
+  /** The marked spot nearest to this point of the window, or null beyond the ground of the own island. */
+  spotAt(clientX: number, clientY: number): number | null;
   /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
   lookDown(on: boolean): void;
   dispose(): void;
@@ -72,12 +81,14 @@ type Handlers = {
   onReady?: () => void;
   /** The deck or a card of the clearing. */
   onTake?: (card: "deck" | string) => void;
+  /** A place on the ground, while spots are marked. */
+  onSpot?: (spot: number) => void;
   /** The device took the 3D picture away. */
   onLost?: () => void;
 };
 
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
-export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onLost }: Handlers, showcase?: Showcase): ForestWorld {
+export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onSpot, onLost }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -114,6 +125,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let focusId: string | null = null;
   let above = false;
+  let ownId = "";
+  let marked: number[] | null = null;
+  const marks = createSpotMarks();
   let frame = 0;
   let disposed = false;
   let ready = false;
@@ -277,11 +291,11 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         berths.delete(id);
       }
     }
-    const islands = forests.map(({ id, name, trees, caveCount, points = null }, seat) => {
+    const islands = forests.map(({ id, name, trees, caveCount, points = null, spots = [] }, seat) => {
       const known = berths.get(id)?.island;
       const island = known ?? createIsland({ name, seat, blades, still, closeUp: CLOSE_UP[device], onLoaded: requestRender });
       // On opening the view, only the visited forest grows before the player's eyes.
-      island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined));
+      island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined), Math.max(0, ...spots.map((spot) => Math.hypot(...placeOf(spot)))) + SPOT_MARGIN);
       island.writePoints(points);
       if (showcase) {
         island.hideBanner();
@@ -307,7 +321,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return;
     }
 
-    middle?.turn((berths.get(homeId) ?? berths.get(forests[0].id))?.berth.rotation ?? 0);
+    ownId = berths.has(homeId) ? homeId : forests[0].id;
+    middle?.turn(berths.get(ownId)?.berth.rotation ?? 0);
     rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
     const goal = viewOf(visitedId);
     if (isFirst) {
@@ -343,6 +358,30 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     return { position: inCanyon(position), target: inCanyon(target) };
   }
 
+  /** Where a point of the window lies in the picture, from -1 to 1. */
+  function pointerAt(clientX: number, clientY: number): Vector2 {
+    const bounds = renderer.domElement.getBoundingClientRect();
+    return new Vector2(((clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((clientY - bounds.top) / bounds.height) * 2);
+  }
+
+  function spotAt(clientX: number, clientY: number): number | null {
+    const island = berths.get(ownId)?.island;
+    if (!island || !marked || marked.length === 0) {
+      return null;
+    }
+    raycaster.setFromCamera(pointerAt(clientX, clientY), camera);
+    const at = raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), 0), new Vector3());
+    if (!at) {
+      return null;
+    }
+    island.group.worldToLocal(at);
+    const away = (spot: number) => {
+      const [x, z] = placeOf(spot);
+      return Math.hypot(x - at.x, z - at.z);
+    };
+    return island.contains(at.x, at.z) ? marked.reduce((best, spot) => (away(spot) < away(best) ? spot : best)) : null;
+  }
+
   // --- Picking a card; a drag that turns the camera is not a click ---
   const raycaster = new Raycaster();
   let pressedAt: Vector2 | null = null;
@@ -350,7 +389,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   /** The card under the pointer, or the island it is on. */
   function pickAt(event: PointerEvent): { face: CardFace } | { visit: string } | { take: string } | null {
     const bounds = renderer.domElement.getBoundingClientRect();
-    const pointer = new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((event.clientY - bounds.top) / bounds.height) * 2);
+    const pointer = pointerAt(event.clientX, event.clientY);
     raycaster.setFromCamera(pointer, camera);
     const all = [...(berths.get(focusId ?? "")?.island.items.values() ?? [])];
     const [hit] = raycaster.intersectObjects(all.map(({ mesh }) => mesh), false);
@@ -400,6 +439,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const onPointerUp = (event: PointerEvent) => {
     const clicked = pressedAt !== null && pressedAt.distanceTo(new Vector2(event.clientX, event.clientY)) < CLICK_TOLERANCE_PX;
     pressedAt = null;
+    // While a place is being chosen, the ground matters and not what stands on it.
+    const spot = clicked ? spotAt(event.clientX, event.clientY) : null;
+    if (spot !== null) {
+      onSpot?.(spot);
+      return;
+    }
     const picked = clicked ? pickAt(event) : null;
     if (picked && "face" in picked) {
       onPick(picked.face);
@@ -411,7 +456,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   };
   const onPointerMove = (event: PointerEvent) => {
     if (event.buttons === 0) {
-      renderer.domElement.style.cursor = pickAt(event) ? "pointer" : "grab";
+      renderer.domElement.style.cursor = marked?.length || pickAt(event) ? "pointer" : "grab";
     }
   };
 
@@ -437,6 +482,22 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       middle?.show(clearing, deckCount, open);
       requestRender();
     },
+    markSpots(spots, chosen) {
+      const island = berths.get(ownId)?.island;
+      if (!island) {
+        return;
+      }
+      const changed = (marked ?? []).join() !== (spots ?? []).join();
+      marked = spots;
+      marks.show(spots ?? [], chosen);
+      island.group.add(marks.group);
+      if (changed) {
+        island.mark(spots ?? []);
+        settle();
+      }
+      requestRender();
+    },
+    spotAt,
     lookDown(on) {
       if (above !== on) {
         above = on;
@@ -462,6 +523,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       blades.dispose();
       mist.dispose();
       middle?.dispose();
+      marks.dispose();
       stacks.dispose();
       sun.shadow.dispose();
       renderer.dispose();

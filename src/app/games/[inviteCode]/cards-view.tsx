@@ -14,14 +14,22 @@ const SCALE = { x: 0.34, z: 0.58 };
 /** From the middle of a tree to the end of its widest cards, in widths of a card. */
 const REACH = { x: 1.2, z: 1.75 };
 
-type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; onInspect: (faces: CardFace[]) => void };
+/** Where a tree may be planted, while the player is choosing. */
+export type Plots = { spots: number[]; chosen: number | null; onSelect: (spot: number) => void };
+
+type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; plots: Plots | null; onInspect: (faces: CardFace[]) => void };
 
 /** A forest from above, with every tree as its real cards in the place where it grows. */
-export function CardsView({ player, seat, own, target, onInspect }: CardsViewProps) {
+export function CardsView({ player, seat, own, target, plots, onInspect }: CardsViewProps) {
   const ground = useRef<HTMLElement>(null);
   const { soil, grass } = biomeOf(seat);
-  const spots = spotsOf(player.forest);
-  const places = spots.map((spot) => placeOf(spot)).map(([x, z]) => ({ x: x * SCALE.x, z: z * SCALE.z }));
+  const inCards = (spot: number) => {
+    const [x, z] = placeOf(spot);
+    return { x: x * SCALE.x, z: z * SCALE.z };
+  };
+  const planted = spotsOf(player.forest).map(inCards);
+  const free = plots?.spots ?? [];
+  const places = [...planted, ...free.map(inCards)];
   const [xs, zs] = [places.map(({ x }) => x), places.map(({ z }) => z)];
   const [left, top] = [Math.min(...xs) - REACH.x, Math.min(...zs) - REACH.z];
   const size = { width: Math.max(...xs) + REACH.x - left, height: Math.max(...zs) + REACH.z - top };
@@ -34,14 +42,28 @@ export function CardsView({ player, seat, own, target, onInspect }: CardsViewPro
 
   return (
     <section aria-label={`Cards of ${player.name}`} className={styles.cards} data-small={player.forest.length <= 4} ref={ground} style={{ "--soil": soil.earth, "--grass": grass.lush } as React.CSSProperties}>
-      {player.forest.length === 0 ? (
+      {places.length === 0 ? (
         <p className={styles.empty}>{own ? "Your land is still bare. Play a tree, or plant any card face down as a sapling." : `${player.name} has not planted anything yet.`}</p>
       ) : (
         <div className={styles.map} style={{ width: `calc(var(--tree) * ${size.width})`, height: `calc(var(--tree) * ${size.height})` }}>
           {player.forest.map((tree, index) => (
-            <div className={styles.planted} data-tree="" key={tree.id} style={{ left: `calc(var(--tree) * ${places[index].x - left})`, top: `calc(var(--tree) * ${places[index].z - top})` }}>
+            <div className={styles.planted} data-tree="" key={tree.id} style={{ left: `calc(var(--tree) * ${planted[index].x - left})`, top: `calc(var(--tree) * ${planted[index].z - top})` }}>
               <ForestTree onInspect={onInspect} target={target(tree.id)} tree={tree} />
             </div>
+          ))}
+          {free.map((spot, index) => (
+            <button
+              aria-label={`Plant at place ${index + 1} of ${free.length}`}
+              aria-pressed={spot === plots?.chosen}
+              className={`${styles.planted} ${styles.plot}`}
+              data-spot={spot}
+              key={spot}
+              onClick={() => plots?.onSelect(spot)}
+              style={{ left: `calc(var(--tree) * ${inCards(spot).x - left})`, top: `calc(var(--tree) * ${inCards(spot).z - top})` }}
+              type="button"
+            >
+              +
+            </button>
           ))}
         </div>
       )}

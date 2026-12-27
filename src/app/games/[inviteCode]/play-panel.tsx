@@ -30,7 +30,7 @@ export function PlayOptions({ options, onChoose }: PlayOptionsProps) {
   );
 }
 
-type Draft = { option: PlayOption | null; treeId: string | null; payment: string[] };
+type Draft = { option: PlayOption | null; treeId: string | null; spot: number | null; payment: string[] };
 
 /** What is still to be decided before the card can be played. */
 export function nextDecision({ option, treeId, payment }: Draft): { ready: boolean; text: string } {
@@ -47,7 +47,7 @@ export function nextDecision({ option, treeId, payment }: Draft): { ready: boole
   if (missing < 0) {
     return { ready: false, text: `Take back ${-missing} payment card${missing === -1 ? "" : "s"}` };
   }
-  return { ready: true, text: "Ready to play" };
+  return { ready: true, text: option.spots && option.spots.length > 1 ? "Ready to play. You can still choose another place." : "Ready to play" };
 }
 
 /** Whether the payment earns the bonus, in words; null for a card without one. */

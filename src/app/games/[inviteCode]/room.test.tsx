@@ -25,7 +25,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);

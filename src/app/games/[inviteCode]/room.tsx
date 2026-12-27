@@ -46,6 +46,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const showWorld = useCallback(() => setPicture("ready"), []);
   const showCards = useCallback(() => setPicture("missing"), []);
   const inspect = useCallback((faces: CardFace[]) => scene.current.onInspect?.(faces), []);
+  const choose = useCallback((spot: number) => scene.current.onSpot?.(spot), []);
   const take = useCallback((card: string) => scene.current.onTake?.(card), []);
   useEffect(() => {
     const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
@@ -63,7 +64,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     <>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onReady={showWorld} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
         )}
       </div>
       {view ? (

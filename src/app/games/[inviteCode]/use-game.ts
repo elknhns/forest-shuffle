@@ -55,7 +55,7 @@ export function useGame(inviteCode: string, initialView: GameView | null) {
   }, [refresh, status]);
 
   const send = useCallback(
-    async (action: GameAction) => {
+    async (action: GameAction): Promise<"done" | "refused" | "offline"> => {
       setSending(true);
       setError(null);
       try {
@@ -67,14 +67,17 @@ export function useGame(inviteCode: string, initialView: GameView | null) {
         const result = (await response.json()) as { view?: GameView; error?: string };
         if (result.view) {
           accept(result.view);
+          return "done";
         } else {
           setError(result.error ?? OFFLINE);
           if (response.status === 409) {
             await refresh();
           }
+          return result.error ? "refused" : "offline";
         }
       } catch {
         setError(OFFLINE);
+        return "offline";
       } finally {
         setSending(false);
       }

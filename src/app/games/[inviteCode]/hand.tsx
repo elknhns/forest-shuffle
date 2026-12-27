@@ -1,27 +1,76 @@
-import React from "react";
+import React, { useRef } from "react";
 
 import { CardArt, cardName } from "./card-art";
 import styles from "./game-table.module.css";
 
 export type HandRole = "playing" | "payment" | "cave" | null;
-type HandProps = { cards: string[]; roleOf: (cardId: string) => HandRole; enabled: boolean; onSelect: (cardId: string) => void };
+export type DragPhase = "move" | "drop" | "cancel";
+type HandProps = {
+  cards: string[];
+  roleOf: (cardId: string) => HandRole;
+  enabled: boolean;
+  onSelect: (cardId: string) => void;
+  /** The card that is in the air at the moment. */
+  pulledId?: string;
+  /** Absent while no card can be pulled out of the hand. */
+  onDrag?: (cardId: string, at: { x: number; y: number }, phase: DragPhase) => void;
+};
+
+/** A card leaves the hand once it is pulled this far up; sideways the hand scrolls. */
+const PULL_PX = 8;
 
 /** The player's cards, fanned out at the bottom wherever the camera is. */
-export function Hand({ cards, roleOf, enabled, onSelect }: HandProps) {
+export function Hand({ cards, roleOf, enabled, onSelect, pulledId, onDrag }: HandProps) {
+  const pull = useRef<{ cardId: string; x: number; y: number; pulled: boolean } | null>(null);
+  /** The browser still reports a click after a pull, which must not choose the card as well. */
+  const justPulled = useRef(false);
+
+  function move(event: React.PointerEvent<HTMLButtonElement>) {
+    const held = pull.current;
+    if (!held || !onDrag) {
+      return;
+    }
+    if (!held.pulled && held.y - event.clientY > Math.max(PULL_PX, Math.abs(event.clientX - held.x))) {
+      held.pulled = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    if (held.pulled) {
+      onDrag(held.cardId, { x: event.clientX, y: event.clientY }, "move");
+    }
+  }
+  function end(event: React.PointerEvent<HTMLButtonElement>, phase: "drop" | "cancel") {
+    const held = pull.current;
+    pull.current = null;
+    if (held?.pulled) {
+      justPulled.current = true;
+      setTimeout(() => {
+        justPulled.current = false;
+      });
+      onDrag?.(held.cardId, { x: event.clientX, y: event.clientY }, phase);
+    }
+  }
+
   return (
     <section aria-label="Your hand" className={styles.hand}>
       {cards.map((cardId, index) => {
         const role = roleOf(cardId);
         return (
           <button
+            aria-disabled={!enabled}
             aria-label={`${cardName(cardId)}${role ? `, ${role}` : ""}`}
             aria-pressed={role !== null}
             className={styles.card}
+            data-pulled={cardId === pulledId || undefined}
             data-role={role}
             data-waiting={!enabled}
-            aria-disabled={!enabled}
             key={cardId}
-            onClick={() => enabled && onSelect(cardId)}
+            onClick={() => enabled && !justPulled.current && onSelect(cardId)}
+            onPointerCancel={(event) => end(event, "cancel")}
+            onPointerDown={({ button, clientX, clientY }) => {
+              pull.current = button === 0 ? { cardId, x: clientX, y: clientY, pulled: false } : null;
+            }}
+            onPointerMove={move}
+            onPointerUp={(event) => end(event, "drop")}
             style={{ "--fan": index - (cards.length - 1) / 2 } as React.CSSProperties}
             title={cardName(cardId)}
             type="button"
