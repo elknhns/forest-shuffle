@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { PerspectiveCamera, Vector3 } from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createCameraRig } from "./camera";
+
+const view = (x: number, y: number, z: number) => ({ position: new Vector3(x, y, z), target: new Vector3(x / 2, 0, z / 2) });
+let camera: PerspectiveCamera;
+let controls: OrbitControls;
+let rig: ReturnType<typeof createCameraRig>;
+let now: number;
+
+function run(milliseconds: number) {
+  for (const end = now + milliseconds; now < end; now += 20) {
+    rig.update(now);
+  }
+}
+/** What a drag by the player ends up doing. */
+function pan(x: number, z: number) {
+  camera.position.add(new Vector3(x, 0, z));
+  controls.target.add(new Vector3(x, 0, z));
+  controls.dispatchEvent({ type: "change" });
+}
+const setUp = (still = false) => {
+  camera = new PerspectiveCamera();
+  controls = new OrbitControls(camera, document.createElement("div"));
+  rig = createCameraRig(camera, controls, { still, onMove: vi.fn() });
+  rig.jump(view(0, 10, 40));
+};
+beforeEach(() => {
+  now = 0;
+  setUp();
+});
+
+describe("the camera", () => {
+  it("returns to where the player stood after a scene", () => {
+    pan(3, 1);
+    const [before, target] = [camera.position.clone(), controls.target.clone()];
+    rig.lock(view(-30, 8, 5));
+    run(3000);
+    expect(camera.position.distanceTo(new Vector3(-30, 8, 5))).toBeLessThan(0.001);
+    expect(controls.enabled).toBe(false);
+    rig.release();
+    run(3000);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.001);
+    expect(controls.target.distanceTo(target)).toBeLessThan(0.001);
+    expect(controls.enabled).toBe(true);
+  });
+
+  it("returns to the same place after several scenes in a row", () => {
+    const before = camera.position.clone();
+    rig.lock(view(-30, 8, 5));
+    run(500);
+    rig.lock(view(30, 8, 5));
+    run(3000);
+    rig.release();
+    run(3000);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.001);
+  });
+
+  it("goes where the player asked to go during a scene, once it is over", () => {
+    rig.lock(view(-30, 8, 5));
+    run(500);
+    rig.fly(view(30, 8, 5));
+    run(3000);
+    expect(camera.position.x).toBeCloseTo(-30);
+    rig.release();
+    run(3000);
+    expect(camera.position.x).toBeCloseTo(30);
+  });
+
+  it("does not follow the forest once the player looked around", () => {
+    pan(3, 1);
+    const before = camera.position.clone();
+    rig.follow(view(0, 20, 60));
+    run(2000);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.001);
+    rig.fly(view(0, 20, 60));
+    run(3000);
+    rig.follow(view(0, 25, 70));
+    run(2000);
+    expect(camera.position.z).toBeCloseTo(70);
+  });
+
+  it("cannot be moved out of the world", () => {
+    rig.setReach(50);
+    pan(500, 0);
+    expect(Math.hypot(controls.target.x, controls.target.z)).toBeCloseTo(50);
+    expect(camera.position.x - controls.target.x).toBeCloseTo(0);
+  });
+
+  it("looks at something on its way between two islands and the middle", () => {
+    rig.fly({ position: new Vector3(0, 9, 10), target: new Vector3(0, 0, -0.5) });
+    let widest = 0;
+    for (let step = 0; step < 120; step += 1) {
+      run(20);
+      widest = Math.max(widest, Math.abs(controls.target.x), Math.abs(camera.position.x));
+    }
+    expect(widest).toBeLessThan(0.1);
+  });
+
+  it("jumps when the player prefers reduced motion", () => {
+    setUp(true);
+    rig.lock(view(-30, 8, 5));
+    rig.update(0);
+    expect(camera.position.x).toBeCloseTo(-30);
+  });
+});

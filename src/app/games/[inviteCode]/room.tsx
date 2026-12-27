@@ -8,7 +8,7 @@ import type { SignedInUser } from "../../../auth/service";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
-import type { ForestWorld } from "./forest-3d/world";
+import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameBoard } from "./game-board";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
@@ -18,6 +18,8 @@ const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: fal
 const REFRESH_MS = 4000;
 /** After this long the mist lifts anyway, and the cards take over from the 3D picture. */
 const PATIENCE_MS = 10_000;
+/** The links above the waiting room, in pixels. */
+const HEADER = 60;
 const noTrees: never[] = [];
 const ignore = () => undefined;
 
@@ -34,6 +36,8 @@ export function Room({ table, user, view, header }: RoomProps) {
   const world = useRef<ForestWorld | null>(null);
   const [picture, setPicture] = useState<"growing" | "ready" | "missing">("growing");
   const [visitedId, setVisitedId] = useState<string | null>(null);
+  const [insets, setInsets] = useState<Insets>();
+  const cover = useCallback((panel: Insets) => setInsets({ ...panel, top: Math.max(panel.top, HEADER) }), []);
   const showWorld = useCallback(() => setPicture("ready"), []);
   const showCards = useCallback(() => setPicture("missing"), []);
   useEffect(() => {
@@ -49,7 +53,7 @@ export function Room({ table, user, view, header }: RoomProps) {
   return (
     <>
       <div className={styles.world}>
-        <ForestScene onInspect={ignore} onReady={showWorld} onUnavailable={showCards} onVisit={setVisitedId} players={players} visitedId={visited.id} worldRef={world} />
+        <ForestScene insets={insets} onInspect={ignore} onReady={showWorld} onUnavailable={showCards} onVisit={setVisitedId} players={players} visitedId={visited.id} worldRef={world} />
       </div>
       {view ? (
         <div className={styles.game}><GameBoard initialView={view} inviteCode={table.inviteCode} /></div>
@@ -61,7 +65,7 @@ export function Room({ table, user, view, header }: RoomProps) {
               <p>This browser cannot show the 3D forest. You can still play: every forest is shown as cards.</p>
             </section>
           ) : null}
-          <RoomPanel table={table} user={user} />
+          <RoomPanel onCover={cover} table={table} user={user} />
         </>
       )}
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>

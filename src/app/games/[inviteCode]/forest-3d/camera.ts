@@ -1,0 +1,139 @@
+import { Vector3, type PerspectiveCamera } from "three";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+import type { View } from "./island";
+
+const GLIDE_MS = 900;
+const FLIGHT_MS = 2200;
+/** Something this near to the middle of the canyon lies in no direction of its own. */
+const CENTRAL = 3;
+const UP = new Vector3(0, 1, 0);
+
+export const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
+
+/** Between two islands the camera circles the canyon, so it always looks at an island on its way. */
+function between(from: Vector3, to: Vector3, share: number): Vector3 {
+  const [near, far] = [Math.hypot(from.x, from.z), Math.hypot(to.x, to.z)];
+  if (near < CENTRAL || far < CENTRAL) {
+    return from.clone().lerp(to, share);
+  }
+  const [start, end] = [Math.atan2(from.x, from.z), Math.atan2(to.x, to.z)];
+  const turn = Math.atan2(Math.sin(end - start), Math.cos(end - start));
+  return new Vector3(0, from.y * (1 - share) + to.y * share, near * (1 - share) + far * share).applyAxisAngle(UP, start + turn * share);
+}
+
+type RigOptions = { still: boolean; onMove: () => void };
+
+/** Moves the camera for the player, for a growing forest and for a scene, without them getting in each other's way. */
+export function createCameraRig(camera: PerspectiveCamera, controls: OrbitControls, { still, onMove }: RigOptions) {
+  let glide: { from: View; to: View; circling: boolean; startedAt: number | null } | null = null;
+  let movedByPlayer = false;
+  let moving = false;
+  let reach = Infinity;
+  /** Where the camera returns to after a scene. */
+  let saved: View | null = null;
+
+  const here = (): View => ({ position: camera.position.clone(), target: controls.target.clone() });
+  const isAt = (goal: View, at: View) => at.position.distanceTo(goal.position) < 0.001 && at.target.distanceTo(goal.target) < 0.001;
+
+  function place({ position, target }: View) {
+    moving = true;
+    camera.position.copy(position);
+    controls.target.copy(target);
+    controls.update();
+    moving = false;
+  }
+
+  function go(to: View, circling: boolean) {
+    if (!isAt(to, glide?.to ?? here())) {
+      glide = { from: here(), to, circling: circling || (glide?.circling ?? false), startedAt: null };
+      onMove();
+    }
+  }
+
+  controls.addEventListener("change", () => {
+    // Whatever moved the camera, if it was not us, it was the player.
+    if (!moving) {
+      movedByPlayer = true;
+      glide = null;
+      const away = Math.hypot(controls.target.x, controls.target.z);
+      if (away > reach) {
+        const back = new Vector3(controls.target.x, 0, controls.target.z).multiplyScalar(reach / away - 1);
+        controls.target.add(back);
+        camera.position.add(back);
+      }
+    }
+    onMove();
+  });
+
+  return {
+    /** At once, without a flight. */
+    jump(goal: View) {
+      glide = null;
+      place(goal);
+    },
+    /** Backs away as a forest grows, unless the player looked around. */
+    follow(goal: View) {
+      if (movedByPlayer) {
+        return;
+      }
+      if (saved) {
+        saved = goal;
+      } else {
+        go(goal, false);
+      }
+    },
+    /** To where the player asked to go. */
+    fly(goal: View) {
+      movedByPlayer = false;
+      if (saved) {
+        saved = goal;
+      } else {
+        go(goal, true);
+      }
+    },
+    /** For a scene that everybody watches; the player gets the camera back with `release`. */
+    lock(goal: View) {
+      saved ??= glide?.to ?? here();
+      controls.enabled = false;
+      go(goal, true);
+    },
+    release() {
+      if (saved) {
+        const goal = saved;
+        saved = null;
+        controls.enabled = true;
+        go(goal, true);
+      }
+    },
+    isLocked: () => saved !== null,
+    /** Moves along with ground that moves. */
+    shift(step: Vector3) {
+      if (saved) {
+        saved = { position: saved.position.clone().add(step), target: saved.target.clone().add(step) };
+      } else if (!glide) {
+        place({ position: camera.position.clone().add(step), target: controls.target.clone().add(step) });
+      }
+    },
+    /** How far from the middle the player may look. */
+    setReach(radius: number) {
+      reach = radius;
+    },
+    /** Returns whether the camera is still under way. */
+    update(now: number): boolean {
+      if (!glide) {
+        return false;
+      }
+      const { from, to, circling } = glide;
+      glide.startedAt ??= now;
+      const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / (circling ? FLIGHT_MS : GLIDE_MS));
+      const eased = smooth(progress);
+      const step = (start: Vector3, end: Vector3) => (circling ? between(start, end, eased) : start.clone().lerp(end, eased));
+      place({ position: step(from.position, to.position), target: step(from.target, to.target) });
+      if (progress === 1) {
+        glide = null;
+      }
+      return progress < 1;
+    }
+  };
+}

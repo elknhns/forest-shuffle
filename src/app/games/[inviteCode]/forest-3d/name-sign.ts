@@ -94,25 +94,45 @@ export function createBanner(name: string, color: string) {
   };
 }
 
-/** The player's name, floating above an island and always the same size on the screen. */
+/** A name with an optional number, floating above an island and always the same size on the screen. */
 export function createNameTag(name: string, color: string) {
-  const texture = drawn(512, 112, (context) => {
-    const text = fitted(context, name, 420);
-    const width = context.measureText(text).width + 64;
-    context.fillStyle = color;
-    context.beginPath();
-    context.roundRect(256 - width / 2, 6, width, 88, 44);
-    context.fill();
-    context.fillStyle = "#ffffff";
-    context.fillText(text, 256, 53);
+  let context: CanvasRenderingContext2D | null = null;
+  let written: number | null | undefined;
+  const texture = drawn(512, 112, (fresh) => {
+    context = fresh;
   });
   const material = new SpriteMaterial({ map: texture, sizeAttenuation: false, depthTest: false, transparent: true, opacity: texture ? 1 : 0 });
   const tag = new Sprite(material);
   tag.name = "name-tag";
-  tag.scale.set(0.2, 0.2 * (112 / 512), 1);
+  tag.scale.set(0.125, 0.125 * (112 / 512), 1);
   tag.renderOrder = 10;
+
+  /** Changes the number without a new sign. */
+  function write(value: number | null) {
+    if (value === written) {
+      return;
+    }
+    written = value;
+    tag.userData.value = value;
+    if (!context || !texture) {
+      return;
+    }
+    const suffix = value === null ? "" : `  ${value}`;
+    const text = fitted(context, name, 430 - context.measureText(suffix).width) + suffix;
+    const width = context.measureText(text).width + 56;
+    context.clearRect(0, 0, 512, 112);
+    context.fillStyle = color;
+    context.beginPath();
+    context.roundRect(256 - width / 2, 6, width, 96, 22);
+    context.fill();
+    context.fillStyle = "#ffffff";
+    context.fillText(text, 256, 57);
+    texture.needsUpdate = true;
+  }
+  write(null);
   return {
     tag,
+    write,
     dispose() {
       texture?.dispose();
       material.dispose();

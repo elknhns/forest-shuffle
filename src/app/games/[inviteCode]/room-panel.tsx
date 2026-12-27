@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useActionState, useEffect, useId, useOptimistic, useState, useTransition } from "react";
+import React, { useActionState, useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 
 import type { SignedInUser } from "../../../auth/service";
 import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from "../../../game/room";
@@ -9,7 +9,9 @@ import { CardAvatar } from "../../components/card-avatar";
 import { SubmitButton } from "../../components/submit-button";
 import { joinFromInvite, leaveRoom, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
 import { biomeOf } from "./forest-3d/biomes";
+import type { Insets } from "./forest-3d/world";
 import styles from "./room-panel.module.css";
+import { useInsets } from "./use-insets";
 
 const expansions: Array<{ id: ExpansionId; name: string }> = [
   { id: "alpine", name: "Alpine" },
@@ -18,9 +20,13 @@ const expansions: Array<{ id: ExpansionId; name: string }> = [
 ];
 
 type RoomPanelProps = { table: TableSummary; user: SignedInUser | null };
+type FrameProps = { onCover: (insets: Insets) => void };
 
 /** Who is here and what will be played, floating above the world. Folded, only the next step stays. */
-export function RoomPanel({ table, user }: RoomPanelProps) {
+export function RoomPanel({ table, user, onCover }: RoomPanelProps & FrameProps) {
+  const panel = useRef<HTMLElement>(null);
+  const insets = useInsets(panel);
+  useEffect(() => onCover(insets), [insets, onCover]);
   const { inviteCode, players, settings } = table;
   const me = players.find(({ userId }) => userId === user?.id);
   const full = players.length >= settings.maxPlayers;
@@ -28,7 +34,7 @@ export function RoomPanel({ table, user }: RoomPanelProps) {
   const contentId = useId();
 
   return (
-    <main aria-labelledby="room-title" className={styles.panel} data-open={open}>
+    <main aria-labelledby="room-title" className={styles.panel} data-open={open} ref={panel}>
       <div className={styles.title}>
         <h1 className="display" id="room-title">{me?.isHost ? "Your room" : `${table.hostDisplayName}'s room`}</h1>
         <button aria-controls={contentId} aria-expanded={open} aria-label={open ? "Hide room panel" : "Show room panel"} className="button" data-plain="" onClick={() => setOpen(!open)} type="button">

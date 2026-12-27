@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getCurrentUser } from "../../../auth/server";
 import type { Match } from "../../../game/match-store";
@@ -18,6 +18,10 @@ vi.mock("./actions", () => ({ joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renam
 vi.mock("./forest-3d/forest-scene", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 
+beforeAll(() => {
+  // jsdom lays nothing out, so there is nothing to observe.
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+});
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { BoxGeometry, type Mesh, type Object3D, type PerspectiveCamera, type Scene } from "three";
+import { BoxGeometry, Vector3, type Mesh, type Object3D, type PerspectiveCamera, type Scene } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { MIDDLE } from "./middle-island";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
 const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0 }));
@@ -27,6 +28,7 @@ vi.mock("./model-library", () => ({ lookOf: () => ({ geometry: box, smooth: true
 
 const onVisit = vi.fn();
 const onReady = vi.fn();
+const onTake = vi.fn();
 let resized: () => void;
 let shownId = "";
 let world: ForestWorld;
@@ -45,7 +47,7 @@ function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady }, showcase);
+  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake }, showcase);
 }
 
 beforeEach(() => {
@@ -53,6 +55,7 @@ beforeEach(() => {
   frames = [];
   onVisit.mockClear();
   onReady.mockClear();
+  onTake.mockClear();
   // Things that jsdom leaves out: drawing text and following a pointer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   Object.assign(HTMLCanvasElement.prototype, { setPointerCapture() {}, releasePointerCapture() {} });
@@ -86,7 +89,11 @@ function forest(count: number): PlacedTree[] {
   return Array.from({ length: count }, (_, index) => ({ id: `t${index}`, face: null, position: [index * 5.5, 0, 0], dwellers: [] }));
 }
 
-const cameraAt = () => (drawn.camera as PerspectiveCamera).position.toArray().map((value) => Number(value.toFixed(3)));
+/** As seen from the island, which moves away from the middle when it grows. */
+const cameraAt = () => {
+  const island = (drawn.scene as Scene).getObjectByName("t0")!.parent!;
+  return island.worldToLocal((drawn.camera as PerspectiveCamera).position.clone()).toArray().map((value) => Number(value.toFixed(3)));
+};
 
 function framed(count: number) {
   show(forest(count), 0, true);
@@ -394,5 +401,72 @@ describe("the islands of all players", () => {
     world.show(forests.map((forest) => (forest.id === "budi" ? { ...forest, name: "Bima" } : forest)), "ana");
     draw(50);
     expect(islandOf("b0")).not.toBe(before);
+  });
+});
+
+describe("the middle island", () => {
+  const cards = cardPicker();
+  const [oak, beech] = [cards.tree("oak"), cards.tree("beech")];
+  const forests = [{ id: "ana", name: "Ana", trees: forest(1), caveCount: 0, points: 4 }, { id: "budi", name: "Budi", trees: [], caveCount: 0, points: null }];
+
+  function open(insets = { top: 0, right: 0, bottom: 0, left: 0 }) {
+    start();
+    Object.defineProperty(container, "clientWidth", { value: 800 });
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    container.querySelector("canvas")!.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    resized();
+    world.frame(insets);
+    world.show(forests, "ana");
+    world.table([oak, beech], 80, true);
+    draw(100);
+  }
+  const seen = (name: string) => {
+    // The real renderer does this for every picture.
+    (drawn.camera as PerspectiveCamera).updateMatrixWorld();
+    const at = find(name)!.getWorldPosition(new Vector3()).project(drawn.camera as PerspectiveCamera);
+    return { clientX: (at.x + 1) * 400, clientY: (1 - at.y) * 300 };
+  };
+  const click = (at: { clientX: number; clientY: number }) => {
+    for (const type of ["pointerdown", "pointerup"]) {
+      container.querySelector("canvas")!.dispatchEvent(new MouseEvent(type, at));
+    }
+  };
+
+  it("is reached by clicking it, and then gives its cards", () => {
+    open();
+    click(seen(`clearing-${oak}`));
+    expect(onVisit).toHaveBeenCalledWith(MIDDLE);
+    expect(onTake).not.toHaveBeenCalled();
+
+    world.show(forests, MIDDLE);
+    draw(3000);
+    click(seen(`clearing-${beech}`));
+    expect(onTake).toHaveBeenLastCalledWith(beech);
+    click(seen("deck"));
+    expect(onTake).toHaveBeenLastCalledWith("deck");
+  });
+
+  it("no longer shows a card that was taken", () => {
+    open();
+    world.table([beech], 80, true);
+    draw(50);
+    expect(find(`clearing-${oak}`)).toBeUndefined();
+    expect(find(`clearing-${beech}`)).toBeTruthy();
+  });
+
+  it("changes the points on a sign without a new island", () => {
+    open();
+    const island = find("t0")!.parent!;
+    const tag = island.getObjectByName("name-tag")!;
+    expect(tag.userData.value).toBe(4);
+    world.show([{ ...forests[0], points: 9 }, forests[1]], "ana");
+    expect(tag.userData.value).toBe(9);
+    expect(find("t0")!.parent).toBe(island);
+  });
+
+  it("shows the visited island beside a panel, not behind it", () => {
+    open({ top: 0, right: 0, bottom: 0, left: 400 });
+    draw(2000);
+    expect(seen("t0").clientX).toBeGreaterThan(500);
   });
 });

@@ -7,14 +7,20 @@ import type { CardFace } from "../../../../game/engine/cards";
 import { layoutForest } from "../../../../game/engine/forest-layout";
 import type { PlayerView } from "../../../../game/engine/view";
 import styles from "../game-board.module.css";
-import { createForestWorld, type ForestWorld } from "./world";
+import { MIDDLE } from "./middle-island";
+import { createForestWorld, type ForestWorld, type Insets } from "./world";
 
 type ForestSceneProps = {
   /** In the order of their seats. */
-  players: Array<Pick<PlayerView, "id" | "name" | "forest" | "caveCount">>;
+  players: Array<Pick<PlayerView, "id" | "name" | "forest" | "caveCount"> & Partial<Pick<PlayerView, "score">>>;
+  /** A player, or `MIDDLE`. */
   visitedId: string;
+  table?: { clearing: string[]; deckCount: number | null; open: boolean };
+  /** What the panels above the picture cover. */
+  insets?: Insets;
   onInspect: (faces: CardFace[]) => void;
   onVisit: (playerId: string) => void;
+  onTake?: (card: "deck" | string) => void;
   /** The first picture with every model of the visited island. */
   onReady?: () => void;
   onUnavailable?: () => void;
@@ -22,19 +28,20 @@ type ForestSceneProps = {
   worldRef?: React.RefObject<ForestWorld | null>;
 };
 
+const beforeTheGame = { clearing: [], deckCount: null, open: false };
 /** Islands belong to seats: somebody has another id while waiting than in the game. */
 const islandOf = (seat: number) => `seat-${seat}`;
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, onInspect, onVisit, onReady, onUnavailable, worldRef }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onReady, onUnavailable, worldRef }: ForestSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
-  const handlers = useRef({ onInspect, onVisit, onReady, onUnavailable, players });
+  const handlers = useRef({ onInspect, onVisit, onTake, onReady, onUnavailable, players });
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    handlers.current = { onInspect, onVisit, onReady, onUnavailable, players };
-  }, [onInspect, onReady, onUnavailable, onVisit, players]);
+    handlers.current = { onInspect, onVisit, onTake, onReady, onUnavailable, players };
+  }, [onInspect, onReady, onTake, onUnavailable, onVisit, players]);
 
   useEffect(() => {
     if (!container.current) {
@@ -43,7 +50,12 @@ export default function ForestScene({ players, visitedId, onInspect, onVisit, on
     try {
       world.current = createForestWorld(container.current, {
         onPick: (face) => handlers.current.onInspect([face]),
+        onTake: (card) => handlers.current.onTake?.(card),
         onVisit: (island) => {
+          if (island === MIDDLE) {
+            handlers.current.onVisit(MIDDLE);
+            return;
+          }
           const player = handlers.current.players.find((_, seat) => islandOf(seat) === island);
           if (player) {
             handlers.current.onVisit(player.id);
@@ -69,8 +81,18 @@ export default function ForestScene({ players, visitedId, onInspect, onVisit, on
   }, [worldRef]);
 
   useEffect(() => {
-    const forests = players.map(({ name, forest, caveCount }, seat) => ({ id: islandOf(seat), name, trees: layoutForest(forest), caveCount }));
-    world.current?.show(forests, islandOf(players.findIndex(({ id }) => id === visitedId)));
+    if (insets) {
+      world.current?.frame(insets);
+    }
+  }, [insets]);
+
+  useEffect(() => {
+    world.current?.table(table.clearing, table.deckCount, table.open);
+  }, [table]);
+
+  useEffect(() => {
+    const forests = players.map(({ name, forest, caveCount, score }, seat) => ({ id: islandOf(seat), points: score?.total ?? null, name, trees: layoutForest(forest), caveCount }));
+    world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(players.findIndex(({ id }) => id === visitedId)));
   }, [players, visitedId]);
 
   if (unavailable) {

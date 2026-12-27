@@ -71,7 +71,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   const ground = createGround(group, biome, outlineOf(seat));
   const { banner, dispose: disposeBanner } = createBanner(name, biome.color);
   banner.position.set(...BANNER);
-  const { tag, dispose: disposeTag } = createNameTag(name, biome.color);
+  const { tag, write: writePoints, dispose: disposeTag } = createNameTag(name, biome.color);
   tag.position.y = TAG_HEIGHT;
   // Not drawn; a click anywhere on the island hits it.
   const bounds = new Mesh(new CylinderGeometry(1, 1, 7, 24), new MeshBasicMaterial());
@@ -307,11 +307,11 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   }
 
   /** Shows the name above the island, lower when the top of the picture would cut it off. */
-  function showTag(camera: Camera, shown: boolean) {
+  function showTag(camera: Camera, shown: boolean, ceiling = 0.9) {
     tag.visible = shown;
     tag.position.y = TAG_HEIGHT;
     const height = () => group.localToWorld(tag.position.clone()).project(camera).y;
-    while (shown && tag.position.y > 1 && height() > 0.9) {
+    while (shown && tag.position.y > 1 && height() > ceiling) {
       tag.position.y -= 0.5;
     }
   }
@@ -323,6 +323,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     tag,
     show,
     showTag,
+    writePoints,
     update,
     view,
     /** Of the ground the forest needs; capes reach further. */

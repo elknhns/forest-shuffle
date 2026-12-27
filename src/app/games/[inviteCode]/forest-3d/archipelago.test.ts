@@ -24,6 +24,12 @@ describe("the archipelago", () => {
     expect(berthsFor([20])).toEqual([{ x: 0, z: 0, rotation: 0 }]);
   });
 
+  it.each([1, 2, 3, 4, 5])("leaves room for the middle island between %i players", (count) => {
+    const berths = berthsFor(Array.from({ length: count }, () => 12), 7);
+    expect(berths).toHaveLength(count);
+    berths.forEach(({ x, z }) => expect(Math.hypot(x, z)).toBeGreaterThan((7 + 12) * WIDEST));
+  });
+
   it("gives all five seats their own colours", () => {
     const five = [0, 1, 2, 3, 4].map(biomeOf);
     expect(new Set(five.map(({ color }) => color)).size).toBe(5);

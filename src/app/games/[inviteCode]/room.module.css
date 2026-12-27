@@ -4,7 +4,7 @@
 .game { position: relative; background: linear-gradient(#f0f5f5, #c8d7d9); }
 
 /* Everything between the links lets the world behind it be dragged. */
-.header { position: relative; z-index: 2; pointer-events: none; }
+.header { position: relative; z-index: 2; pointer-events: none; background: linear-gradient(rgb(240 246 246 / .94) 45%, rgb(240 246 246 / 0)); }
 .header :global(.site-header) { width: 100%; padding: 10px 20px; }
 .header :global(.site-header) > * { pointer-events: auto; }
 
