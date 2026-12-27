@@ -5,7 +5,8 @@ import Link from "next/link";
 import React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { testGame } from "../../../game/engine/testing";
+import { applyAction } from "../../../game/engine/engine";
+import { cardPicker, testGame } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
 import { defaultSettings } from "../../../game/room";
 import { MistProvider } from "../../components/mist";
@@ -25,7 +26,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), graphics: vi.fn(), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), graphics: vi.fn(), endWatch: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -81,6 +82,20 @@ describe("room", () => {
     expect(createForestWorld).toHaveBeenCalledTimes(1);
     expect(JSON.parse(localStorage.getItem("forest-shuffle:graphics")!).quality).toBe("low");
     localStorage.clear();
+  });
+
+  it("tells the world where to look, once the mist is gone", async () => {
+    const pick = cardPicker();
+    const birch = pick.tree("birch");
+    const before = testGame({}, [birch]);
+    const after = applyAction(before, "ana", { type: "play", cardId: birch, as: "sapling", payment: [] });
+    render(room({ view: viewGame(after, "budi") }));
+    await started();
+    expect(world.watch).not.toHaveBeenCalled();
+    act(() => handlers().onReady?.());
+    const [tree] = after.players[0].forest;
+    expect(world.watch).toHaveBeenCalledWith({ event: expect.objectContaining({ type: "plant", cardId: null, treeId: tree.id }), islandId: "seat-0", spot: tree.spot }, 4000);
+    expect(world.show.mock.calls.at(-1)![0][0].trees).toHaveLength(0);
   });
 
   it("lifts the mist once the first picture is ready", async () => {

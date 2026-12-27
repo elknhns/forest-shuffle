@@ -15,11 +15,13 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import type { CardFace } from "../../../../game/engine/cards";
+import type { EventView } from "../../../../game/engine/events";
 import { placeOf } from "../../../../game/engine/forest-spots";
-import type { PlacedTree } from "../../../../game/engine/forest-layout";
+import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { berthsFor, type Berth } from "./archipelago";
 import { createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
+import { createFlyingCards } from "./flying-cards";
 import { levels, readGraphics, type Graphics, type Level } from "./graphics";
 import { createIsland, type Island, type Item, type View } from "./island";
 import { MIDDLE } from "./middle";
@@ -32,6 +34,12 @@ import { createSpotMarks } from "./spot-marks";
 
 /** Ground around the place of a next tree. */
 const SPOT_MARGIN = 1.8;
+/** How near the camera comes to what is planted. */
+const CLOSE = { tree: 17, dweller: 11 };
+/** By then the camera is nearly there. */
+const FIRST_FLIGHT_MS = 900;
+const NEXT_FLIGHT_MS = 220;
+const MOST_FLYING = 5;
 const DRIFT_MS = 900;
 const APPROACH_MS = 5200;
 /** How far away a showcase begins and ends, compared with the view of the whole island. */
@@ -53,6 +61,8 @@ export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveC
 export type Insets = { top: number; right: number; bottom: number; left: number };
 /** Pictures a second, the level in use, and whether even the lowest one is slow. */
 export type Pace = { rate: number; level: Level; struggling: boolean };
+/** Something everybody watches: on whose island, and at which spot of it. */
+export type Watched = { event: EventView; islandId: string; spot: number | null };
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
 type Moored = { name: string; island: Island; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
 
@@ -70,6 +80,10 @@ export type ForestWorld = {
   markSpots(spots: number[] | null, chosen: number | null): void;
   /** The marked spot nearest to this point of the window, or null beyond the ground of the own island. */
   spotAt(clientX: number, clientY: number): number | null;
+  /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
+  watch(watched: Watched, ms: number): Promise<void>;
+  /** After the last scene the player gets the camera back, where it was. */
+  endWatch(): void;
   /** Changes how the world is drawn, without building anything again. */
   graphics(settings: Graphics): void;
   /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
@@ -132,6 +146,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   let ownId = "";
   let marked: number[] | null = null;
   const marks = createSpotMarks();
+  const flying = createFlyingCards(scene, requestRender);
+  let staged: Watched | null = null;
   let frame = 0;
   let disposed = false;
   let ready = false;
@@ -171,7 +187,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return;
     }
     pacedAt = now;
-    const calm = ready && !still && !above && silence < SILENCE_MS && [...berths.values()].every(({ island }) => island.isLoaded());
+    const calm = ready && !still && !above && !staged && silence < SILENCE_MS && [...berths.values()].every(({ island }) => island.isLoaded());
     const judged = settings.quality === "auto" ? auto : lowest;
     const best = judged.measure(pacer.rate(), settings.frameRate ?? 60, now, calm);
     if (settings.quality === "auto" && best !== level) {
@@ -257,9 +273,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
   }
 
-  /** Lets the sun follow the visited island, the only one with shadows. */
+  /** Lets the sun follow the island that is visited or watched, the only one with shadows. */
   function lightUp() {
-    const visited = berths.get(focusId ?? "")?.island;
+    const visited = berths.get((staged && staged.event.type !== "winter" ? staged.islandId : focusId) ?? "")?.island;
     if (visited || middle) {
       const radius = visited?.radius() ?? MIDDLE_RADIUS;
       const { position } = (visited ?? middle!).group;
@@ -285,11 +301,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (travelling) {
       requestRender();
     }
+    flying.update(now, camera);
     sway(now);
     for (const [id, { island }] of berths) {
       const eye = island.group.worldToLocal(camera.position.clone());
       island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
-      island.showTag(camera, !showcase && id !== focusId, 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
+      island.showTag(camera, !showcase && !staged && id !== focusId, 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (now - shadowsAt >= levels[level].shadowMs) {
       renderer.shadowMap.needsUpdate = true;
@@ -372,7 +389,66 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     } else {
       rig.follow(goal);
     }
+    if (staged) {
+      // The ground may have moved to make room for what was planted.
+      rig.lock(goalOf(staged));
+    }
     requestRender();
+  }
+
+  function inCanyon({ x, z, rotation }: Berth, point: Vector3): Vector3 {
+    return point.applyAxisAngle(new Vector3(0, 1, 0), rotation).add(new Vector3(x, 0, z));
+  }
+
+  /** Where the camera watches from. */
+  function goalOf({ event, islandId, spot }: Watched): View {
+    if (event.type === "winter" || !berths.has(islandId)) {
+      return groundViewOf(MIDDLE);
+    }
+    if (event.type !== "plant" || spot === null) {
+      return groundViewOf(islandId);
+    }
+    const [x, z] = placeOf(spot);
+    const isTree = event.as === "tree" || event.as === "sapling";
+    const distance = (isTree ? CLOSE.tree : CLOSE.dweller) * Math.max(1, 0.9 / opening().aspect);
+    const target = new Vector3(x, isTree ? 2.4 : 1.8, z + 0.4);
+    const { berth } = berths.get(islandId)!;
+    return { position: inCanyon(berth, target.clone().add(new Vector3(0.3, 0.42, 1).normalize().multiplyScalar(distance))), target: inCanyon(berth, target.clone()) };
+  }
+
+  /** Sends the cards of an event on their way. Where they come from and go to is what tells the story. */
+  function sendCards({ event, islandId, spot }: Watched) {
+    const moored = berths.get(islandId);
+    if (!moored || !middle) {
+      return;
+    }
+    const at = (x: number, y: number, z: number) => inCanyon(moored.berth, new Vector3(x, y, z));
+    const hand = at(0, 7, moored.island.radius() + 2);
+    const cave = at(CAVE.position[0], 0.9, CAVE.position[2]);
+    const several = (count: number) => Array.from({ length: Math.min(count, MOST_FLYING) }, (_, index) => FIRST_FLIGHT_MS + index * NEXT_FLIGHT_MS);
+    switch (event.type) {
+      case "plant": {
+        const [x, z] = placeOf(spot ?? 0);
+        flying.fly(event.cardId, at(x, 6, z + 6), at(x, 0, z + 0.9), { sink: true, delay: FIRST_FLIGHT_MS });
+        break;
+      }
+      case "reveal":
+        flying.fly(event.cardId, middle.placeOf("deck"), middle.placeOf(event.cardId), { delay: 0 });
+        break;
+      case "draw":
+        several(event.cards.length).forEach((delay, index) => {
+          const { cardId, from } = event.cards[index];
+          flying.fly(cardId, middle.placeOf(from === "deck" ? "deck" : (cardId ?? "deck")), hand, { delay });
+        });
+        break;
+      case "cave":
+        several(event.count).forEach((delay) => flying.fly(null, event.from === "hand" ? hand : middle.placeOf("clearing"), cave, { delay }));
+        break;
+      case "winter": {
+        const deck = middle.placeOf("deck");
+        flying.fly(`winter-${event.stage}`, deck, deck.clone().setY(deck.y + 3.4), { delay: FIRST_FLIGHT_MS });
+      }
+    }
   }
 
   /** The view of a whole island once it has reached its berth. */
@@ -394,8 +470,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
     const { island, berth } = berths.get(id)!;
     const { position, target } = island.view(fov, aspect);
-    const inCanyon = (point: Vector3) => point.applyAxisAngle(new Vector3(0, 1, 0), berth.rotation).add(new Vector3(berth.x, 0, berth.z));
-    return { position: inCanyon(position), target: inCanyon(target) };
+    return { position: inCanyon(berth, position), target: inCanyon(berth, target) };
   }
 
   /** Where a point of the window lies in the picture, from -1 to 1. */
@@ -477,6 +552,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     pressedAt = new Vector2(event.clientX, event.clientY);
   };
   const onPointerUp = (event: PointerEvent) => {
+    if (staged) {
+      pressedAt = null;
+      return;
+    }
     const clicked = pressedAt !== null && pressedAt.distanceTo(new Vector2(event.clientX, event.clientY)) < CLICK_TOLERANCE_PX;
     pressedAt = null;
     // While a place is being chosen, the ground matters and not what stands on it.
@@ -527,6 +606,16 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   applySettings(settings);
   resize();
 
+  function endWatch() {
+    if (staged) {
+      staged = null;
+      flying.clear();
+      rig.release();
+      lightUp();
+      requestRender();
+    }
+  }
+
   return {
     show,
     table(clearing, deckCount, open) {
@@ -550,8 +639,24 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     },
     spotAt,
     graphics: applySettings,
+    watch(next, ms) {
+      if (!above) {
+        staged = next;
+        // A card that joins the clearing is seen from wherever everybody is.
+        rig.lock(next.event.type === "reveal" && rig.isLocked() ? rig.goal() : goalOf(next));
+        if (!still) {
+          sendCards(next);
+        }
+        lightUp();
+        requestRender();
+      }
+      // Not counted in pictures: a hidden tab draws none.
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    },
+    endWatch,
     lookDown(on) {
       if (above !== on) {
+        endWatch();
         above = on;
         if (focusId) {
           rig.fly(viewOf(focusId));
@@ -576,6 +681,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       mist.dispose();
       middle?.dispose();
       marks.dispose();
+      flying.clear();
       stacks.dispose();
       sun.shadow.dispose();
       renderer.dispose();

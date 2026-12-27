@@ -5,6 +5,8 @@ import type { View } from "./island";
 
 const GLIDE_MS = 900;
 const FLIGHT_MS = 2200;
+/** To a scene and back: there has to be time left to watch. */
+const SCENE_MS = 1400;
 /** Something this near to the middle of the canyon lies in no direction of its own. */
 const CENTRAL = 3;
 const UP = new Vector3(0, 1, 0);
@@ -26,7 +28,7 @@ type RigOptions = { still: boolean; onMove: () => void };
 
 /** Moves the camera for the player, for a growing forest and for a scene, without them getting in each other's way. */
 export function createCameraRig(camera: PerspectiveCamera, controls: OrbitControls, { still, onMove }: RigOptions) {
-  let glide: { from: View; to: View; circling: boolean; startedAt: number | null } | null = null;
+  let glide: { from: View; to: View; circling: boolean; duration: number; startedAt: number | null } | null = null;
   let movedByPlayer = false;
   let moving = false;
   let reach = Infinity;
@@ -44,9 +46,9 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     moving = false;
   }
 
-  function go(to: View, circling: boolean) {
+  function go(to: View, circling: boolean, duration = circling ? FLIGHT_MS : GLIDE_MS) {
     if (!isAt(to, glide?.to ?? here())) {
-      glide = { from: here(), to, circling: circling || (glide?.circling ?? false), startedAt: null };
+      glide = { from: here(), to, circling: circling || (glide?.circling ?? false), duration: Math.max(duration, glide?.circling && !circling ? glide.duration : 0), startedAt: null };
       onMove();
     }
   }
@@ -96,16 +98,18 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     lock(goal: View) {
       saved ??= glide?.to ?? here();
       controls.enabled = false;
-      go(goal, true);
+      go(goal, true, SCENE_MS);
     },
     release() {
       if (saved) {
         const goal = saved;
         saved = null;
         controls.enabled = true;
-        go(goal, true);
+        go(goal, true, SCENE_MS);
       }
     },
+    /** Where the camera is or will be soon. */
+    goal: () => glide?.to ?? here(),
     isLocked: () => saved !== null,
     /** Moves along with ground that moves. */
     shift(step: Vector3) {
@@ -124,9 +128,9 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
       if (!glide) {
         return false;
       }
-      const { from, to, circling } = glide;
+      const { from, to, circling, duration } = glide;
       glide.startedAt ??= now;
-      const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / (circling ? FLIGHT_MS : GLIDE_MS));
+      const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / duration);
       const eased = smooth(progress);
       const step = (start: Vector3, end: Vector3) => (circling ? between(start, end, eased) : start.clone().lerp(end, eased));
       place({ position: step(from.position, to.position), target: step(from.target, to.target) });

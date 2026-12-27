@@ -97,6 +97,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   const choosingCave = pending?.type === "raccoon";
   const drewOne = pending?.type === "draw-second";
   const inMiddle = visitedId === MIDDLE;
+  /** The cards view has no camera, so it opens the forest where something happens. */
+  const cardsOf = watching && watching.type !== "winter" ? watching.playerId : visitedId;
 
   // What was being prepared stays, unless its turn is over or its card is gone.
   const draft = useMemo(() => {
@@ -232,7 +234,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     return caveCards.includes(cardId) ? "cave" : null;
   }
 
-  const seat = view.players.findIndex(({ id }) => id === visitedId);
+  const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
   const hint = decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw);
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
@@ -240,8 +242,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   return (
     <main className={styles.table}>
       <h1 className={styles.unseen}>Forest Shuffle</h1>
-      {showingCards && !inMiddle ? <CardsView onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
-      {inMiddle ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
+      {showingCards && cardsOf !== MIDDLE ? <CardsView arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
+      {inMiddle && !(showingCards && cardsOf !== MIDDLE) ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
 
       <TopBar
         graphics={hasPicture ? <GraphicsButton onClick={() => { graphics.onToggle(!graphics.open); setShowingLog(false); }} open={graphics.open} /> : null}

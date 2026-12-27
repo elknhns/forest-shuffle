@@ -2,6 +2,7 @@
 import { BoxGeometry, Vector3, type Mesh, type Object3D, type PerspectiveCamera, type Scene } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { MIDDLE } from "./middle";
@@ -580,5 +581,104 @@ describe("the graphics settings of the world", () => {
     localStorage.setItem("forest-shuffle:graphics", JSON.stringify({ quality: "low", frameRate: 60, showRate: false }));
     start();
     expect(drawn.pixels).toBe(1);
+  });
+});
+
+describe("a scene that everybody watches", () => {
+  const forests = ["ana", "budi"].map((id) => ({ id, name: id, trees: forest(1), caveCount: 0 }));
+  const event = (details: object) => ({ id: 1, version: 1, playerId: "budi", ...details }) as unknown as EventView;
+  const plant = event({ type: "plant", cardId: null, as: "sapling", treeId: "t9", payment: [] });
+  const target = () => {
+    const camera = drawn.camera as PerspectiveCamera;
+    return camera.position.clone();
+  };
+  const find = (name: string) => (drawn.scene as Scene).getObjectByName(name);
+  const open = (still = false) => {
+    start(still);
+    world.show(forests, "ana");
+    world.table([], 100, false);
+    draw(5000);
+  };
+  const watch = (what: EventView, spot: number | null = 2) => void world.watch({ event: what, islandId: "budi", spot }, 4000);
+
+  it("goes to another island and gives the camera back where it was", () => {
+    open();
+    const home = target();
+    watch(plant);
+    draw(3000);
+    expect(target().distanceTo(home)).toBeGreaterThan(20);
+    world.endWatch();
+    draw(3000);
+    expect(target().distanceTo(home)).toBeLessThan(0.01);
+  });
+
+  it("stays between two scenes in a row, also for a card that joins the clearing", () => {
+    open();
+    watch(plant);
+    draw(3000);
+    const there = target();
+    watch(event({ type: "reveal", cardId: cardPicker().tree("oak") }), null);
+    draw(1000);
+    expect(target().distanceTo(there)).toBeLessThan(0.01);
+  });
+
+  it("does not let anyone move the camera or press an island meanwhile", () => {
+    open();
+    watch(plant);
+    draw(3000);
+    const bounds = find("t0")!;
+    expect(bounds).toBeTruthy();
+    const canvas = container.querySelector("canvas")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect);
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: 400, clientY: 300 }));
+    }
+    expect(onVisit).not.toHaveBeenCalled();
+  });
+
+  it("lets the card sink before its tree is due", () => {
+    open();
+    watch(plant);
+    draw(1500);
+    expect(find("flying-face-down")).toBeTruthy();
+    draw(1000);
+    expect(find("flying-face-down")).toBeUndefined();
+  });
+
+  it("jumps there and back with reduced motion, without flying cards", () => {
+    open(true);
+    const home = target();
+    watch(plant);
+    expect(find("flying-face-down")).toBeUndefined();
+    draw(40);
+    const there = target();
+    expect(there.distanceTo(home)).toBeGreaterThan(20);
+    world.endWatch();
+    draw(40);
+    expect(target().distanceTo(home)).toBeLessThan(0.01);
+  });
+
+  it("frees the camera when the cards cover the world halfway", () => {
+    open();
+    const home = target();
+    watch(plant);
+    draw(500);
+    world.lookDown(true);
+    draw(3000);
+    world.endWatch();
+    world.lookDown(false);
+    draw(3000);
+    expect(target().distanceTo(home)).toBeLessThan(0.01);
+    expect(find("flying-face-down")).toBeUndefined();
+  });
+
+  it("ends on time, also when nothing is drawn", async () => {
+    open();
+    vi.useFakeTimers();
+    const over = vi.fn();
+    void world.watch({ event: plant, islandId: "budi", spot: 2 }, 4000).then(over);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(over).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

@@ -8,7 +8,7 @@ import { layoutForest } from "../../../../game/engine/forest-layout";
 import { openSpots, spotsOf } from "../../../../game/engine/forest-spots";
 import type { PlayerView } from "../../../../game/engine/view";
 import styles from "../game-table.module.css";
-import { MIDDLE } from "./middle";
+import { islandOf, MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Insets, type Pace } from "./world";
 
 type ForestSceneProps = {
@@ -34,8 +34,6 @@ type ForestSceneProps = {
 };
 
 const beforeTheGame = { clearing: [], deckCount: null, open: false };
-/** Islands belong to seats: somebody has another id while waiting than in the game. */
-const islandOf = (seat: number) => `seat-${seat}`;
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
 export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {

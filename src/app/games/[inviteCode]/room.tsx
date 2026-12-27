@@ -10,7 +10,7 @@ import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
-import { MIDDLE } from "./forest-3d/middle";
+import { islandOf, MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
 import { GraphicsButton, GraphicsPanel } from "./graphics-panel";
@@ -57,8 +57,12 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     return () => clearTimeout(timer);
   }, []);
   const still = useStillness();
-  const play = useCallback((_event: EventView, ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)), []);
-  const goHome = useCallback(() => undefined, []);
+  const play = (event: EventView, ms: number) => {
+    const seat = present?.players.findIndex(({ id }) => id === event.playerId) ?? 0;
+    const spot = event.type === "plant" ? (present?.players[seat]?.forest.find(({ id }) => id === event.treeId)?.spot ?? null) : null;
+    return world.current?.watch({ event, islandId: islandOf(seat), spot }, ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms));
+  };
+  const goHome = () => world.current?.endWatch();
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
   const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, play, done: goHome });
   const { graphics, pace, change, onPace } = useGraphics(world);

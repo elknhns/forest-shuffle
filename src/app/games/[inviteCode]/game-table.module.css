@@ -103,6 +103,9 @@
 .planted { position: absolute; transform: translate(-50%, -50%); }
 .plot { width: var(--tree); aspect-ratio: 300 / 466; border: 2px dashed #b98207; border-radius: 6px; background: rgb(253 240 204 / .8); font: inherit; font-size: 1.5rem; font-weight: 700; cursor: pointer; }
 .plot[aria-pressed="true"] { border: 4px solid var(--sun); background: #fbe6cd; }
+/* A new card comes down onto the ground; a card beside a tree only makes that tree stir. */
+.planted[data-arriving] { z-index: 1; animation: land .7s cubic-bezier(.2, .8, .3, 1.2); }
+@keyframes land { from { opacity: 0; transform: translate(-50%, -90%) scale(1.5); } }
 /* The card on its way to the ground, below the pointer or finger. */
 .dragged { position: fixed; z-index: 6; width: 92px; aspect-ratio: 300 / 466; border-radius: 7px; box-shadow: 0 10px 24px rgb(23 48 44 / .45); pointer-events: none; transform: translate(-50%, -100%) rotate(3deg); }
 .dragged[data-over="true"] { outline: 3px solid var(--sun); }
@@ -165,5 +168,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hand .card { transition: none; }
-  .cards, .clearing[data-alone] { animation: none; }
+  .cards, .clearing[data-alone], .planted[data-arriving] { animation: none; }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 
 import type { CardFace, Side } from "../../../game/engine/cards";
 import { placeOf, spotsOf } from "../../../game/engine/forest-spots";
+import type { PlayAs } from "../../../game/engine/state";
 import type { PlayerView } from "../../../game/engine/view";
 import { ForestTree } from "./card-art";
 import { biomeOf } from "./forest-3d/biomes";
@@ -17,10 +18,10 @@ const REACH = { x: 1.2, z: 1.75 };
 /** Where a tree may be planted, while the player is choosing. */
 export type Plots = { spots: number[]; chosen: number | null; onSelect: (spot: number) => void };
 
-type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; plots: Plots | null; onInspect: (faces: CardFace[]) => void };
+type CardsViewProps = { player: PlayerView; seat: number; own: boolean; target: (treeId: string) => Target | null; plots: Plots | null; /** What everybody watches being planted. */ arriving: { treeId: string; as: PlayAs } | null; onInspect: (faces: CardFace[]) => void };
 
 /** A forest from above, with every tree as its real cards in the place where it grows. */
-export function CardsView({ player, seat, own, target, plots, onInspect }: CardsViewProps) {
+export function CardsView({ player, seat, own, target, plots, arriving, onInspect }: CardsViewProps) {
   const ground = useRef<HTMLElement>(null);
   const { soil, grass } = biomeOf(seat);
   const inCards = (spot: number) => {
@@ -39,6 +40,13 @@ export function CardsView({ player, seat, own, target, plots, onInspect }: Cards
   useEffect(() => {
     ground.current?.querySelector(choosing ? "[data-target]" : "[data-tree]")?.scrollIntoView({ block: "center", inline: "center" });
   }, [choosing, player.id]);
+  const arrived = arriving !== null && player.forest.some(({ id }) => id === arriving.treeId);
+  useEffect(() => {
+    if (arriving && arrived) {
+      ground.current?.querySelector(`[data-tree="${arriving.treeId}"]`)?.scrollIntoView({ block: "center", inline: "center" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, arriving?.treeId]);
 
   return (
     <section aria-label={`Cards of ${player.name}`} className={styles.cards} data-small={player.forest.length <= 4} ref={ground} style={{ "--soil": soil.earth, "--grass": grass.lush } as React.CSSProperties}>
@@ -47,7 +55,7 @@ export function CardsView({ player, seat, own, target, plots, onInspect }: Cards
       ) : (
         <div className={styles.map} style={{ width: `calc(var(--tree) * ${size.width})`, height: `calc(var(--tree) * ${size.height})` }}>
           {player.forest.map((tree, index) => (
-            <div className={styles.planted} data-tree="" key={tree.id} style={{ left: `calc(var(--tree) * ${planted[index].x - left})`, top: `calc(var(--tree) * ${planted[index].z - top})` }}>
+            <div className={styles.planted} data-arriving={tree.id === arriving?.treeId ? arriving.as : undefined} data-tree={tree.id} key={tree.id} style={{ left: `calc(var(--tree) * ${planted[index].x - left})`, top: `calc(var(--tree) * ${planted[index].z - top})` }}>
               <ForestTree onInspect={onInspect} target={target(tree.id)} tree={tree} />
             </div>
           ))}
