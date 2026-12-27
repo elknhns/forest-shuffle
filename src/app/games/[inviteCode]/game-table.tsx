@@ -16,6 +16,7 @@ import { Clearing } from "./clearing";
 import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import styles from "./game-table.module.css";
+import { GraphicsButton } from "./graphics-panel";
 import { Hand, type DragPhase, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
 import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
@@ -40,6 +41,7 @@ type GameTableProps = {
   world: React.RefObject<ForestWorld | null>;
   scene: React.RefObject<SceneHandlers>;
   onCover: (insets: Insets) => void;
+  graphics: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean };
 };
 
 const tagNames: Record<Tag, string> = {
@@ -62,7 +64,7 @@ export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: Ga
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, onCover }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, onCover, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -70,6 +72,8 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
   const [wantsCards, setWantsCards] = useState<boolean | null>(null);
   const [pulled, setPulled] = useState<Dragged | null>(null);
   const [showingLog, setShowingLog] = useState(false);
+  /** The lighter view is offered once, to whose device cannot keep up. */
+  const [offered, setOffered] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
   /** The version in which the player started to draw. */
   const [drawingSince, setDrawingSince] = useState<number | null>(null);
@@ -234,12 +238,23 @@ export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, 
       {showingCards && !inMiddle ? <CardsView onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
       {inMiddle ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
 
-      <TopBar logOpen={showingLog} onLog={() => setShowingLog(!showingLog)} onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
+      <TopBar
+        graphics={hasPicture ? <GraphicsButton onClick={() => { graphics.onToggle(!graphics.open); setShowingLog(false); }} open={graphics.open} /> : null}
+        logOpen={showingLog}
+        onLog={() => { setShowingLog(!showingLog); graphics.onToggle(false); }}
+        onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
+          {graphics.struggling && !offered && hasPicture && !showingCards ? (
+            <div className={styles.offer} role="status">
+              <p>The 3D picture is slow on this device. Cards view is lighter.</p>
+              <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); }} type="button">Use cards view</button>
+              <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
+            </div>
+          ) : null}
           {draft && !draft.option ? <PlayOptions onChoose={chooseOption} options={playOptions(view, draft.cardId)} /> : null}
           <p aria-live="polite" className={styles.prompt} hidden={!hint}>
             {hint}

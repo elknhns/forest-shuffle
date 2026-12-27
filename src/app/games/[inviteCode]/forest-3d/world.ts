@@ -20,12 +20,14 @@ import type { PlacedTree } from "../../../../game/engine/forest-layout";
 import { berthsFor, type Berth } from "./archipelago";
 import { createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
+import { levels, readGraphics, type Graphics, type Level } from "./graphics";
 import { createIsland, type Island, type Item, type View } from "./island";
 import { MIDDLE } from "./middle";
 import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createMist } from "./mist";
 import { clock, createMovingMaterial } from "./moving-material";
 import { WIDEST } from "./outline";
+import { createAutoLevel, createPacer } from "./pacer";
 import { createSpotMarks } from "./spot-marks";
 
 /** Ground around the place of a next tree. */
@@ -37,10 +39,8 @@ const APPROACH = { from: 3.4, to: 0.78 };
 /** A showcase looks from lower down and above the trees, which leaves room for a title in the sky. */
 const SHOWCASE = { height: 0.62, lift: 2.2 };
 const CLICK_TOLERANCE_PX = 6;
-/** Models nearer than this to the camera show all their detail; phones can afford fewer of them. */
-const CLOSE_UP = { fine: 18, coarse: 10 };
-/** Milliseconds between two pictures and between two shadows; phones get fewer to stay cool. */
-const PACE = { fine: { picture: 0, shadow: 30 }, coarse: { picture: 30, shadow: 90 } };
+/** After a longer silence than this, nobody was looking and there is nothing to judge. */
+const SILENCE_MS = 3000;
 /** Tiny animals react to clicks this many pixels around them. */
 const TINY_REACH_PX = { fine: 16, coarse: 26 };
 const TINY = 0.75;
@@ -51,6 +51,8 @@ const NEARBY = 22;
 export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number; /** Null while points are hidden. */ points?: number | null; /** Where the next tree may stand. */ spots?: number[] };
 /** How much of the picture is covered at each side, in pixels. */
 export type Insets = { top: number; right: number; bottom: number; left: number };
+/** Pictures a second, the level in use, and whether even the lowest one is slow. */
+export type Pace = { rate: number; level: Level; struggling: boolean };
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
 type Moored = { name: string; island: Island; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
 
@@ -68,6 +70,8 @@ export type ForestWorld = {
   markSpots(spots: number[] | null, chosen: number | null): void;
   /** The marked spot nearest to this point of the window, or null beyond the ground of the own island. */
   spotAt(clientX: number, clientY: number): number | null;
+  /** Changes how the world is drawn, without building anything again. */
+  graphics(settings: Graphics): void;
   /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
   lookDown(on: boolean): void;
   dispose(): void;
@@ -83,14 +87,15 @@ type Handlers = {
   onTake?: (card: "deck" | string) => void;
   /** A place on the ground, while spots are marked. */
   onSpot?: (spot: number) => void;
+  /** About once a second, while the world is moving. */
+  onPace?: (pace: Pace) => void;
   /** The device took the 3D picture away. */
   onLost?: () => void;
 };
 
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
-export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onSpot, onLost }: Handlers, showcase?: Showcase): ForestWorld {
+export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onSpot, onPace, onLost }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   // Shadows are redrawn at their own, slower pace.
@@ -108,7 +113,6 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   const sun = new DirectionalLight("#fff1d6", 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target, new HemisphereLight("#eaf4ff", "#8a9a5b", 1.6), new AmbientLight("#ffffff", 0.3));
 
@@ -132,7 +136,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   let disposed = false;
   let ready = false;
   let visible = true;
-  let drawnAt = -Infinity;
+  const pacer = createPacer();
+  const auto = createAutoLevel(coarse ? "medium" : "high");
+  const lowest = createAutoLevel("low");
+  let settings = readGraphics(coarse);
+  let level: Level = "high";
+  let pacedAt: number | null = null;
+  /** A canvas that changed its size is empty, so the next picture cannot wait for its turn. */
+  let owed = true;
   let shadowsAt = -Infinity;
   let tour: { view: View; since: number | null; at: number } | null = null;
 
@@ -140,6 +151,33 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (!disposed) {
       frame ||= requestAnimationFrame(render);
     }
+  }
+
+  function setLevel(next: Level) {
+    level = next;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, levels[level].pixels));
+    sun.shadow.mapSize.setScalar(levels[level].shadowMap);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    shadowsAt = -Infinity;
+    owed = true;
+  }
+
+  /** Once a second: tells how it goes, and lets Auto find another level. */
+  function judge(now: number) {
+    pacedAt ??= now;
+    const silence = now - pacedAt;
+    if (silence < 1000) {
+      return;
+    }
+    pacedAt = now;
+    const calm = ready && !still && !above && silence < SILENCE_MS && [...berths.values()].every(({ island }) => island.isLoaded());
+    const judged = settings.quality === "auto" ? auto : lowest;
+    const best = judged.measure(pacer.rate(), settings.frameRate ?? 60, now, calm);
+    if (settings.quality === "auto" && best !== level) {
+      setLevel(best);
+    }
+    onPace?.({ rate: Math.round(pacer.rate()), level, struggling: level === "low" && judged.isStruggling() });
   }
 
   /** The part of the picture that nothing covers, as the opening of a smaller camera. */
@@ -235,11 +273,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   function render(now: number) {
     frame = 0;
-    if (now - drawnAt < PACE[device].picture) {
+    if (!pacer.isDue(now) && !owed) {
       requestRender();
       return;
     }
-    drawnAt = now;
+    owed = false;
+    judge(now);
     clock.value = still ? 0 : (now / 1000) % 10_000;
     drift(now);
     const travelling = rig.update(now);
@@ -252,7 +291,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
       island.showTag(camera, !showcase && id !== focusId, 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
-    if (now - shadowsAt >= PACE[device].shadow) {
+    if (now - shadowsAt >= levels[level].shadowMs) {
       renderer.shadowMap.needsUpdate = true;
       shadowsAt = now;
     }
@@ -273,6 +312,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       camera.aspect = width / height;
       centre();
       renderer.setSize(width, height);
+      owed = true;
       // Turning a phone changes how far away the camera has to be to see the whole island.
       settle();
       requestRender();
@@ -293,7 +333,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
     const islands = forests.map(({ id, name, trees, caveCount, points = null, spots = [] }, seat) => {
       const known = berths.get(id)?.island;
-      const island = known ?? createIsland({ name, seat, blades, still, closeUp: CLOSE_UP[device], onLoaded: requestRender });
+      const island = known ?? createIsland({ name, seat, blades, still, closeUp: () => levels[level].closeUp, onLoaded: requestRender });
       // On opening the view, only the visited forest grows before the player's eyes.
       island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined), Math.max(0, ...spots.map((spot) => Math.hypot(...placeOf(spot)))) + SPOT_MARGIN);
       island.writePoints(points);
@@ -474,6 +514,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     requestRender();
   });
   watcher.observe(container);
+  function applySettings(next: Graphics) {
+    settings = next;
+    pacer.limit(next.frameRate);
+    const wanted = next.quality === "auto" ? auto.level() : next.quality;
+    if (wanted !== level) {
+      setLevel(wanted);
+    }
+    requestRender();
+  }
+  setLevel(level);
+  applySettings(settings);
   resize();
 
   return {
@@ -498,6 +549,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       requestRender();
     },
     spotAt,
+    graphics: applySettings,
     lookDown(on) {
       if (above !== on) {
         above = on;

@@ -21,6 +21,7 @@ vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refre
 beforeAll(() => {
   // jsdom lays nothing out, so there is nothing to observe.
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
 });
 afterEach(() => {
   cleanup();

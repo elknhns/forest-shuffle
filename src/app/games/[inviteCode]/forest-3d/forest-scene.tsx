@@ -9,7 +9,7 @@ import { openSpots, spotsOf } from "../../../../game/engine/forest-spots";
 import type { PlayerView } from "../../../../game/engine/view";
 import styles from "../game-table.module.css";
 import { MIDDLE } from "./middle";
-import { createForestWorld, type ForestWorld, type Insets } from "./world";
+import { createForestWorld, type ForestWorld, type Insets, type Pace } from "./world";
 
 type ForestSceneProps = {
   /** In the order of their seats. */
@@ -28,6 +28,7 @@ type ForestSceneProps = {
   /** The first picture with every model of the visited island. */
   onReady?: () => void;
   onUnavailable?: () => void;
+  onPace?: (pace: Pace) => void;
   /** For whoever tells the world to do more than show the forests. */
   worldRef?: React.RefObject<ForestWorld | null>;
 };
@@ -37,15 +38,15 @@ const beforeTheGame = { clearing: [], deckCount: null, open: false };
 const islandOf = (seat: number) => `seat-${seat}`;
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, worldRef }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
-  const handlers = useRef({ onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, players });
+  const handlers = useRef({ onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, players });
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    handlers.current = { onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, players };
-  }, [onInspect, onReady, onSpot, onTake, onUnavailable, onVisit, players]);
+    handlers.current = { onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, players };
+  }, [onInspect, onPace, onReady, onSpot, onTake, onUnavailable, onVisit, players]);
 
   useEffect(() => {
     if (!container.current) {
@@ -67,6 +68,7 @@ export default function ForestScene({ players, visitedId, homeId, table = before
           }
         },
         onReady: () => handlers.current.onReady?.(),
+        onPace: (pace) => handlers.current.onPace?.(pace),
         onLost: () => handlers.current.onUnavailable?.()
       });
       if (worldRef) {

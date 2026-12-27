@@ -7,7 +7,7 @@ import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
-const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0 }));
+const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0 }));
 
 // jsdom has no WebGL, so only the drawing itself is replaced.
 vi.mock("three", async (importOriginal) => ({
@@ -15,7 +15,9 @@ vi.mock("three", async (importOriginal) => ({
   WebGLRenderer: class {
     domElement = document.createElement("canvas");
     shadowMap = {};
-    setPixelRatio() {}
+    setPixelRatio(pixels: number) {
+      drawn.pixels = pixels;
+    }
     setSize() {}
     dispose() {}
     render(scene: unknown, camera: unknown) {
@@ -30,6 +32,7 @@ const onVisit = vi.fn();
 const onReady = vi.fn();
 const onTake = vi.fn();
 const onSpot = vi.fn();
+const onPace = vi.fn();
 let resized: () => void;
 let shownId = "";
 let world: ForestWorld;
@@ -48,7 +51,7 @@ function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake, onSpot }, showcase);
+  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake, onSpot, onPace }, showcase);
 }
 
 beforeEach(() => {
@@ -57,6 +60,8 @@ beforeEach(() => {
   onVisit.mockClear();
   onReady.mockClear();
   onTake.mockClear();
+  onPace.mockClear();
+  localStorage.clear();
   // Things that jsdom leaves out: drawing text and following a pointer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   Object.assign(HTMLCanvasElement.prototype, { setPointerCapture() {}, releasePointerCapture() {} });
@@ -78,9 +83,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function draw(milliseconds: number) {
-  for (let elapsed = 0; elapsed <= milliseconds; elapsed += 20) {
-    now += 20;
+function draw(milliseconds: number, turn = 20) {
+  for (let elapsed = 0; elapsed <= milliseconds; elapsed += turn) {
+    now += turn;
     frames.splice(0).forEach((callback) => callback(now));
   }
 }
@@ -516,5 +521,64 @@ describe("the middle island", () => {
     open({ top: 0, right: 0, bottom: 0, left: 400 });
     draw(2000);
     expect(seen("t0").clientX).toBeGreaterThan(500);
+  });
+});
+
+describe("the graphics settings of the world", () => {
+  const pictures = (milliseconds: number, turn?: number) => {
+    const before = drawn.times;
+    draw(milliseconds, turn);
+    return drawn.times - before;
+  };
+  beforeEach(() => vi.stubGlobal("devicePixelRatio", 3));
+
+  it("keeps to the chosen frame rate", () => {
+    start();
+    framed(1);
+    world.graphics({ quality: "high", frameRate: 30, showRate: false });
+    expect(Math.abs(pictures(2000, 10) - 60)).toBeLessThan(4);
+    world.graphics({ quality: "high", frameRate: null, showRate: false });
+    expect(Math.abs(pictures(2000, 10) - 200)).toBeLessThan(4);
+  });
+
+  it("draws at once after the canvas changed, so it never stays empty", () => {
+    start();
+    framed(1);
+    world.graphics({ quality: "high", frameRate: 30, showRate: false });
+    draw(200, 5);
+    for (const quality of ["low", "medium", "high"] as const) {
+      world.graphics({ quality, frameRate: 30, showRate: false });
+      draw(0, 5);
+      world.graphics({ quality, frameRate: 30, showRate: false });
+      resized();
+      expect(pictures(0, 5)).toBe(1);
+    }
+  });
+
+  it("lowers the detail by itself when the picture is slow, and says which one it uses", () => {
+    start();
+    framed(1);
+    expect(drawn.pixels).toBe(2);
+    draw(4500, 50);
+    expect(drawn.pixels).toBe(1.5);
+    expect(onPace.mock.lastCall![0]).toMatchObject({ level: "medium", struggling: false });
+    draw(14_000, 50);
+    expect(drawn.pixels).toBe(1);
+    expect(onPace.mock.lastCall![0]).toMatchObject({ level: "low", struggling: true });
+  });
+
+  it("leaves a chosen level alone", () => {
+    start();
+    framed(1);
+    world.graphics({ quality: "high", frameRate: 60, showRate: false });
+    draw(10_000, 50);
+    expect(drawn.pixels).toBe(2);
+    expect(onPace.mock.lastCall![0]).toMatchObject({ level: "high", struggling: false });
+  });
+
+  it("starts with what this device chose before", () => {
+    localStorage.setItem("forest-shuffle:graphics", JSON.stringify({ quality: "low", frameRate: 60, showRate: false }));
+    start();
+    expect(drawn.pixels).toBe(1);
   });
 });

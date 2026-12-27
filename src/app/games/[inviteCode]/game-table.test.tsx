@@ -33,17 +33,18 @@ afterEach(() => {
 });
 
 /** What the room does around the table. */
-function Table({ view, hasPicture }: { view: ReturnType<typeof viewGame>; hasPicture: boolean }) {
+function Table({ view, hasPicture, struggling }: { view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
   const { view: current, ...game } = useGame("MOSS42", view);
   const [visitedId, visit] = useState("ana");
+  const [graphicsOpen, setGraphicsOpen] = useState(false);
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onVisit={visit} scene={handlers} visitedId={visitedId} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onVisit={visit} scene={handlers} visitedId={visitedId} world={useRef(world as unknown as ForestWorld)} />;
 }
-function show(view: ReturnType<typeof viewGame>, hasPicture = true) {
+function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  return render(<MantineProvider><Table hasPicture={hasPicture} view={view} /></MantineProvider>);
+  return render(<MantineProvider><Table hasPicture={hasPicture} struggling={struggling} view={view} /></MantineProvider>);
 }
 /** A server that plays by the rules and remembers. */
 function serve(state: GameState) {
@@ -174,6 +175,25 @@ describe("game table", () => {
     show(viewGame(testGame(), "ana"));
     act(() => scene.current.onInspect?.([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }]));
     expect(await screen.findByText("Red Fox")).toBeTruthy();
+  });
+
+  it("suggests Cards view once when the lowest level is still slow", () => {
+    show(viewGame(testGame(), "ana"), true, true);
+    expect(screen.getByText(/The 3D picture is slow on this device/)).toBeTruthy();
+    click("Use cards view");
+    expect(world.lookDown).toHaveBeenLastCalledWith(true);
+    click("3D view");
+    expect(screen.queryByText(/The 3D picture is slow/)).toBeNull();
+  });
+
+  it("shows either the log or the graphics settings", () => {
+    show(viewGame(testGame(), "ana"));
+    click("Log");
+    click("Graphics");
+    expect(button("Graphics").getAttribute("aria-expanded")).toBe("true");
+    expect(button("Log").getAttribute("aria-expanded")).toBe("false");
+    click("Log");
+    expect(button("Graphics").getAttribute("aria-expanded")).toBe("false");
   });
 
   describe("planting", () => {

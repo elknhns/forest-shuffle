@@ -9,8 +9,8 @@ export function LogPanel({ view, onClose }: { view: GameView; onClose: () => voi
   useEffect(() => close.current?.focus(), []);
   const nameOf = (playerId: string) => view.players.find(({ id }) => id === playerId)?.name ?? "Someone";
   return (
-    <aside aria-label="Log" className={styles.logPanel} onKeyDown={({ key }) => key === "Escape" && onClose()}>
-      <div className={styles.logTitle}>
+    <aside aria-label="Log" className={styles.panel} onKeyDown={({ key }) => key === "Escape" && onClose()}>
+      <div className={styles.panelTitle}>
         <h2>Log</h2>
         <button className={`button ${styles.small}`} data-plain="" onClick={onClose} ref={close} type="button">Close</button>
       </div>

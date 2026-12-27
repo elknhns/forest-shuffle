@@ -13,11 +13,13 @@ type TopBarProps = {
   onVisit: (id: string) => void;
   logOpen: boolean;
   onLog: () => void;
+  /** Absent without a 3D picture. */
+  graphics?: React.ReactNode;
   ref?: React.Ref<HTMLElement>;
 };
 
 /** Everybody at the table. Pressing a name brings you to their island. */
-export function TopBar({ view, visitedId, onVisit, logOpen, onLog, ref }: TopBarProps) {
+export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref }: TopBarProps) {
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
@@ -50,7 +52,10 @@ export function TopBar({ view, visitedId, onVisit, logOpen, onLog, ref }: TopBar
         <span>Winter {view.winterCards} of 3</span>
         {visited ? <span className={styles.visited}>{visited.id === view.viewerId ? "You have" : `${visited.name} has`} {countOf(visited)}</span> : null}
       </div>
-      <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>
+      <div className={styles.tools}>
+        {graphics}
+        <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>
+      </div>
     </header>
   );
 }

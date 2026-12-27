@@ -58,8 +58,8 @@ type IslandOptions = {
   /** Shared by the grass of all islands. */
   blades: MovingMaterial;
   still: boolean;
-  /** Models nearer than this show all their detail. */
-  closeUp: number;
+  /** Models nearer than this show all their detail; it changes with the graphics settings. */
+  closeUp: () => number;
   onLoaded: () => void;
 };
 export type Island = ReturnType<typeof createIsland>;
@@ -113,7 +113,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
-    const look = lookOf(item.face?.species ?? null, item.key, eye.distanceTo(mesh.position) < closeUp, onLoaded, item.airborne);
+    const look = lookOf(item.face?.species ?? null, item.key, eye.distanceTo(mesh.position) < closeUp(), onLoaded, item.airborne);
     if (!look) {
       return false;
     }
@@ -171,7 +171,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   }
 
   function showCave(now: number, eye: Vector3) {
-    const model = caveLook(eye.distanceTo(cave.position) < closeUp, onLoaded);
+    const model = caveLook(eye.distanceTo(cave.position) < closeUp(), onLoaded);
     if (model) {
       cave.geometry = model;
     }

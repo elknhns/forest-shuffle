@@ -12,9 +12,11 @@ import { Mist } from "../../components/mist";
 import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
+import { GraphicsButton, GraphicsPanel } from "./graphics-panel";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
 import { useGame } from "./use-game";
+import { useGraphics } from "./use-graphics";
 
 const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
 
@@ -52,6 +54,8 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
     return () => clearTimeout(timer);
   }, []);
+  const { graphics, pace, change, onPace } = useGraphics(world);
+  const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
 
   const { players: seated } = table;
@@ -64,14 +68,17 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     <>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
         )}
       </div>
       {view ? (
-        <GameTable game={{ ...game, view }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} world={world} />
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} world={world} />
       ) : (
         <>
-          <div className={styles.header}>{header}</div>
+          <div className={styles.header}>
+            {header}
+            {picture === "missing" ? null : <GraphicsButton onClick={() => setShowingGraphics(!showingGraphics)} open={showingGraphics} />}
+          </div>
           {picture === "missing" || picture === "late" ? (
             <section aria-label="Cards view" className={styles.cards}>
               <p>This browser cannot show the 3D forest. You can still play: every forest is shown as cards.</p>
@@ -80,6 +87,8 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
           <RoomPanel onCover={cover} table={table} user={user} />
         </>
       )}
+      {showingGraphics && graphics && picture !== "missing" ? <GraphicsPanel graphics={graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingGraphics(false)} /> : null}
+      {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
     </>
   );

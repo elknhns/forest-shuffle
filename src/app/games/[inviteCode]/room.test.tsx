@@ -25,7 +25,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), graphics: vi.fn(), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -63,6 +63,24 @@ describe("room", () => {
     expect(createForestWorld).toHaveBeenCalledTimes(1);
     expect(world.dispose).not.toHaveBeenCalled();
     expect(world.show.mock.calls.at(-1)![0].map(({ id, name }: { id: string; name: string }) => [id, name])).toEqual(before);
+  });
+
+  it("changes the graphics without building the world again, and shows how it goes", async () => {
+    localStorage.clear();
+    render(room());
+    await started();
+    fireEvent.click(screen.getByRole("button", { name: "Graphics" }));
+    act(() => handlers().onPace?.({ rate: 41, level: "medium", struggling: false }));
+    expect(screen.getByRole("complementary", { name: "Graphics" }).textContent).toContain("Now: Medium.");
+    expect(screen.queryByText("41 fps")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Low" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show frame rate" }));
+    expect(world.graphics).toHaveBeenLastCalledWith({ quality: "low", frameRate: 60, showRate: true });
+    act(() => handlers().onPace?.({ rate: 58, level: "low", struggling: false }));
+    expect(screen.getByText("58 fps")).toBeTruthy();
+    expect(createForestWorld).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem("forest-shuffle:graphics")!).quality).toBe("low");
+    localStorage.clear();
   });
 
   it("lifts the mist once the first picture is ready", async () => {
