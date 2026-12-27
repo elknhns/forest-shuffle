@@ -18,11 +18,12 @@ export function getAuthService(): AuthService {
 }
 
 export async function getCurrentUser(): Promise<SignedInUser | null> {
+  // First of all, because this is what tells Next.js that a page differs per visitor and cannot be made during the build.
+  const cookieStore = await cookies();
   if (!process.env.DATABASE_URL) {
     return null;
   }
 
-  const cookieStore = await cookies();
   return getAuthService().currentUser(cookieStore.get(SESSION_COOKIE)?.value);
 }
 
