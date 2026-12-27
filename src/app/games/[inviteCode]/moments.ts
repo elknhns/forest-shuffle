@@ -86,9 +86,18 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
       forest: player.forest
         .filter(({ id }) => !planted.some(({ as, treeId }) => treeId === id && (as === "tree" || as === "sapling")))
         .map((tree) => ({ ...tree, slots: withoutDwellers(tree, planted) })),
-      score: player.score && (before?.players.find(({ id }) => id === player.id)?.score ?? { total: player.score.total, groups: null })
+      score: scoreBefore(player, view, before)
     }))
   };
+}
+
+/** What was known of somebody's points before the last scene: hidden ones stay hidden, and the final ones are not told yet. */
+export function scoreBefore({ id, score }: GameView["players"][number], { status }: GameView, before?: GameView | null): GameView["players"][number]["score"] {
+  const known = before?.players.find((player) => player.id === id);
+  if (known) {
+    return known.score;
+  }
+  return score && status !== "finished" ? { total: score.total, groups: null } : null;
 }
 
 type Planted = Extract<EventView, { type: "plant" }>;

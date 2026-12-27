@@ -57,6 +57,17 @@ describe("watching moments", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps hidden points hidden until the last scene is over", async () => {
+    const { result, rerender } = watch({ ...start, version: 0, players: start.players.map((player) => ({ ...player, score: null })) });
+    rerender({ view: after(1, { status: "finished" }), ready: true });
+    const scores = () => result.current.shown!.players.map(({ score }) => score);
+    expect(scores()).toEqual([null, null]);
+    await pass(2300);
+    expect(scores()).toEqual([null, null]);
+    await end();
+    expect(scores()).not.toContain(null);
+  });
+
   it("plays one after another, also what arrives meanwhile", async () => {
     const { result, rerender } = watch({ ...start, version: 0 });
     rerender({ view: after(1), ready: true });

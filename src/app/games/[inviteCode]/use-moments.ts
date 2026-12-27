@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
-import { landingMs, queueFor, sceneMs, viewBefore, type Moment } from "./moments";
+import { landingMs, queueFor, sceneMs, scoreBefore, viewBefore, type Moment } from "./moments";
 
 /** A world that does not answer holds the game up for no longer than this. */
 const GRACE_MS = 1000;
@@ -118,7 +118,7 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     const waiting = [...rest, ...queue.flatMap(({ events }) => events)];
     const before = viewBefore(view, waiting, settled ?? undefined);
     // The points and the end of the game wait for the very last scene.
-    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: player.score && (settled?.players.find(({ id }) => id === player.id)?.score ?? { ...player.score, groups: null }) })) } : before;
+    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : before;
   }, [current, landed, queue, settled, view]) as View;
 
   return { shown, watching: event };

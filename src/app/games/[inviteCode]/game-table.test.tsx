@@ -103,7 +103,9 @@ describe("game table", () => {
     await waitFor(() => expect(screen.getByText(/^Pick 1 more card/)).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(visited).toBe("middle");
-    act(() => scene.current.onTake?.("deck"));
+    // The deck can be taken again once the answer to the first card is dealt with.
+    await waitFor(() => expect(button(/^Take from the deck/).disabled).toBe(false));
+    await act(async () => scene.current.onTake?.("deck"));
     await waitFor(() => expect(visited).toBe("ana"));
     expect(server.sent.map((sent) => (sent as { action: unknown }).action)).toEqual([{ type: "draw", source: "clearing", cardId: birch }, { type: "draw", source: "deck" }]);
   });
@@ -124,7 +126,7 @@ describe("game table", () => {
     click("Beech");
     click("Play card");
     await waitFor(() => expect(cards()).toBeNull());
-    expect(world.lookDown).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(world.lookDown).toHaveBeenLastCalledWith(false));
   });
 
   it("keeps the cards open when the player opened them", () => {
@@ -299,6 +301,43 @@ describe("game table", () => {
       expect((await screen.findByRole("alert")).textContent).toBe("Plant next to your forest");
       expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
       expect(button("Birch")).toBeTruthy();
+    });
+
+    it("leaves nothing in the air for the next turn when time ran out during a drag", async () => {
+      vi.useFakeTimers();
+      const server = serve(state);
+      world.spotAt.mockReturnValue(3);
+      show(viewGame(state, "ana"));
+      pull();
+      const inTheAir = () => document.querySelectorAll("[data-over]").length;
+      expect(inTheAir()).toBe(1);
+      const turn = async (by: number, currentPlayer: number) => {
+        server.state = { ...state, version: state.version + by, turn: state.turn + by, currentPlayer };
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+      };
+      await turn(1, 1);
+      pointer("pointerup", 420, 400);
+      await turn(2, 0);
+      expect(inTheAir()).toBe(0);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+    });
+
+    it("takes a card back that is dropped on the hand", () => {
+      show(viewGame(state, "ana"));
+      vi.spyOn(screen.getByRole("region", { name: "Your hand" }), "getBoundingClientRect").mockReturnValue(new DOMRect(300, 650, 200, 130));
+      world.spotAt.mockReturnValue(3);
+      pull();
+      pointer("pointerup", 420, 700);
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    });
+
+    it("takes the rings away with the table", () => {
+      const { unmount } = show(viewGame(state, "ana"));
+      click("Birch");
+      click(/^Sapling/);
+      expect(world.markSpots.mock.lastCall![0]).not.toBeNull();
+      unmount();
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
     });
 
     it("drops nothing when time runs out during a drag", async () => {

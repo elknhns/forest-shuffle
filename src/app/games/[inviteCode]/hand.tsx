@@ -5,6 +5,8 @@ import styles from "./game-table.module.css";
 
 export type HandRole = "playing" | "payment" | "cave" | null;
 export type DragPhase = "move" | "drop" | "cancel";
+/** `home` is true above the hand itself. */
+export type DragPoint = { x: number; y: number; home: boolean };
 type HandProps = {
   cards: string[];
   roleOf: (cardId: string) => HandRole;
@@ -12,22 +14,29 @@ type HandProps = {
   onSelect: (cardId: string) => void;
   /** The card that is in the air at the moment. */
   pulledId?: string;
-  /** Absent while no card can be pulled out of the hand. */
-  onDrag?: (cardId: string, at: { x: number; y: number }, phase: DragPhase) => void;
+  /** Whether a card can be pulled out of the hand. */
+  loose: boolean;
+  /** Always tells how a pull ended, also when no card may be pulled any more. */
+  onDrag: (cardId: string, at: DragPoint, phase: DragPhase) => void;
 };
 
 /** A card leaves the hand once it is pulled this far up; sideways the hand scrolls. */
 const PULL_PX = 8;
 
 /** The player's cards, fanned out at the bottom wherever the camera is. */
-export function Hand({ cards, roleOf, enabled, onSelect, pulledId, onDrag }: HandProps) {
+export function Hand({ cards, roleOf, enabled, onSelect, pulledId, loose, onDrag }: HandProps) {
+  const section = useRef<HTMLElement>(null);
   const pull = useRef<{ cardId: string; x: number; y: number; pulled: boolean } | null>(null);
   /** The browser still reports a click after a pull, which must not choose the card as well. */
   const justPulled = useRef(false);
 
+  function pointOf({ clientX: x, clientY: y }: React.PointerEvent): DragPoint {
+    const { left, right, top, bottom } = section.current!.getBoundingClientRect();
+    return { x, y, home: x >= left && x <= right && y >= top && y <= bottom };
+  }
   function move(event: React.PointerEvent<HTMLButtonElement>) {
     const held = pull.current;
-    if (!held || !onDrag) {
+    if (!held || !loose) {
       return;
     }
     if (!held.pulled && held.y - event.clientY > Math.max(PULL_PX, Math.abs(event.clientX - held.x))) {
@@ -35,7 +44,7 @@ export function Hand({ cards, roleOf, enabled, onSelect, pulledId, onDrag }: Han
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (held.pulled) {
-      onDrag(held.cardId, { x: event.clientX, y: event.clientY }, "move");
+      onDrag(held.cardId, pointOf(event), "move");
     }
   }
   function end(event: React.PointerEvent<HTMLButtonElement>, phase: "drop" | "cancel") {
@@ -46,12 +55,12 @@ export function Hand({ cards, roleOf, enabled, onSelect, pulledId, onDrag }: Han
       setTimeout(() => {
         justPulled.current = false;
       });
-      onDrag?.(held.cardId, { x: event.clientX, y: event.clientY }, phase);
+      onDrag(held.cardId, pointOf(event), phase);
     }
   }
 
   return (
-    <section aria-label="Your hand" className={styles.hand}>
+    <section aria-label="Your hand" className={styles.hand} ref={section}>
       {cards.map((cardId, index) => {
         const role = roleOf(cardId);
         return (

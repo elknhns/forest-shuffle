@@ -32,7 +32,7 @@ const won = viewGame(testGame({ status: "finished" }, [], [testTree("t1", pick.t
 const level = viewGame(testGame({ status: "finished" }), "budi");
 type Props = Partial<React.ComponentProps<typeof FinalCount>>;
 function Count(props: Props) {
-  return <MistProvider><FinalCount counted={false} onBoards={boards} onCounted={counted} onCover={() => undefined} ready still={false} view={won} world={useRef(world as unknown as ForestWorld)} {...props} /></MistProvider>;
+  return <MistProvider><FinalCount arrived counted={false} onBoards={boards} onCounted={counted} onCover={() => undefined} ready still={false} view={won} world={useRef(world as unknown as ForestWorld)} {...props} /></MistProvider>;
 }
 const after = (seconds: number) => act(() => { vi.advanceTimersByTime(seconds * 1000); });
 const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
@@ -92,6 +92,31 @@ describe("FinalCount", () => {
     expect(heading()).toBe("Ana and Budi win");
     expect(world.overview).toHaveBeenLastCalledWith("all");
     expect(world.melt).toHaveBeenLastCalledWith(["seat-0", "seat-1"]);
+  });
+
+  it("waits for somebody who looks away", () => {
+    let now = 0;
+    let tick: FrameRequestCallback = () => undefined;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { tick = callback; return 1; });
+    const frame = (ms: number) => act(() => { now += ms; tick(now); });
+    render(<Count />);
+    for (let index = 0; index < 200; index += 1) {
+      frame(16);
+    }
+    expect(heading()).toBe("Cave");
+    // No frames come while the tab is hidden.
+    frame(60_000);
+    expect(heading()).toBe("Cave");
+    expect(counted).not.toHaveBeenCalled();
+  });
+
+  it("uses a world that only arrives during the count", () => {
+    const late: { current: ForestWorld | null } = { current: null };
+    const { rerender } = render(<Count arrived={false} world={late} />);
+    late.current = world as unknown as ForestWorld;
+    rerender(<Count arrived world={late} />);
+    expect(world.overview).toHaveBeenLastCalledWith("all");
   });
 
   it("gives the camera back when it goes", () => {

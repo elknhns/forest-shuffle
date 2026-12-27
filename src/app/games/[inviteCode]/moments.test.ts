@@ -57,6 +57,15 @@ suite("the game before a moment", () => {
     expect(viewBefore(view, []).players[0].forest).toHaveLength(2);
   });
 
+  it("never tells the final points before the last scene", () => {
+    const over = viewGame(testGame({ status: "finished", winterCards: 3 }, [], forest), "ana");
+    const scores = (before?: GameView) => viewBefore(over, [winter(9, 3)], before).players.map(({ score }) => score);
+    const hidden = viewGame(testGame({}, [], forest), "ana", { showPoints: false });
+    expect(scores(hidden)).toEqual([null, null]);
+    expect(scores()).toEqual([null, null]);
+    expect(scores(viewGame(testGame(), "ana"))).toEqual([{ total: 0, groups: null }, { total: 0, groups: null }]);
+  });
+
   it("does not show a dweller before its scene", () => {
     expect(viewBefore(view, [plant("t1", 9, "top", squirrel)]).players[0].forest[0].slots.top).toEqual([]);
   });

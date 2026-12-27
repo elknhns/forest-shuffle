@@ -16,7 +16,7 @@ import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import styles from "./game-table.module.css";
 import { GraphicsButton } from "./graphics-panel";
-import { Hand, type DragPhase, type HandRole } from "./hand";
+import { Hand, type DragPhase, type DragPoint, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
 import { describe } from "./moments";
 import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
@@ -65,6 +65,10 @@ const tagNames: Record<Tag, string> = {
 /** Whether the viewer may take a card at this moment. */
 export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: GameView): boolean {
   return status === "active" && currentPlayerId === viewerId && (pending === null || pending.type === "draw-second") && hand.length < HAND_LIMIT;
+}
+
+function clearSpots(world: React.RefObject<ForestWorld | null>) {
+  world.current?.markSpots(null, null);
 }
 
 /** The game on top of the world: everything a player reads and presses. */
@@ -116,6 +120,12 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     }
   }, [besideTree]);
   const dragged = pulled && canPlay && !watching && view.hand.includes(pulled.cardId) ? pulled : null;
+  useEffect(() => {
+    // Time ran out or the card is gone: it must not float there again in the next turn.
+    if (pulled && !dragged) {
+      setPulled(null);
+    }
+  }, [dragged, pulled]);
   /** Where a tree may go right now: for the card in the air, or for the one being prepared. */
   const plantable = useMemo(() => {
     const cardId = dragged?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
@@ -123,6 +133,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   }, [dragged?.cardId, draft, view]);
   const spot = dragged ? dragged.spot : (draft?.spot ?? null);
   useEffect(() => world.current?.markSpots(plantable, spot), [plantable, spot, world]);
+  useEffect(() => () => clearSpots(world), [world]);
   useEffect(() => world.current?.lookDown(showingCards), [showingCards, world]);
 
   // Somebody with several games open sees from the tab where they are needed.
@@ -174,8 +185,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     }
   }
 
-  function dragHandCard(cardId: string, { x, y }: { x: number; y: number }, phase: DragPhase) {
-    const over = showingCards ? plotAt(x, y) : (world.current?.spotAt(x, y) ?? null);
+  function dragHandCard(cardId: string, { x, y, home }: DragPoint, phase: DragPhase) {
+    const over = home ? null : showingCards ? plotAt(x, y) : (world.current?.spotAt(x, y) ?? null);
     if (phase === "move") {
       if (!pulled) {
         setDraft(null);
@@ -294,7 +305,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
             <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} onDrag={canPlay && !watching && !draft?.option ? dragHandCard : undefined} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} loose={canPlay && !watching && !draft?.option} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
         </div>

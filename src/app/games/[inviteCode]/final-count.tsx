@@ -21,6 +21,8 @@ type FinalCountProps = {
   world: React.RefObject<ForestWorld | null>;
   /** False while mist still covers the screen. */
   ready: boolean;
+  /** Whether the 3D picture is there. It may still come after the mist has gone. */
+  arrived: boolean;
   /** Whoever saw the count before starts with the table. */
   counted: boolean;
   onCounted: () => void;
@@ -29,7 +31,7 @@ type FinalCountProps = {
 };
 
 /** Counts one group after another for everybody at once, and then shows who won. */
-export function FinalCount({ view: { players }, still, world, ready, counted, onCounted, onBoards, onCover }: FinalCountProps) {
+export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onCounted, onBoards, onCover }: FinalCountProps) {
   const [startsAtTable] = useState(counted);
   const { seconds, skip, replay } = useSeconds(ready, startsAtTable || still ? count.table : 0);
   const scores = useMemo(() => players.map(pointsOf), [players]);
@@ -51,10 +53,10 @@ export function FinalCount({ view: { players }, still, world, ready, counted, on
     world.current?.lookDown(false);
     world.current?.overview(decided && winners.length === 1 ? { islandId: winners[0] } : "all");
     world.current?.melt(decided ? winners : null);
-  }, [decided, players, ready, world]);
+  }, [arrived, decided, players, ready, world]);
   useEffect(() => {
     world.current?.highlight(group, group ? Object.fromEntries(scores.map((points, seat) => [islandOf(seat), `+${points[group]}`])) : undefined);
-  }, [group, ready, scores, world]);
+  }, [arrived, group, ready, scores, world]);
   useEffect(() => {
     const { current } = world;
     return () => {
@@ -143,7 +145,10 @@ function Results({ players, title, onBoards, onReplay }: ResultsProps) {
   );
 }
 
-/** Seconds since the count began. It stops at the table. */
+/** No frames come while the tab is hidden, so the count waits there instead of running on. */
+const LONGEST_STEP_MS = 250;
+
+/** Seconds of the count that were watched. It stops at the table. */
 function useSeconds(ready: boolean, from: number) {
   const [seconds, setSeconds] = useState(from);
   const [run, setRun] = useState(0);
@@ -152,9 +157,12 @@ function useSeconds(ready: boolean, from: number) {
     if (!ready || isOver) {
       return;
     }
-    const startedAt = performance.now();
+    let before = performance.now();
     let frame = requestAnimationFrame(function tick() {
-      setSeconds((performance.now() - startedAt) / 1000);
+      const now = performance.now();
+      const step = Math.min(LONGEST_STEP_MS, now - before) / 1000;
+      before = now;
+      setSeconds((watched) => watched + step);
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);

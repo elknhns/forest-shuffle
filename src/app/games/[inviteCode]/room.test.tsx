@@ -34,6 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -122,6 +123,26 @@ describe("room", () => {
     await waitFor(() => expect(createForestWorld).toHaveBeenCalledTimes(2));
     act(() => vi.mocked(createForestWorld).mock.calls[1][1].onReady?.());
     expect(world.watch).not.toHaveBeenCalled();
+    expect(screen.getByRole("table")).toBeTruthy();
+  });
+
+  it("remembers the count of a game that left nothing to watch", async () => {
+    localStorage.clear();
+    const view = viewGame(testGame({ status: "finished" }), "budi");
+    const { unmount } = render(room({ view }));
+    await started();
+    act(() => handlers().onReady?.());
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    unmount();
+    render(room({ view }));
+    expect(screen.getByRole("table")).toBeTruthy();
+  });
+
+  it("goes straight to the table for whoever wants less motion", async () => {
+    localStorage.clear();
+    const matchMedia = vi.fn((query: string) => ({ matches: query.includes("reduced-motion"), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    vi.stubGlobal("matchMedia", matchMedia);
+    render(room({ view: viewGame(testGame({ status: "finished" }), "budi") }));
     expect(screen.getByRole("table")).toBeTruthy();
   });
 

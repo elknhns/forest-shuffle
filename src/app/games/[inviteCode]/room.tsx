@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,14 +15,13 @@ import { islandOf, MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
 import { GraphicsButton, GraphicsPanel } from "./graphics-panel";
+import { ForestScene } from "./load-forest-scene";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
 import { useGame } from "./use-game";
 import { useGraphics } from "./use-graphics";
 import { useMoments } from "./use-moments";
 import { WinterOverlay } from "./winter-overlay";
-
-const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
 
 const REFRESH_MS = 4000;
 /** After this long the mist lifts anyway, and the cards take over from the 3D picture. */
@@ -59,14 +57,16 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
     return () => clearTimeout(timer);
   }, []);
-  const still = useStillness();
+  /** Null until the browser was asked, just like `counted`. */
+  const stillness = useStillness();
+  const still = stillness ?? false;
   const play = (event: EventView, ms: number) => {
     const seat = present?.players.findIndex(({ id }) => id === event.playerId) ?? 0;
     const spot = event.type === "plant" ? (present?.players[seat]?.forest.find(({ id }) => id === event.treeId)?.spot ?? null) : null;
     return world.current?.watch({ event, islandId: islandOf(seat), spot }, ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms));
   };
   const goHome = () => world.current?.endWatch();
-  const [counted, setCounted] = useState(false);
+  const [counted, setCounted] = useState<boolean | null>(null);
   const [showingBoards, setShowingBoards] = useState(false);
   useEffect(() => setCounted(wasCounted(table.inviteCode)), [table.inviteCode]);
   const finishCount = useCallback(() => {
@@ -74,7 +74,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     setCounted(true);
   }, [table.inviteCode]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
-  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted && present?.status === "finished", play, done: goHome });
+  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, done: goHome });
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -99,7 +99,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
-        <FinalCount counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
       ) : view ? (
         <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
       ) : (
@@ -125,8 +125,8 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
 }
 
 /** Whether this device asks for less motion. */
-function useStillness(): boolean {
-  const [still, setStill] = useState(false);
+function useStillness(): boolean | null {
+  const [still, setStill] = useState<boolean | null>(null);
   useEffect(() => setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches), []);
   return still;
 }
