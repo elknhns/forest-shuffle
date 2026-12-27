@@ -18,6 +18,7 @@ vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 const world = { lookDown: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
 let scene: React.RefObject<SceneHandlers>;
 let visited: string;
+const back = vi.fn();
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -41,7 +42,7 @@ function Table({ view, hasPicture, struggling, watching }: { watching: EventView
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onVisit={visit} scene={handlers} visitedId={visitedId} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
 }
 function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false, watching: EventView | null = null) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -392,8 +393,12 @@ describe("game table", () => {
     expect(screen.queryByText("1:05")).toBeNull();
   });
 
-  it("announces a shared victory", () => {
+  it("shows the final boards without a hand, and the way back", () => {
     show(viewGame(testGame({ status: "finished" }), "ana"));
-    expect(screen.getByRole("heading", { name: "Ana and Budi share the victory" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Final boards" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Your hand" })).toBeNull();
+    expect(button(/^Budi, 0 points/)).toBeTruthy();
+    click("Back to results");
+    expect(back).toHaveBeenCalled();
   });
 });

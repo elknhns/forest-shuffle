@@ -34,6 +34,14 @@ beforeEach(() => {
 });
 
 describe("the camera", () => {
+  it("goes further away for a scene than a player may", () => {
+    controls.maxDistance = 50;
+    rig.lock(view(0, 150, 200));
+    run(3000);
+    expect(camera.position.distanceTo(new Vector3(0, 150, 200))).toBeLessThan(0.001);
+    expect(controls.maxDistance).toBe(50);
+  });
+
   it("returns to where the player stood after a scene", () => {
     pan(3, 1);
     const [before, target] = [camera.position.clone(), controls.target.clone()];

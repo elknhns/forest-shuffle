@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Points, type Scene } from "three";
+import { BoxGeometry, Vector3, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EventView } from "../../../../game/engine/events";
@@ -780,5 +780,64 @@ describe("winter in the world", () => {
     draw(1000);
     expect(depths()).toEqual([0]);
     expect(flakes()).toBe(0);
+  });
+});
+
+describe("the final count in the world", () => {
+  const pick = cardPicker();
+  const squirrel = pick.dweller("red-squirrel", "top");
+  const trees = layoutForest([testTree("lit", pick.tree("oak"), { top: [squirrel] })]);
+  const forests = ["ana", "budi"].map((id) => ({ id, name: id, trees: id === "ana" ? trees : forest(1), caveCount: 0, points: 9 }));
+  const find = (name: string) => (drawn.scene as Scene).getObjectByName(name) as Mesh;
+  const glows = (name: string) => (find(name).material as MeshStandardMaterial).emissive.getHex() > 0;
+  const tags = () => {
+    const found: Array<[boolean, unknown]> = [];
+    (drawn.scene as Scene).traverse((thing) => thing.name === "name-tag" && found.push([thing.visible, thing.userData.value]));
+    return found;
+  };
+  const position = () => (drawn.camera as PerspectiveCamera).position.clone();
+  const open = () => {
+    start(false);
+    world.show(forests, "ana");
+    draw(5000);
+  };
+
+  it("sees every island, and no sign tells a total before its time", () => {
+    open();
+    world.overview("all");
+    draw(3000);
+    const camera = drawn.camera as PerspectiveCamera;
+    const signs: Vector3[] = [];
+    (drawn.scene as Scene).traverse((thing) => thing.name === "name-tag" && signs.push(thing.getWorldPosition(new Vector3()).project(camera)));
+    expect(signs.length).toBeGreaterThanOrEqual(2);
+    signs.forEach(({ x, y }) => expect(Math.max(Math.abs(x), Math.abs(y))).toBeLessThan(1));
+    expect(tags().map(([, value]) => value).filter((value) => value === 9)).toHaveLength(0);
+    world.highlight("trees", { ana: "+5", budi: "+0" });
+    draw(40);
+    expect(tags()).toEqual(expect.arrayContaining([[true, "+5"], [true, "+0"]]));
+  });
+
+  it("lights up only what is being counted", () => {
+    open();
+    world.highlight("above");
+    expect([glows(squirrel), glows("lit")]).toEqual([true, false]);
+    world.highlight("trees");
+    expect([glows(squirrel), glows("lit")]).toEqual([false, true]);
+    world.highlight(null);
+    expect([glows(squirrel), glows("lit")]).toEqual([false, false]);
+  });
+
+  it("stays with the winner when the last scene ends, and gives the camera back afterwards", () => {
+    open();
+    const home = position();
+    void world.watch({ event: { type: "draw", cards: [] } as unknown as EventView, islandId: "ana", spot: null }, 10);
+    world.overview({ islandId: "budi" });
+    world.endWatch();
+    draw(3000);
+    expect(position().distanceTo(home)).toBeGreaterThan(20);
+    world.overview(null);
+    draw(3000);
+    expect(position().distanceTo(home)).toBeLessThan(0.01);
+    expect(tags().map(([, value]) => value)).toEqual(expect.arrayContaining([9]));
   });
 });

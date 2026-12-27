@@ -42,7 +42,11 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     moving = true;
     camera.position.copy(position);
     controls.target.copy(target);
+    // How far a player may back away does not hold for a scene.
+    const furthest = controls.maxDistance;
+    controls.maxDistance = Infinity;
     controls.update();
+    controls.maxDistance = furthest;
     moving = false;
   }
 

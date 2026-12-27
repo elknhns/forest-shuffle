@@ -5,6 +5,7 @@ import type { TreeView } from "./view";
 export type Position = readonly [x: number, y: number, z: number];
 export type PlacedDweller = {
   key: string;
+  side: Side;
   face: CardFace;
   position: Position;
   rotation: number;
@@ -76,6 +77,6 @@ function placeSide(cardIds: string[], side: Side, perch: { height: number; radiu
     const height = side === "top" ? perch.height : flying.has(face.species) ? FLYING_HEIGHT : 0;
     // Somebody in the next row, or on either side, leaves less room to roam.
     const room = { out: cardIds.length > ROW_SIZE ? 0.2 : REACH - radius, aside: inRow > 1 ? 0.25 : 0.8 };
-    return [{ key: cardId, face, position: [Math.cos(angle) * radius, height, Math.sin(angle) * radius], rotation: -angle, room }];
+    return [{ key: cardId, side, face, position: [Math.cos(angle) * radius, height, Math.sin(angle) * radius], rotation: -angle, room }];
   });
 }

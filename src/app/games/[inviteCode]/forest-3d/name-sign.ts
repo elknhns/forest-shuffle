@@ -97,7 +97,7 @@ export function createBanner(name: string, color: string) {
 /** A name with an optional number, floating above an island and always the same size on the screen. */
 export function createNameTag(name: string, color: string) {
   let context: CanvasRenderingContext2D | null = null;
-  let written: number | null | undefined;
+  let written: number | string | null | undefined;
   const texture = drawn(512, 112, (fresh) => {
     context = fresh;
   });
@@ -108,7 +108,7 @@ export function createNameTag(name: string, color: string) {
   tag.renderOrder = 10;
 
   /** Changes the number without a new sign. */
-  function write(value: number | null) {
+  function write(value: number | string | null) {
     if (value === written) {
       return;
     }

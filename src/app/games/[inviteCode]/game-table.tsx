@@ -8,9 +8,7 @@ import type { EventView } from "../../../game/engine/events";
 import { playOptions, type PlayOption } from "../../../game/engine/options";
 import { HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
-import type { GameView, PlayerView } from "../../../game/engine/view";
-import { SubmitButton } from "../../components/submit-button";
-import { createRoom } from "../actions";
+import type { GameView } from "../../../game/engine/view";
 import { CardArt } from "./card-art";
 import { CardsView, type Target } from "./cards-view";
 import { Clearing } from "./clearing";
@@ -45,6 +43,8 @@ type GameTableProps = {
   world: React.RefObject<ForestWorld | null>;
   scene: React.RefObject<SceneHandlers>;
   onCover: (insets: Insets) => void;
+  /** From the final boards back to the results; there is no hand any more. */
+  onResults: () => void;
   graphics: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean };
 };
 
@@ -68,7 +68,7 @@ export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: Ga
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, hasPicture, world, scene, onCover, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -241,8 +241,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
 
   return (
     <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3}>
-      <h1 className={styles.unseen}>Forest Shuffle</h1>
-      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
+      <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle"}</h1>
+      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={finished ? 0 : view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={plantable && visited.id === ownId ? { spots: plantable, chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
       {inMiddle && !(showingCards && cardsOf !== MIDDLE) ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
 
       <TopBar
@@ -271,6 +271,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
           </p>
         </div>
         <div className={styles.moves}>
+          {finished ? <button className={`button ${styles.small}`} data-main="" onClick={onResults} type="button">Back to results</button> : null}
           {draft ? (
             <>
               <button className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</button>
@@ -293,7 +294,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
             <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? <Results players={view.players} /> : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} onDrag={canPlay && !watching && !draft?.option ? dragHandCard : undefined} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} onDrag={canPlay && !watching && !draft?.option ? dragHandCard : undefined} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
         </div>
@@ -337,9 +338,6 @@ function playerName(view: GameView, playerId: string): string {
 
 /** What the player should do now, where the buttons do not already say it. */
 function promptFor(view: GameView, myTurn: boolean, drawing: boolean): string | null {
-  if (view.status === "finished") {
-    return "The third winter card ended the game.";
-  }
   if (!myTurn) {
     return null;
   }
@@ -359,22 +357,4 @@ function promptFor(view: GameView, myTurn: boolean, drawing: boolean): string | 
       }
       return drawing ? "Pick 2 cards from the deck or the clearing" : null;
   }
-}
-
-function Results({ players }: { players: PlayerView[] }) {
-  const total = ({ score }: PlayerView) => score?.total ?? 0;
-  const ranking = [...players].sort((a, b) => total(b) - total(a));
-  const winners = ranking.filter((player) => total(player) === total(ranking[0]));
-
-  return (
-    <div className={styles.results}>
-      <h2 className="display">
-        {winners.length === 1 ? `${winners[0].name} wins` : `${winners.map(({ name }) => name).join(" and ")} share the victory`}
-      </h2>
-      <ol>
-        {ranking.map((player) => <li key={player.id}>{player.name} <b>{total(player)}</b></li>)}
-      </ol>
-      <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">New room</SubmitButton></form>
-    </div>
-  );
 }

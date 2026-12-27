@@ -8,7 +8,7 @@ export const scoreGroups = ["cave", "trees", "above", "below", "beside"] as cons
 export type ScoreGroup = (typeof scoreGroups)[number];
 export type PlayerScore = { total: number; lines: ScoreLine[]; groups: Record<ScoreGroup, number> };
 
-const groupOfSide: Record<Side, ScoreGroup> = { top: "above", bottom: "below", left: "beside", right: "beside" };
+export const groupOfSide: Record<Side, ScoreGroup> = { top: "above", bottom: "below", left: "beside", right: "beside" };
 
 const chestnutPoints = [0, 1, 4, 9, 16, 25, 36, 49];
 const butterflyPoints = [0, 0, 3, 6, 12, 20];

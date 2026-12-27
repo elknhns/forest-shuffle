@@ -23,6 +23,8 @@ type MomentOptions = {
   /** False while nobody can see the world yet. */
   ready: boolean;
   still: boolean;
+  /** Somebody who already saw how it ended goes straight to the result. */
+  skipsPast?: boolean;
   /** Shows one event; the next one waits for it. */
   play: (event: EventView, ms: number) => Promise<void>;
   /** Once, after the last scene. */
@@ -30,9 +32,9 @@ type MomentOptions = {
 };
 
 /** Lets everybody watch the moves one after another. `shown` is the game up to what has been watched. */
-export function useMoments<View extends GameView | null>(view: View, { ready, still, play, done }: MomentOptions): { shown: View; watching: EventView | null } {
+export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, done }: MomentOptions): { shown: View; watching: EventView | null } {
   const [{ seen, current, landed, settled }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null });
-  const queue = useMemo(() => (view ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, view]);
+  const queue = useMemo(() => (view && !(skipsPast && seen === null && !current) ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, skipsPast, view]);
   const event = current?.moment.events[current.index] ?? null;
   const calls = useRef({ play, done, view });
   useEffect(() => {

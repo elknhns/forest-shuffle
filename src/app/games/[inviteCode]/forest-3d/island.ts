@@ -2,6 +2,7 @@ import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, M
 
 import type { CardFace } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
+import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { biomeOf } from "./biomes";
 import { createGround } from "./ground";
@@ -28,6 +29,9 @@ const BANNER: Position = [-0.4, 0, 5.4];
 const TAG_HEIGHT = 9.5;
 /** An island nobody looks at closely moves this seldom, in milliseconds. */
 const IDLE_PACE = 100;
+/** What is being counted glows and jumps a few times; everything else steps back. */
+const [GLOW, SHADE] = ["#ffb52e", 0.5];
+const [HOPS, HOP_MS, HOP_HEIGHT] = [3, 520, 0.42];
 
 /** `bornAt` is "waiting" until the model has arrived. */
 export type Item = {
@@ -35,6 +39,8 @@ export type Item = {
   moving: MovingMaterial;
   key: string;
   face: CardFace | null;
+  /** With which group it is counted at the end. */
+  counted: ScoreGroup;
   motion: Motion;
   place: Place;
   home: Position;
@@ -112,6 +118,23 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
   let marked: Position[] = [];
   let tended = true;
   let updatedAt = -Infinity;
+  let lit: { group: ScoreGroup; since: number | null } | null = null;
+
+  /** How far up something jumps that is being counted. */
+  function hopOf(counted: ScoreGroup, now: number, seed: number): number {
+    if (!lit || lit.group !== counted || still) {
+      return 0;
+    }
+    lit.since ??= now;
+    const at = (now - lit.since) / HOP_MS - seed * 0.8;
+    return at <= 0 || at >= HOPS ? 0 : Math.abs(Math.sin(at * Math.PI)) * HOP_HEIGHT * (1 - at / HOPS / 2);
+  }
+
+  function light(material: MeshStandardMaterial, counted: ScoreGroup) {
+    material.color.setScalar(lit && lit.group !== counted ? SHADE : 1);
+    material.emissive.set(lit?.group === counted ? GLOW : "#000000");
+    material.emissiveIntensity = 0.38;
+  }
 
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
@@ -136,7 +159,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     }
     const current = done && !still ? poseAt(motion, place, (now - item.bornAt) / 1000) : pose;
     const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
-    const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up, home[2] - current.out * sin + current.aside * cos);
+    const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up + hopOf(item.counted, now, place.seed), home[2] - current.out * sin + current.aside * cos);
     let heading = rotation + current.turn;
     if (item.shift === "due") {
       const turn = mesh.rotation.y - heading;
@@ -178,6 +201,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     if (model) {
       cave.geometry = model;
     }
+    cave.position.y = CAVE.position[1] + hopOf("cave", now, 0);
     eyes.forEach((mesh, index) => {
       const pair = Math.floor(index / 2);
       // Each pair blinks in its own rhythm.
@@ -187,7 +211,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     });
   }
 
-  function add(key: string, face: CardFace | null, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
+  function add(key: string, face: CardFace | null, counted: ScoreGroup, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
     // A gust passes over the forest, so what stands further along bends a little later.
     const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6, snow);
     const mesh = new Mesh(waiting, moving.picture);
@@ -198,7 +222,8 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     mesh.rotation.order = "YZX";
     mesh.scale.setScalar(0.001);
     group.add(mesh);
-    return { mesh, moving, key, face, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
+    light(moving.picture, counted);
+    return { mesh, moving, key, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
   }
 
   function remove(item: Item) {
@@ -213,7 +238,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
   /** `patches` are those of this tree and of all trees before it. */
   function placeTree(tree: PlacedTree, patches: Patch[]): Item {
     const motion = tree.face ? motions[tree.face.species] : saplingMotion;
-    const item = items.get(tree.id) ?? add(tree.id, tree.face, motion, { room: { out: 0, aside: 0 }, height: 0, seed: seedOf(tree.id) }, tree.position, tree.face ? 6 : 1.7, 0);
+    const item = items.get(tree.id) ?? add(tree.id, tree.face, "trees", motion, { room: { out: 0, aside: 0 }, height: 0, seed: seedOf(tree.id) }, tree.position, tree.face ? 6 : 1.7, 0);
     if (!item.grass) {
       const { geometry, countAt } = bladesOf(patches, biome.grass);
       const mesh = new Mesh(geometry, blades.picture);
@@ -227,10 +252,10 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     return item;
   }
 
-  function placeDweller(tree: PlacedTree, { key, face, position, rotation, room }: PlacedDweller, isNewTree: boolean): Item {
+  function placeDweller(tree: PlacedTree, { key, side, face, position, rotation, room }: PlacedDweller, isNewTree: boolean): Item {
     const place = { room, height: position[1], seed: seedOf(key) };
     const home: Position = [tree.position[0] + position[0], position[1], tree.position[2] + position[2]];
-    const item = items.get(key) ?? add(key, face, motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
+    const item = items.get(key) ?? add(key, face, groupOfSide[side], motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
     // A newcomer on the same side makes the others move up.
     const moved = item.home.some((value, axis) => value !== home[axis]) || item.place.room.out !== room.out || item.place.room.aside !== room.aside;
     if (moved && item.bornAt !== "waiting" && !still) {
@@ -278,7 +303,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
         }
       });
     }
-    if (!tended && now - updatedAt < IDLE_PACE && [...items.values()].every(({ arrived }) => arrived)) {
+    if (!tended && !lit && now - updatedAt < IDLE_PACE && [...items.values()].every(({ arrived }) => arrived)) {
       return;
     }
     updatedAt = now;
@@ -335,12 +360,21 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     view,
     /** Of the ground the forest needs; capes reach further. */
     radius: () => radius,
+    /** Within which all trees and the cave stand. */
+    forestRadius: () => Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...trees.map(({ position: [x, , z] }) => Math.hypot(x, z))) + 2,
     /** Makes sure that these spots are in every view of the island. */
     mark(spots: number[]) {
       marked = spots.map((spot) => {
         const [x, z] = placeOf(spot);
         return [x, 0, z];
       });
+    },
+    /** Points out what is being counted; null for nothing. */
+    highlight(group: ScoreGroup | null) {
+      lit = group && { group, since: null };
+      items.forEach(({ moving, counted }) => light(moving.picture, counted));
+      light(rock, "cave");
+      updatedAt = -Infinity;
     },
     /** Whether there is ground at this place on the island's own map. */
     contains: (x: number, z: number) => Math.hypot(x, z) <= radius * outline(Math.atan2(z, x)),

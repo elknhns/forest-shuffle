@@ -40,9 +40,8 @@
 .graphicsButton svg { display: none; }
 
 .bottom { position: fixed; z-index: 3; inset: auto 0 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: end; gap: 8px 16px; padding: 0 18px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
-.bottom button, .bottom form, .results { pointer-events: auto; }
-.moves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.views { display: flex; justify-content: flex-end; }
+.bottom button, .bottom form, .moves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.views { grid-column: -2; display: flex; justify-content: flex-end; }
 .turn { margin: 0; padding: 5px 10px; border-radius: 8px; background: rgb(248 251 250 / .8); font-weight: 700; }
 .turn span { display: block; color: var(--moss-dark); }
 .clock { font-variant-numeric: tabular-nums; }
@@ -142,10 +141,6 @@
 .inspect img { max-width: 50%; max-height: 320px; border-radius: 8px; object-fit: contain; }
 .inspect p { margin: 4px 0 0; }
 
-.results { display: grid; justify-items: center; gap: 6px; min-width: min(20rem, 90vw); padding: 14px 20px 18px; border-radius: 16px 12px 18px 11px; background: rgb(248 251 250 / .97); }
-.results h2 { font-size: 2.2rem; text-align: center; }
-.results ol { width: 100%; margin: 0 0 6px; padding-left: 1.4em; }
-.results b { float: right; }
 
 /* A full table needs the room of the title. */
 @media (max-width: 1360px) {
@@ -167,9 +162,8 @@
   .panel { inset: auto 0 0; width: auto; max-height: 55dvh; border-radius: 16px 12px 0 0; }
   .bottom { grid-template: "moves views" auto "hand hand" auto / 1fr auto; gap: 6px 10px; padding: 0 10px max(8px, env(safe-area-inset-bottom)); }
   .moves { grid-area: moves; }
-  .views { grid-area: views; }
-  .hand, .results { grid-area: hand; }
-  .hand { justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
+  .bottom > .views { grid-area: views; }
+  .hand,   .hand { justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
   .hand .card, .hand .card[data-role] { margin: 0 2px; }
   .hand .card { transform: none; }
   .options { flex-direction: column; align-items: stretch; width: calc(100vw - 24px); max-height: 46dvh; overflow-y: auto; }

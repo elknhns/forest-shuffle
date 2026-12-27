@@ -23,7 +23,7 @@ export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
-      <Link className="brand" href="/games">Forest Shuffle</Link>
+      {view.status === "finished" ? <span className="brand">Final boards</span> : <Link className="brand" href="/games">Forest Shuffle</Link>}
       <nav aria-label="Islands" className={styles.places}>
         {view.players.map((player, seat) => (
           <button
@@ -48,10 +48,10 @@ export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref
           </button>
         ) : null}
       </nav>
-      <div className={styles.facts}>
+      {view.status === "active" ? <div className={styles.facts}>
         <span>Winter {view.winterCards} of 3</span>
         {visited ? <span className={styles.visited}>{visited.id === view.viewerId ? "You have" : `${visited.name} has`} {countOf(visited)}</span> : null}
-      </div>
+      </div> : null}
       <div className={styles.tools}>
         {graphics}
         <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>

@@ -10,6 +10,8 @@ import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
+import { rememberCount, wasCounted } from "./count-timeline";
+import { FinalCount } from "./final-count";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
@@ -64,8 +66,15 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     return world.current?.watch({ event, islandId: islandOf(seat), spot }, ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms));
   };
   const goHome = () => world.current?.endWatch();
+  const [counted, setCounted] = useState(false);
+  const [showingBoards, setShowingBoards] = useState(false);
+  useEffect(() => setCounted(wasCounted(table.inviteCode)), [table.inviteCode]);
+  const finishCount = useCallback(() => {
+    rememberCount(table.inviteCode);
+    setCounted(true);
+  }, [table.inviteCode]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
-  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, play, done: goHome });
+  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted && present?.status === "finished", play, done: goHome });
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -74,7 +83,13 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
-  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
+  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
+
+  function openBoards() {
+    setShowingBoards(true);
+    setVisitedId(ownId ?? null);
+    world.current?.melt("all");
+  }
 
   return (
     <>
@@ -83,8 +98,10 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
           <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
-      {view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
+      {view?.status === "finished" && !showingBoards ? (
+        <FinalCount counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
+      ) : view ? (
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>
