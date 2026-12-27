@@ -2,19 +2,18 @@ import React from "react";
 
 import { earnsBonus, getSpecies } from "../../../game/engine/cards";
 import type { PlayOption } from "../../../game/engine/options";
-import styles from "./game-board.module.css";
+import styles from "./game-table.module.css";
 
 const optionNames = { tree: "Tree", top: "Top half", bottom: "Bottom half", left: "Left half", right: "Right half", sapling: "Face down" };
 
-type PlayOptionsProps = { options: PlayOption[]; chosen: PlayOption | null; onChoose: (option: PlayOption) => void };
+type PlayOptionsProps = { options: PlayOption[]; onChoose: (option: PlayOption) => void };
 
 /** The ways to play the chosen card. */
-export function PlayOptions({ options, chosen, onChoose }: PlayOptionsProps) {
+export function PlayOptions({ options, onChoose }: PlayOptionsProps) {
   return (
     <div aria-label="Play a card" className={styles.options} role="region">
       {options.map((option) => (
         <button
-          aria-pressed={option.as === chosen?.as}
           className={styles.option}
           disabled={option.blocked !== null}
           key={option.as}
@@ -40,7 +39,7 @@ export function nextDecision({ option, treeId, payment }: Draft): { ready: boole
     return { ready: false, text: "How do you want to play this card?" };
   }
   if (option.treeIds !== null && treeId === null) {
-    return { ready: false, text: "Choose a highlighted spot in your forest" };
+    return { ready: false, text: `Choose a side for ${option.face ? getSpecies(option.face.species).name : "this card"}` };
   }
   if (missing > 0) {
     return { ready: false, text: `Choose ${missing} more card${missing === 1 ? "" : "s"} from your hand to pay` };

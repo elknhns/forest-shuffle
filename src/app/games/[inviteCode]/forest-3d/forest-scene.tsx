@@ -6,8 +6,8 @@ import React, { useEffect, useRef, useState } from "react";
 import type { CardFace } from "../../../../game/engine/cards";
 import { layoutForest } from "../../../../game/engine/forest-layout";
 import type { PlayerView } from "../../../../game/engine/view";
-import styles from "../game-board.module.css";
-import { MIDDLE } from "./middle-island";
+import styles from "../game-table.module.css";
+import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Insets } from "./world";
 
 type ForestSceneProps = {
@@ -15,6 +15,8 @@ type ForestSceneProps = {
   players: Array<Pick<PlayerView, "id" | "name" | "forest" | "caveCount"> & Partial<Pick<PlayerView, "score">>>;
   /** A player, or `MIDDLE`. */
   visitedId: string;
+  /** From whose island the cards in the middle are read. */
+  homeId?: string | null;
   table?: { clearing: string[]; deckCount: number | null; open: boolean };
   /** What the panels above the picture cover. */
   insets?: Insets;
@@ -33,7 +35,7 @@ const beforeTheGame = { clearing: [], deckCount: null, open: false };
 const islandOf = (seat: number) => `seat-${seat}`;
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onReady, onUnavailable, worldRef }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onReady, onUnavailable, worldRef }: ForestSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
   const handlers = useRef({ onInspect, onVisit, onTake, onReady, onUnavailable, players });
@@ -61,7 +63,8 @@ export default function ForestScene({ players, visitedId, table = beforeTheGame,
             handlers.current.onVisit(player.id);
           }
         },
-        onReady: () => handlers.current.onReady?.()
+        onReady: () => handlers.current.onReady?.(),
+        onLost: () => handlers.current.onUnavailable?.()
       });
       if (worldRef) {
         worldRef.current = world.current;
@@ -92,8 +95,9 @@ export default function ForestScene({ players, visitedId, table = beforeTheGame,
 
   useEffect(() => {
     const forests = players.map(({ name, forest, caveCount, score }, seat) => ({ id: islandOf(seat), points: score?.total ?? null, name, trees: layoutForest(forest), caveCount }));
-    world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(players.findIndex(({ id }) => id === visitedId)));
-  }, [players, visitedId]);
+    const seatOf = (player: string | null | undefined) => players.findIndex(({ id }) => id === player);
+    world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(seatOf(visitedId)), islandOf(Math.max(0, seatOf(homeId))));
+  }, [homeId, players, visitedId]);
 
   if (unavailable) {
     return <Text p="lg">This browser cannot show 3D. The table still shows the same forest as cards.</Text>;

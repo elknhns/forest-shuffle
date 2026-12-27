@@ -1,0 +1,302 @@
+"use client";
+
+import { Modal } from "@mantine/core";
+import React, { useEffect, useRef, useState } from "react";
+
+import { getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
+import { playOptions, type PlayOption } from "../../../game/engine/options";
+import { HAND_LIMIT } from "../../../game/engine/state";
+import { suggestPayment } from "../../../game/engine/suggest-payment";
+import type { GameView, PlayerView } from "../../../game/engine/view";
+import { SubmitButton } from "../../components/submit-button";
+import { createRoom } from "../actions";
+import { CardsView, type Target } from "./cards-view";
+import { Clearing } from "./clearing";
+import { MIDDLE } from "./forest-3d/middle";
+import type { ForestWorld, Insets } from "./forest-3d/world";
+import styles from "./game-table.module.css";
+import { Hand, type HandRole } from "./hand";
+import { LogPanel } from "./log-panel";
+import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
+import { TopBar } from "./top-bar";
+import { TurnClock } from "./turn-clock";
+import type { Game } from "./use-game";
+import { useInsets } from "./use-insets";
+
+type Draft = { cardId: string; turn: number; option: PlayOption | null; treeId: string | null; payment: string[] };
+
+/** What the 3D world tells whoever plays in it. */
+export type SceneHandlers = { onInspect?: (faces: CardFace[]) => void; onTake?: (card: "deck" | string) => void };
+
+type GameTableProps = {
+  game: Game & { view: GameView };
+  visitedId: string;
+  onVisit: (id: string) => void;
+  /** False when there is no 3D picture; then the cards are all there is. */
+  hasPicture: boolean;
+  world: React.RefObject<ForestWorld | null>;
+  scene: React.RefObject<SceneHandlers>;
+  onCover: (insets: Insets) => void;
+};
+
+const tagNames: Record<Tag, string> = {
+  tree: "a tree",
+  paw: "a pawed animal",
+  bat: "a bat",
+  bird: "a bird",
+  insect: "an insect",
+  butterfly: "a butterfly",
+  cloven: "a cloven-hoofed animal",
+  deer: "a deer",
+  plant: "a plant",
+  mushroom: "a mushroom",
+  amphibian: "an amphibian"
+};
+
+/** Whether the viewer may take a card at this moment. */
+export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: GameView): boolean {
+  return status === "active" && currentPlayerId === viewerId && (pending === null || pending.type === "draw-second") && hand.length < HAND_LIMIT;
+}
+
+/** The game on top of the world: everything a player reads and presses. */
+export function GameTable({ game, visitedId, onVisit, hasPicture, world, scene, onCover }: GameTableProps) {
+  const { view, deadline, error, sending, send } = game;
+  const [chosen, setDraft] = useState<Draft | null>(null);
+  const [chosenForCave, setCaveCards] = useState<string[]>([]);
+  /** Null follows the draft: the cards open by themselves for a card that goes beside a tree. */
+  const [wantsCards, setWantsCards] = useState<boolean | null>(null);
+  const [showingLog, setShowingLog] = useState(false);
+  const [inspected, setInspected] = useState<CardFace[]>([]);
+  /** The version in which the player started to draw. */
+  const [drawingSince, setDrawingSince] = useState<number | null>(null);
+
+  const top = useRef<HTMLElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const insets = useInsets(top, bottom);
+  useEffect(() => onCover(insets), [insets, onCover]);
+
+  const ownId = view.viewerId ?? view.players[0].id;
+  const finished = view.status === "finished";
+  const myTurn = !finished && view.currentPlayerId === view.viewerId;
+  const pending = myTurn ? view.pending : null;
+  const canDraw = mayDraw(view) && !sending;
+  const canPlay = myTurn && (pending === null || pending.type === "play");
+  const choosingCave = pending?.type === "raccoon";
+  const drewOne = pending?.type === "draw-second";
+  const inMiddle = visitedId === MIDDLE;
+
+  // What was being prepared stays, unless its turn is over or its card is gone.
+  const draft = chosen && canPlay && chosen.turn === view.turn && view.hand.includes(chosen.cardId)
+    ? { ...chosen, payment: chosen.payment.filter((cardId) => view.hand.includes(cardId)) }
+    : null;
+  const caveCards = choosingCave ? chosenForCave.filter((cardId) => view.hand.includes(cardId)) : [];
+  const decision = draft && nextDecision(draft);
+  const bonus = draft && bonusNote(draft);
+  const besideTree = Boolean(draft?.option?.treeIds);
+  const showingCards = !hasPicture || (wantsCards ?? besideTree);
+  useEffect(() => {
+    if (!besideTree) {
+      setWantsCards((wanted) => (wanted === false ? null : wanted));
+    }
+  }, [besideTree]);
+  useEffect(() => world.current?.lookDown(showingCards), [showingCards, world]);
+
+  // Somebody with several games open sees from the tab where they are needed.
+  useEffect(() => {
+    const title = document.title;
+    document.title = myTurn ? "Your turn in Forest Shuffle" : title;
+    return () => {
+      document.title = title;
+    };
+  }, [myTurn]);
+
+  // After the last card the camera goes home, unless the player already went elsewhere.
+  useEffect(() => {
+    if (drawingSince !== null && view.version > drawingSince && !drewOne) {
+      setDrawingSince(null);
+      if (inMiddle) {
+        onVisit(ownId);
+      }
+    }
+  }, [drawingSince, drewOne, inMiddle, onVisit, ownId, view.version]);
+
+  function take(card: "deck" | string) {
+    if (canDraw) {
+      setDrawingSince(drawingSince ?? view.version);
+      void send(card === "deck" ? { type: "draw", source: "deck" } : { type: "draw", source: "clearing", cardId: card });
+    }
+  }
+  useEffect(() => {
+    scene.current.onInspect = setInspected;
+  }, [scene]);
+  useEffect(() => {
+    scene.current.onTake = take;
+  });
+
+  function selectHandCard(cardId: string) {
+    if (choosingCave) {
+      setCaveCards(toggle(caveCards, cardId));
+    } else if (draft?.option && draft.option.cost > 0 && cardId !== draft.cardId) {
+      setDraft({ ...draft, payment: toggle(draft.payment, cardId) });
+    } else {
+      setDraft(cardId === draft?.cardId ? null : { cardId, turn: view.turn, option: null, treeId: null, payment: [] });
+    }
+  }
+
+  function chooseOption(option: PlayOption) {
+    if (!draft) {
+      return;
+    }
+    const others = view.hand.filter((cardId) => cardId !== draft.cardId);
+    setDraft({
+      ...draft,
+      option,
+      treeId: option.treeIds?.length === 1 ? option.treeIds[0] : null,
+      payment: option.cost > 0 ? suggestPayment(others, option.cost, option.face?.symbol ?? null) : []
+    });
+    onVisit(ownId);
+  }
+
+  function confirmPlay() {
+    if (draft?.option) {
+      void send({ type: "play", cardId: draft.cardId, as: draft.option.as, treeId: draft.treeId ?? undefined, payment: draft.payment });
+    }
+  }
+
+  function targetFor(treeId: string): Target | null {
+    const option = visitedId === ownId ? draft?.option : null;
+    if (!draft || !option || option.as === "tree" || option.as === "sapling" || !option.treeIds?.includes(treeId)) {
+      return null;
+    }
+    return { side: option.as, selected: draft.treeId === treeId, onSelect: () => setDraft({ ...draft, treeId }) };
+  }
+
+  function roleOf(cardId: string): HandRole {
+    if (draft?.cardId === cardId) {
+      return "playing";
+    }
+    if (draft?.payment.includes(cardId)) {
+      return "payment";
+    }
+    return caveCards.includes(cardId) ? "cave" : null;
+  }
+
+  const seat = view.players.findIndex(({ id }) => id === visitedId);
+  const visited = view.players[seat] ?? view.players[0];
+  const hint = decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw);
+  const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
+
+  return (
+    <main className={styles.table}>
+      <h1 className={styles.unseen}>Forest Shuffle</h1>
+      {showingCards && !inMiddle ? <CardsView onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} target={targetFor} /> : null}
+      {inMiddle ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} view={view} /> : null}
+
+      <TopBar logOpen={showingLog} onLog={() => setShowingLog(!showingLog)} onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
+      {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
+
+      <div className={styles.bottom} ref={bottom}>
+        <div className={styles.prompts}>
+          {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
+          {draft && !draft.option ? <PlayOptions onChoose={chooseOption} options={playOptions(view, draft.cardId)} /> : null}
+          <p aria-live="polite" className={styles.prompt} hidden={!hint}>
+            {hint}
+            {bonus ? <span data-earned={bonus.earned}>{bonus.text}</span> : null}
+          </p>
+        </div>
+        <div className={styles.moves}>
+          {draft ? (
+            <>
+              <button className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</button>
+              {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || sending} onClick={confirmPlay} type="button">Play card</button> : null}
+            </>
+          ) : null}
+          {!draft && inMiddle && !drewOne ? <button className={`button ${styles.small}`} onClick={() => onVisit(ownId)} type="button">Back</button> : null}
+          {!draft && !inMiddle && mayDraw(view) ? (
+            <button className={`button ${styles.small}`} data-main="" disabled={sending} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : "Draw cards"}</button>
+          ) : null}
+          {!draft && pending?.type === "play" ? (
+            <button className={`button ${styles.small}`} disabled={sending} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>
+          ) : null}
+          {choosingCave ? (
+            <button className={`button ${styles.small}`} data-main="" disabled={sending} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
+              {caveCards.length === 0 ? "Keep all cards" : `Put ${caveCards.length} in the cave`}
+            </button>
+          ) : null}
+          {finished ? null : (
+            <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
+          )}
+        </div>
+        {finished ? <Results players={view.players} /> : <Hand cards={view.hand} enabled={canPlay || choosingCave} onSelect={selectHandCard} roleOf={roleOf} />}
+        <div className={styles.views}>
+          {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
+        </div>
+      </div>
+
+      <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
+        {inspected.map((face) => (
+          <div className={styles.inspect} key={face.image}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img alt="" src={face.image} />
+            <div>
+              <strong>{getSpecies(face.species).name}</strong>
+              <p>{getSpecies(face.species).text}</p>
+            </div>
+          </div>
+        ))}
+      </Modal>
+    </main>
+  );
+}
+
+function toggle(cards: string[], cardId: string): string[] {
+  return cards.includes(cardId) ? cards.filter((id) => id !== cardId) : [...cards, cardId];
+}
+
+function playerName(view: GameView, playerId: string): string {
+  return view.players.find(({ id }) => id === playerId)?.name ?? "Someone";
+}
+
+/** What the player should do now, where the buttons do not already say it. */
+function promptFor(view: GameView, myTurn: boolean, drawing: boolean): string | null {
+  if (view.status === "finished") {
+    return "The third winter card ended the game.";
+  }
+  if (!myTurn) {
+    return null;
+  }
+  switch (view.pending?.type) {
+    case "draw-second":
+      return "Pick 1 more card from the deck or the clearing";
+    case "raccoon":
+      return "Raccoon: choose any cards from your hand for the cave, then draw as many";
+    case "play":
+      if (view.pending.reason === "mole") {
+        return "Mole: play any number of cards by paying their cost";
+      }
+      return `Play ${view.pending.many ? "any number of cards" : "a card"} for free: ${view.pending.tag ? tagNames[view.pending.tag] : "anything"}`;
+    default:
+      if (view.hand.length >= HAND_LIMIT) {
+        return "Your hand is full, so play a card";
+      }
+      return drawing ? "Pick 2 cards from the deck or the clearing" : null;
+  }
+}
+
+function Results({ players }: { players: PlayerView[] }) {
+  const total = ({ score }: PlayerView) => score?.total ?? 0;
+  const ranking = [...players].sort((a, b) => total(b) - total(a));
+  const winners = ranking.filter((player) => total(player) === total(ranking[0]));
+
+  return (
+    <div className={styles.results}>
+      <h2 className="display">
+        {winners.length === 1 ? `${winners[0].name} wins` : `${winners.map(({ name }) => name).join(" and ")} share the victory`}
+      </h2>
+      <ol>
+        {ranking.map((player) => <li key={player.id}>{player.name} <b>{total(player)}</b></li>)}
+      </ol>
+      <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">New room</SubmitButton></form>
+    </div>
+  );
+}

@@ -306,14 +306,14 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     return { target: center, position: center.clone().add(new Vector3(0.3, 0.5, 1).normalize().multiplyScalar(distance)) };
   }
 
-  /** Shows the name above the island, lower when the top of the picture would cut it off. */
+  /** Shows the name above the island, lower when something at the top would cover it, and not at all where the whole island is covered. */
   function showTag(camera: Camera, shown: boolean, ceiling = 0.9) {
-    tag.visible = shown;
     tag.position.y = TAG_HEIGHT;
     const height = () => group.localToWorld(tag.position.clone()).project(camera).y;
     while (shown && tag.position.y > 1 && height() > ceiling) {
       tag.position.y -= 0.5;
     }
+    tag.visible = shown && height() <= ceiling;
   }
 
   return {

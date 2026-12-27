@@ -19,7 +19,8 @@ import { berthsFor, type Berth } from "./archipelago";
 import { createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
 import { createIsland, type Island, type Item, type View } from "./island";
-import { createMiddleIsland, MIDDLE, MIDDLE_RADIUS } from "./middle-island";
+import { MIDDLE } from "./middle";
+import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createMist } from "./mist";
 import { clock, createMovingMaterial } from "./moving-material";
 import { WIDEST } from "./outline";
@@ -50,14 +51,16 @@ type Moored = { name: string; island: Island; berth: Berth; drift: { x: number; 
 
 export type ForestWorld = {
   /**
-   * Shows every player's island and visits one of them, or `MIDDLE`; only what is new arrives. Visiting another one flies there.
+   * Shows every player's island and visits one of them, or `MIDDLE`. The cards in the middle face `homeId`; only what is new arrives. Visiting another one flies there.
    * The camera backs away as the visited forest grows, unless the player moved the camera.
    */
-  show(forests: ShownForest[], visitedId: string): void;
+  show(forests: ShownForest[], visitedId: string, homeId?: string): void;
   /** What lies in the middle. `deckCount` is null before the game; with `open`, golden rims show what may be taken. */
   table(clearing: string[], deckCount: number | null, open: boolean): void;
   /** Centres every view in the part of the picture that nothing covers. */
   frame(insets: Insets): void;
+  /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
+  lookDown(on: boolean): void;
   dispose(): void;
 };
 /** A forest to look at only: the camera comes out of the mist and then sways in front of it. */
@@ -69,10 +72,12 @@ type Handlers = {
   onReady?: () => void;
   /** The deck or a card of the clearing. */
   onTake?: (card: "deck" | string) => void;
+  /** The device took the 3D picture away. */
+  onLost?: () => void;
 };
 
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
-export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake }: Handlers, showcase?: Showcase): ForestWorld {
+export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onLost }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -107,9 +112,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const rig = createCameraRig(camera, controls, { still, onMove: requestRender });
   const middle = showcase ? null : createMiddleIsland(scene, requestRender);
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  /** Whoever looks at the cards in the middle does so from their own island, which is the first one visited. */
-  let homeId: string | null = null;
   let focusId: string | null = null;
+  let above = false;
   let frame = 0;
   let disposed = false;
   let ready = false;
@@ -224,7 +228,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     drawnAt = now;
     clock.value = still ? 0 : (now / 1000) % 10_000;
     drift(now);
-    if (rig.update(now)) {
+    const travelling = rig.update(now);
+    if (travelling) {
       requestRender();
     }
     sway(now);
@@ -243,7 +248,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       onReady?.();
     }
     // The forest is alive, so it goes on for as long as somebody can see it.
-    if (!still && visible) {
+    if (!still && visible && (!above || travelling || !ready)) {
       requestRender();
     }
   }
@@ -260,11 +265,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
   }
 
-  function show(forests: ShownForest[], visitedId: string) {
+  function show(forests: ShownForest[], visitedId: string, homeId = visitedId) {
     const isFirst = berths.size === 0;
     const flies = !isFirst && focusId !== visitedId;
     focusId = visitedId;
-    homeId ??= visitedId === MIDDLE ? null : visitedId;
     for (const [id, { name, island }] of berths) {
       // A new name needs a new banner.
       if (!forests.some((forest) => forest.id === id && forest.name === name)) {
@@ -303,7 +307,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return;
     }
 
-    middle?.turn(berths.get(homeId ?? "")?.berth.rotation ?? 0);
+    middle?.turn((berths.get(homeId) ?? berths.get(forests[0].id))?.berth.rotation ?? 0);
     rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
     const goal = viewOf(visitedId);
     if (isFirst) {
@@ -318,6 +322,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   /** The view of a whole island once it has reached its berth. */
   function viewOf(id: string): View {
+    const view = groundViewOf(id);
+    if (!above) {
+      return view;
+    }
+    const height = view.position.distanceTo(view.target) * 1.1;
+    // Not exactly from above, so the front of the island stays at the bottom of the picture.
+    const back = view.position.clone().sub(view.target).setY(0).setLength(height * 0.02);
+    return { target: view.target, position: view.target.clone().add(back).add(new Vector3(0, height, 0)) };
+  }
+
+  function groundViewOf(id: string): View {
     const { fov, aspect } = opening();
     if (id === MIDDLE && middle) {
       return middle.view(fov, aspect);
@@ -405,6 +420,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     renderer.domElement.addEventListener("pointerup", onPointerUp);
     renderer.domElement.addEventListener("pointermove", onPointerMove);
   }
+  const onContextLost = () => onLost?.();
+  renderer.domElement.addEventListener("webglcontextlost", onContextLost);
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   const watcher = new IntersectionObserver(([entry]) => {
@@ -419,6 +436,15 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     table(clearing, deckCount, open) {
       middle?.show(clearing, deckCount, open);
       requestRender();
+    },
+    lookDown(on) {
+      if (above !== on) {
+        above = on;
+        if (focusId) {
+          rig.fly(viewOf(focusId));
+        }
+        requestRender();
+      }
     },
     frame(next) {
       insets = next;

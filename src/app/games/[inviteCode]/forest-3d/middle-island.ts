@@ -4,11 +4,10 @@ import type { Biome } from "./biomes";
 import { CARD, createCard, createRim } from "./card-picture";
 import { createGround } from "./ground";
 import type { View } from "./island";
+import { MIDDLE } from "./middle";
 import { createNameTag } from "./name-sign";
 import { outlineOf } from "./outline";
 
-/** The id of the island that belongs to nobody, where the deck and the clearing lie. */
-export const MIDDLE = "middle";
 export const MIDDLE_RADIUS = 7;
 const OUTLINE_SEAT = 7;
 const FULL_DECK = 160;
@@ -56,7 +55,6 @@ export function createMiddleIsland(scene: Scene, onLoaded: () => void) {
   deck.rotation.x = 0.12;
   const deckRim = new Mesh(rim.geometry, rim.material);
   deckRim.rotation.x = -Math.PI / 2;
-  deckRim.position.y = 0.03;
   deck.add(pile, top.card, deckRim);
   const sign = createNameTag("Deck", stone.color);
   sign.tag.position.copy(DECK_AT).setY(2.6);
@@ -85,7 +83,8 @@ export function createMiddleIsland(scene: Scene, onLoaded: () => void) {
       const height = heightOf(deckCount ?? FULL_DECK);
       pile.scale.y = height;
       pile.position.y = height / 2;
-      top.card.position.y = height + 0.015;
+      top.card.position.y = height + 0.03;
+      deckRim.position.y = height + 0.01;
       deck.visible = deckCount !== 0;
       deckRim.visible = open;
       sign.write(deckCount);

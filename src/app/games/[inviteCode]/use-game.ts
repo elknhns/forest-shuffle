@@ -8,32 +8,41 @@ import type { GameView } from "../../../game/engine/view";
 const POLL_MS = 3000;
 const OFFLINE = "The table could not be reached. Check your connection and try again.";
 
+export type Game = Omit<ReturnType<typeof useGame>, "view">;
+
 /** Holds the latest view of the game, polls for other players' moves and submits our own. */
-export function useGame(inviteCode: string, initialView: GameView) {
+export function useGame(inviteCode: string, initialView: GameView | null) {
   const [view, setView] = useState(initialView);
+  // The host started the game while this page was open.
+  if (initialView && !view) {
+    setView(initialView);
+  }
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   // The server sends the time that is left, so a wrong clock on this device does not matter.
   const [deadline, setDeadline] = useState<number | null>(null);
   useEffect(() => {
-    setDeadline(view.turnSecondsLeft === null ? null : Date.now() + view.turnSecondsLeft * 1000);
+    const left = view?.turnSecondsLeft ?? null;
+    setDeadline(left === null ? null : Date.now() + left * 1000);
   }, [view]);
   const url = `/games/${encodeURIComponent(inviteCode)}/state`;
 
   // A slow poll may arrive after our own move, so an older view never replaces a newer one.
   const accept = useCallback((next: GameView) => {
-    setView((current) => (next.version > current.version ? next : current));
+    setView((current) => (!current || next.version > current.version ? next : current));
   }, []);
 
+  const version = view?.version;
   const refresh = useCallback(async () => {
-    const response = await fetch(`${url}?version=${view.version}`, { cache: "no-store" });
+    const response = await fetch(`${url}?version=${version}`, { cache: "no-store" });
     if (response.status === 200) {
       accept(((await response.json()) as { view: GameView }).view);
     }
-  }, [accept, url, view.version]);
+  }, [accept, url, version]);
 
+  const status = view?.status;
   useEffect(() => {
-    if (view.status === "finished") {
+    if (status !== "active") {
       return;
     }
     const timer = setInterval(() => {
@@ -43,7 +52,7 @@ export function useGame(inviteCode: string, initialView: GameView) {
       }
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [refresh, view.status]);
+  }, [refresh, status]);
 
   const send = useCallback(
     async (action: GameAction) => {
@@ -53,7 +62,7 @@ export function useGame(inviteCode: string, initialView: GameView) {
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ version: view.version, action })
+          body: JSON.stringify({ version, action })
         });
         const result = (await response.json()) as { view?: GameView; error?: string };
         if (result.view) {
@@ -70,7 +79,7 @@ export function useGame(inviteCode: string, initialView: GameView) {
         setSending(false);
       }
     },
-    [accept, refresh, url, view.version]
+    [accept, refresh, url, version]
   );
 
   return { view, deadline, error, sending, send };

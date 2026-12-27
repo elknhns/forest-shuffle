@@ -25,7 +25,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -82,6 +82,16 @@ describe("room", () => {
     render(room());
     await waitFor(() => expect(mist().getAttribute("data-parted")).toBe("true"));
     expect(screen.getByRole("region", { name: "Cards view" })).toBeTruthy();
+  });
+
+  it("goes on with the cards when the 3D picture is lost during the game", async () => {
+    render(room({ view: viewGame(testGame(), "ana") }));
+    await started();
+    act(() => handlers().onReady?.());
+    expect(screen.queryByRole("region", { name: "Cards of Ana" })).toBeNull();
+    act(() => handlers().onLost?.());
+    expect(screen.getByRole("region", { name: "Cards of Ana" })).toBeTruthy();
+    expect(world.dispose).toHaveBeenCalled();
   });
 
   it("does not keep anyone waiting when 3D never answers", async () => {

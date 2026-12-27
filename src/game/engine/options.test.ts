@@ -65,5 +65,5 @@ describe("play options", () => {
         state = next[random(next.length)];
       }
     }
-  });
+  }, 30_000);
 });

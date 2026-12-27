@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
-import { MIDDLE } from "./middle-island";
+import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
 const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0 }));
@@ -444,6 +444,36 @@ describe("the middle island", () => {
     expect(onTake).toHaveBeenLastCalledWith(beech);
     click(seen("deck"));
     expect(onTake).toHaveBeenLastCalledWith("deck");
+  });
+
+  it("rises above the island for the cards, rests there and comes back", () => {
+    open();
+    const before = (drawn.camera as PerspectiveCamera).position.clone();
+    world.lookDown(true);
+    draw(3000);
+    const { position } = drawn.camera as PerspectiveCamera;
+    const below = find("t0")!.getWorldPosition(new Vector3());
+    expect(Math.hypot(position.x - below.x, position.z - below.z)).toBeLessThan(position.y * 0.3);
+    const { times } = drawn;
+    draw(1000);
+    expect(drawn.times).toBeLessThanOrEqual(times + 1);
+    world.lookDown(false);
+    draw(3000);
+    expect(position.distanceTo(before)).toBeLessThan(0.01);
+  });
+
+  it("turns its cards towards the player's own island", () => {
+    open();
+    const facing = (home: string) => {
+      world.show(forests, "ana", home);
+      draw(2000);
+      const [middle, island] = [find(MIDDLE)!, find(`clearing-${oak}`)!];
+      const front = new Vector3(0, 0, 1).transformDirection(island.matrixWorld).setY(0).normalize();
+      const berth = home === "ana" ? find("t0")!.parent!.position : find("t0")!.parent!.position.clone().negate();
+      return front.dot(berth.clone().sub(middle.position).setY(0).normalize());
+    };
+    expect(facing("ana")).toBeGreaterThan(0.9);
+    expect(facing("budi")).toBeGreaterThan(0.9);
   });
 
   it("no longer shows a card that was taken", () => {

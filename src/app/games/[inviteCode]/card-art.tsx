@@ -2,7 +2,7 @@ import React from "react";
 
 import { cardFace, getCard, getSpecies, saplingImage, sides, type CardFace, type Side } from "../../../game/engine/cards";
 import type { TreeView } from "../../../game/engine/view";
-import styles from "./game-board.module.css";
+import styles from "./game-table.module.css";
 
 export function cardName(cardId: string): string {
   return cardFaces(cardId).map((face) => getSpecies(face.species).name).join(" / ");

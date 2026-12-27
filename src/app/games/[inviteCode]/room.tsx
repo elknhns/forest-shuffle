@@ -2,16 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { SignedInUser } from "../../../auth/service";
+import type { CardFace } from "../../../game/engine/cards";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
+import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
-import { GameBoard } from "./game-board";
+import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
+import { useGame } from "./use-game";
 
 const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), { ssr: false });
 
@@ -21,7 +24,6 @@ const PATIENCE_MS = 10_000;
 /** The links above the waiting room, in pixels. */
 const HEADER = 60;
 const noTrees: never[] = [];
-const ignore = () => undefined;
 
 type RoomProps = {
   table: TableSummary;
@@ -32,35 +34,44 @@ type RoomProps = {
 };
 
 /** One 3D world for as long as somebody is in the room. Waiting and playing both happen on top of it. */
-export function Room({ table, user, view, header }: RoomProps) {
+export function Room({ table, user, view: firstView, header }: RoomProps) {
+  const { view, ...game } = useGame(table.inviteCode, firstView);
   const world = useRef<ForestWorld | null>(null);
-  const [picture, setPicture] = useState<"growing" | "ready" | "missing">("growing");
+  const scene = useRef<SceneHandlers>({});
+  /** After "late" the picture may still come; after "missing" it will not. */
+  const [picture, setPicture] = useState<"growing" | "ready" | "late" | "missing">("growing");
   const [visitedId, setVisitedId] = useState<string | null>(null);
   const [insets, setInsets] = useState<Insets>();
   const cover = useCallback((panel: Insets) => setInsets({ ...panel, top: Math.max(panel.top, HEADER) }), []);
   const showWorld = useCallback(() => setPicture("ready"), []);
   const showCards = useCallback(() => setPicture("missing"), []);
+  const inspect = useCallback((faces: CardFace[]) => scene.current.onInspect?.(faces), []);
+  const take = useCallback((card: string) => scene.current.onTake?.(card), []);
   useEffect(() => {
-    const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "missing" : current)), PATIENCE_MS);
+    const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
     return () => clearTimeout(timer);
   }, []);
   useRefreshWhile(view === null);
 
-  const players = view?.players ?? table.players.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 }));
+  const { players: seated } = table;
+  const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
   const ownId = view ? view.viewerId : user?.id;
-  const visited = players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0];
+  const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
+  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.deckCount, open: visited === MIDDLE && mayDraw(view) } : undefined), [view, visited]);
 
   return (
     <>
       <div className={styles.world}>
-        <ForestScene insets={insets} onInspect={ignore} onReady={showWorld} onUnavailable={showCards} onVisit={setVisitedId} players={players} visitedId={visited.id} worldRef={world} />
+        {picture === "missing" ? null : (
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onReady={showWorld} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
+        )}
       </div>
       {view ? (
-        <div className={styles.game}><GameBoard initialView={view} inviteCode={table.inviteCode} /></div>
+        <GameTable game={{ ...game, view }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onVisit={setVisitedId} scene={scene} visitedId={visited} world={world} />
       ) : (
         <>
           <div className={styles.header}>{header}</div>
-          {picture === "missing" ? (
+          {picture === "missing" || picture === "late" ? (
             <section aria-label="Cards view" className={styles.cards}>
               <p>This browser cannot show the 3D forest. You can still play: every forest is shown as cards.</p>
             </section>

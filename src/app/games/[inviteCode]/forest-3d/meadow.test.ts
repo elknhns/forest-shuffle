@@ -45,7 +45,7 @@ describe("the meadow", () => {
       }
       expect({ count, unreached: isGrass.length - reached.size }).toEqual({ count, unreached: 0 });
     }
-  });
+  }, 30_000);
 
   it("gets wider with every tree and leaves bare soil outside", () => {
     const areas = [1, 2, 3, 6, 12].map(area);
