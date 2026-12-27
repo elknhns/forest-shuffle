@@ -1,4 +1,5 @@
 import type { Ability, Side, SpeciesId, Tag } from "./cards";
+import type { DrawnCard, GameEvent } from "./events";
 
 export const HAND_LIMIT = 10;
 export const CLEARING_LIMIT = 10;
@@ -56,6 +57,11 @@ export type GameState = {
   activeMushrooms: Partial<Record<SpeciesId, number>>;
   nextTreeId: number;
   log: LogEntry[];
+  /** Missing in games from before events were kept. */
+  events?: GameEvent[];
+  nextEventId?: number;
+  /** The first card of a turn, until the second one completes the event. */
+  drawn?: DrawnCard[];
 };
 
 export type PlayAs = "tree" | "sapling" | Side;

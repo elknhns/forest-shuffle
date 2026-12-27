@@ -1,6 +1,7 @@
 import { scorePlayers, type PlayerScore } from "./scoring";
 import type { ForestTree, GameState, LogEntry } from "./state";
 import type { Tag } from "./cards";
+import { viewEvents, type EventView } from "./events";
 
 /** A sapling's card stays hidden, so its `cardId` is null for everyone. */
 export type TreeView = Omit<ForestTree, "cardId" | "sapling"> & { cardId: string | null };
@@ -34,6 +35,8 @@ export type GameView = {
   extraTurns: number;
   pending: PendingDecision | null;
   log: LogEntry[];
+  /** The latest moves, oldest first, for everybody to watch. */
+  events: EventView[];
   /** Seconds the current player has left when this view was made; null without a limit. */
   turnSecondsLeft: number | null;
 };
@@ -62,6 +65,7 @@ export function viewGame(state: GameState, viewerId: string | null, turnSecondsL
     extraTurns: state.extraTurns,
     pending: pendingDecision(state),
     log: state.log,
+    events: viewEvents(state, viewerId),
     turnSecondsLeft
   };
 }
