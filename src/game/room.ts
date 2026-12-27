@@ -1,69 +1,24 @@
 export type ExpansionId = "alpine" | "woodland-edge" | "exploration";
 
-export type PlayerIdentity = {
-  id: string;
-  kind: "registered" | "guest";
-  displayName: string;
-};
-
 export type RoomSettings = {
   maxPlayers: 2 | 3 | 4 | 5;
   expansions: ExpansionId[];
   visibility: "public" | "private";
+  /** How long a turn may take; null for no limit. */
+  turnSeconds: number | null;
 };
 
-export type RoomPlayer = {
-  id: string;
-  role: "host" | "player";
-  displayName: string;
-};
+export const playerCounts = [2, 3, 4, 5] as const;
 
-export type GameRoom = {
-  id: string;
-  hostId: string;
-  status: "waiting";
-  settings: RoomSettings;
-  players: RoomPlayer[];
-};
+/** Short limits for a game together, long ones for a game that lasts days. */
+export const turnLimits: ReadonlyArray<{ seconds: number | null; label: string }> = [
+  { seconds: null, label: "No limit" },
+  { seconds: 60, label: "1 minute" },
+  { seconds: 180, label: "3 minutes" },
+  { seconds: 600, label: "10 minutes" },
+  { seconds: 86_400, label: "1 day" },
+  { seconds: 259_200, label: "3 days" }
+];
 
-export function createRoom(input: {
-  id: string;
-  host: PlayerIdentity;
-  settings: RoomSettings;
-}): GameRoom {
-  if (input.host.kind !== "registered") {
-    throw new Error("Only registered users can host a game");
-  }
-
-  return {
-    id: input.id,
-    hostId: input.host.id,
-    status: "waiting",
-    settings: input.settings,
-    players: [
-      {
-        id: input.host.id,
-        role: "host",
-        displayName: input.host.displayName
-      }
-    ]
-  };
-}
-
-export function joinRoom(room: GameRoom, player: PlayerIdentity): GameRoom {
-  if (room.players.length >= room.settings.maxPlayers) {
-    throw new Error("This game is already full");
-  }
-
-  if (room.players.some((existingPlayer) => existingPlayer.id === player.id)) {
-    throw new Error("You have already joined this game");
-  }
-
-  return {
-    ...room,
-    players: [
-      ...room.players,
-      { id: player.id, role: "player", displayName: player.displayName }
-    ]
-  };
-}
+/** A new room is open to whoever gets the link; the host changes the rest while waiting. */
+export const defaultSettings: RoomSettings = { maxPlayers: 5, expansions: [], visibility: "private", turnSeconds: null };

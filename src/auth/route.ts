@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { sessionCookieOptions } from "./cookie-options";
 import { getAuthService } from "./server";
-import { SESSION_COOKIE, safeNextPath } from "./session";
+import { SESSION_COOKIE, safeNextPath, sessionTokenOf } from "./session";
 
 type AuthMode = "login" | "register";
 
@@ -21,17 +21,18 @@ export async function completeAuthentication(request: Request, mode: AuthMode): 
 
   try {
     const authService = getAuthService();
+    const guestToken = sessionTokenOf(request);
     const result =
       mode === "register"
         ? await authService.register({
             email: formValue(formData, "email") ?? "",
             displayName: formValue(formData, "displayName") ?? "",
             password: formValue(formData, "password") ?? ""
-          })
+          }, guestToken)
         : await authService.login({
             email: formValue(formData, "email") ?? "",
             password: formValue(formData, "password") ?? ""
-          });
+          }, guestToken);
     const response = expectsJson
       ? NextResponse.json({ redirectTo: nextPath })
       : NextResponse.redirect(new URL(nextPath, request.url), 303);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { baseCards, cardFace, getCard, getSpecies, sides } from "./cards";
-import { applyAction, createGame } from "./engine";
+import { applyAction, createGame, runOutOfTime } from "./engine";
 import { canOccupy, hasTag } from "./forest";
 import { parseAction } from "./parse-action";
 import type { GameAction, GameState } from "./state";
@@ -333,3 +333,27 @@ function randomMove(game: GameState, random: (limit: number) => number): { actio
   const action = actions[random(actions.length)];
   return { action, next: applyAction(game, player.id, action) };
 }
+
+describe("running out of time", () => {
+  const hand = (count: number) => baseCards.slice(0, count).map(({ id }) => id);
+
+  it("draws what the player could still draw and passes the turn", () => {
+    const idle = runOutOfTime(testGame({}, hand(3)));
+    expect(idle.players[0].hand).toHaveLength(5);
+    expect(idle).toMatchObject({ currentPlayer: 1, version: 2, turn: 2 });
+
+    expect(runOutOfTime(testGame({ drawing: true }, hand(3))).players[0].hand).toHaveLength(4);
+    expect(runOutOfTime(testGame({}, hand(10)))).toMatchObject({ currentPlayer: 1 });
+  });
+
+  it("declines open effects without drawing", () => {
+    const steps: GameState["steps"] = [{ type: "raccoon" }, { type: "play", reason: "mole", remaining: null, deferred: [] }];
+    const game = runOutOfTime(testGame({ steps }, hand(3)));
+    expect(game.players[0]).toMatchObject({ hand: hand(3), cave: [] });
+    expect(game).toMatchObject({ currentPlayer: 1, steps: [] });
+  });
+
+  it("can end the game with the third winter card", () => {
+    expect(runOutOfTime(testGame({ winterCards: 2, deck: ["winter-3"] })).status).toBe("finished");
+  });
+});

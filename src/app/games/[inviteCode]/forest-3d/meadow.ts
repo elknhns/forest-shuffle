@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from "three";
 
 import { CAVE } from "../../../../game/engine/forest-layout";
+import type { Biome } from "./biomes";
 
 /** The grass one tree adds: a round patch, and a strip towards the nearest tree that was there before, or towards the cave. */
 export type Patch = { x: number; z: number; towards: { x: number; z: number }; grown: number };
@@ -73,7 +74,7 @@ float meadowDepth(vec2 at) {
  * The blades on the ground that the last of these patches adds, in the order in which its grass reaches them.
  * `countAt(grown)` tells how many of the geometry's indices to draw by then.
  */
-export function bladesOf(patches: Patch[]): { geometry: BufferGeometry; countAt(grown: number): number } {
+export function bladesOf(patches: Patch[], grass: Biome["grass"]): { geometry: BufferGeometry; countAt(grown: number): number } {
   const [patch, before] = [patches[patches.length - 1], patches.slice(0, -1)];
   const { x, z, towards } = patch;
   const margin = PATCH_RADIUS + 3;
@@ -97,7 +98,7 @@ export function bladesOf(patches: Patch[]): { geometry: BufferGeometry; countAt(
   }
   blades.sort((a, b) => a.step - b.step);
 
-  const [lush, bright, straw] = ["#5f8f38", "#93b956", "#a99a5a"].map((color) => new Color(color));
+  const [lush, bright, straw] = [grass.lush, grass.bright, grass.straw].map((color) => new Color(color));
   const [positions, colors, normals, faces]: number[][] = [[], [], [], []];
   blades.forEach((blade, index) => {
     const [lean, tone, facing, kind] = [3, 4, 5, 6].map((salt) => hash(blade.column + salt * 17, blade.row - salt * 5));

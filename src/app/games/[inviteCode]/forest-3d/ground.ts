@@ -1,6 +1,10 @@
-import { Color, CylinderGeometry, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat, type Scene } from "three";
+import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat } from "three";
 
+import type { Biome } from "./biomes";
+import { createCliffs, edgeOf, plateauOf } from "./cliffs";
 import { meadowShader, type Patch } from "./meadow";
+import { WIDEST, type Outline } from "./outline";
+import { soilNoise } from "./soil-noise";
 
 /** More trees than any forest has. */
 const MOST_PATCHES = 256;
@@ -26,24 +30,14 @@ const soilPaint = /* glsl */ `
   vec3 grass = mix(uLush, uBright, (soilNoise(at * 2.4 + 30.0) * 0.6 + soilNoise(at * 0.7 + 10.0) * 0.4) * 0.85) * (0.9 + grain * 0.2);
   grass = mix(uStraw, grass, smoothstep(0.0, 0.7, depth));
   soil = mix(soil, grass, smoothstep(-0.06, 0.12, depth));
-  diffuseColor.rgb = mix(soil, uCrack, vSide);
+  diffuseColor.rgb = soil;
 }
 `;
-const soilNoise = /* glsl */ `
+const soilShader = /* glsl */ `
 varying vec2 vGround;
-varying float vSide;
 uniform vec3 uEarth, uDry, uDamp, uCrack, uLush, uBright, uStraw;
-float soilHash(vec2 p) {
-  p = fract(p * vec2(0.1031, 0.1137));
-  p += dot(p, p.yx + 33.33);
-  return fract((p.x + p.y) * p.x * 97.31);
-}
-float soilNoise(vec2 p) {
-  vec2 cell = floor(p);
-  vec2 part = fract(p);
-  part = part * part * (3.0 - 2.0 * part);
-  return mix(mix(soilHash(cell), soilHash(cell + vec2(1.0, 0.0)), part.x), mix(soilHash(cell + vec2(0.0, 1.0)), soilHash(cell + 1.0), part.x), part.y);
-}
+`;
+const plates = /* glsl */ `
 /** 0 where two plates of dry mud meet. */
 float plateEdge(vec2 p) {
   vec2 cell = floor(p);
@@ -61,28 +55,28 @@ float plateEdge(vec2 p) {
 }
 `;
 
-function soilMaterial(meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }): MeshStandardMaterial {
+function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1 });
   material.onBeforeCompile = (shader) => {
-    const colors = { uEarth: "#8f6d4a", uDry: "#b1946c", uDamp: "#6f5339", uCrack: "#4f3b29", uLush: "#5f8f38", uBright: "#93b956", uStraw: "#a99a5a" };
+    const colors = { uEarth: soil.earth, uDry: soil.dry, uDamp: soil.damp, uCrack: soil.crack, uLush: grass.lush, uBright: grass.bright, uStraw: grass.straw };
     Object.assign(shader.uniforms, meadow);
     for (const [name, color] of Object.entries(colors)) {
       shader.uniforms[name] = { value: new Color(color) };
     }
-    shader.vertexShader = `varying vec2 vGround;\nvarying float vSide;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvSide = normal.y > 0.5 ? 0.0 : 0.55;")}`;
-    shader.fragmentShader = soilNoise + meadowShader + shader.fragmentShader.replace("#include <color_fragment>", soilPaint);
+    shader.vertexShader = `varying vec2 vGround;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;")}`;
+    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + shader.fragmentShader.replace("#include <color_fragment>", soilPaint);
   };
   return material;
 }
 
-/** The ground of the whole clearing, with pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Scene) {
+/** The ground of one island, with its cliffs and pebbles. It is bare until `paint` lays grass on it. */
+export function createGround(scene: Object3D, biome: Biome, outline: Outline) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
-  const material = soilMaterial(meadow);
-  const slab = new CylinderGeometry(1, 0.95, 0.7, 96);
-  const ground = new Mesh(slab, material);
-  ground.position.y = -0.35;
+  const material = soilMaterial(biome, meadow);
+  const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
+  const ground = new Mesh(new BufferGeometry(), material);
+  const cliffs = createCliffs(scene, biome);
   ground.receiveShadow = true;
   const stone = new IcosahedronGeometry(1, 0);
   const stoneMaterial = new MeshStandardMaterial({ roughness: 1, flatShading: true });
@@ -111,28 +105,38 @@ export function createGround(scene: Scene) {
         return;
       }
       shownRadius = radius;
-      ground.scale.set(radius, 1, radius);
+      const edge = edgeOf(outline, radius);
+      ground.geometry.dispose();
+      ground.geometry = plateauOf(edge);
+      cliffs.follow(edge);
       clearPebbles();
-      const count = Math.floor((radius / 0.75) ** 2);
+      const count = Math.floor(((radius * WIDEST) / 0.75) ** 2);
       pebbles = new InstancedMesh(stone, stoneMaterial, count);
       pebbles.receiveShadow = true;
       const place = new Object3D();
       const color = new Color();
+      let laid = 0;
       for (let index = 0; index < count; index += 1) {
         // A spiral that only gets longer keeps every pebble in its place.
         const [angle, reach, size] = [index * 2.39996 + hash(index, 7), 0.75 * Math.sqrt(index + 0.5) * 0.97, 0.02 + hash(index, 8) ** 3 * 0.085];
+        if (reach > radius * outline(angle) - 0.3) {
+          continue;
+        }
         place.position.set(Math.cos(angle) * reach, size * 0.25, Math.sin(angle) * reach);
         place.rotation.set(hash(index, 1) * 3, hash(index, 2) * 6, 0);
         place.scale.set(size * 1.3, size * 0.75, size);
         place.updateMatrix();
-        pebbles.setMatrixAt(index, place.matrix);
-        pebbles.setColorAt(index, color.set("#a39480").lerp(new Color("#6b5a48"), hash(index, 3)));
+        pebbles.setMatrixAt(laid, place.matrix);
+        pebbles.setColorAt(laid, color.copy(light).lerp(dark, hash(index, 3)));
+        laid += 1;
       }
+      pebbles.count = laid;
       scene.add(pebbles);
     },
     dispose() {
       meadow.uPatches.value.dispose();
-      slab.dispose();
+      ground.geometry.dispose();
+      cliffs.dispose();
       clearPebbles();
       stone.dispose();
       stoneMaterial.dispose();

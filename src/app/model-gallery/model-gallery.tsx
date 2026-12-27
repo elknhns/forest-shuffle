@@ -27,21 +27,26 @@ async function geometriesOf(id: DetailedSpecies, version: Version): Promise<Buff
   return loaded.filter((geometry) => geometry !== undefined);
 }
 
-/** In the address, `?forest=chaffinch,wood-ant,sapling` picks who lives in the whole forest. */
-function shownForest() {
-  const wanted = new URLSearchParams(window.location.search).get("forest")?.split(",");
-  return { id: "sample", name: "the gallery", forest: wanted ? forestWith(wanted) : sampleForest(), caveCount: 5 };
+/** In the address, `?forest=chaffinch,wood-ant,sapling` picks who lives in the whole forest, and `?players=4` shows more islands. */
+function shownForests() {
+  const query = new URLSearchParams(window.location.search);
+  const wanted = query.get("forest")?.split(",");
+  return ["Ana", "Budi", "Citra", "Dewi", "Eko"].slice(0, Number(query.get("players") ?? 1)).map((name) => {
+    const forest = wanted ? forestWith(wanted) : sampleForest();
+    return { id: name, name, forest: forest.map((tree) => ({ ...tree, id: `${name}-${tree.id}` })), caveCount: 5 };
+  });
 }
 
 export function ModelGallery() {
   const [id, setId] = useState<DetailedSpecies>("birch");
-  const [forest, setForest] = useState<ReturnType<typeof shownForest> | null>(null);
+  const [forests, setForests] = useState<ReturnType<typeof shownForests> | null>(null);
+  const [visitedId, setVisitedId] = useState("Ana");
   const [everything, setEverything] = useState(false);
-  if (forest) {
+  if (forests) {
     return (
       <main style={{ display: "flex", flexDirection: "column", gap: 8, height: "100dvh", padding: 12 }}>
-        <div><Button onClick={() => setForest(null)} variant="default">Back to the models</Button></div>
-        <ForestScene onInspect={() => undefined} player={forest} />
+        <div><Button onClick={() => setForests(null)} variant="default">Back to the models</Button></div>
+        <ForestScene onInspect={() => undefined} onVisit={setVisitedId} players={forests} visitedId={visitedId} />
       </main>
     );
   }
@@ -59,7 +64,7 @@ export function ModelGallery() {
         <Stack>
           <Title order={1} size="h2">Model gallery</Title>
           <Group>
-            <Button onClick={() => setForest(shownForest())}>Show a whole forest</Button>
+            <Button onClick={() => setForests(shownForests())}>Show a whole forest</Button>
             <Button onClick={() => setEverything(true)} variant="default">Show every model</Button>
           </Group>
           <NativeSelect

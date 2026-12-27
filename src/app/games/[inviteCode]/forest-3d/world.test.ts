@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
-import { createForestWorld, type ForestWorld } from "./world";
+import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
 const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0 }));
 
@@ -25,23 +25,36 @@ vi.mock("three", async (importOriginal) => ({
 const box = new BoxGeometry(1, 1, 1);
 vi.mock("./model-library", () => ({ lookOf: () => ({ geometry: box, smooth: true, scale: 1 }), caveLook: () => box }));
 
+const onVisit = vi.fn();
+let resized: () => void;
+let shownId = "";
 let world: ForestWorld;
+/** One player's island; `another` is somebody else's than before. */
+function show(trees: PlacedTree[], caveCount: number, another: boolean) {
+  shownId = another ? `${shownId}+` : shownId;
+  world.show([{ id: shownId, name: "Ana", trees, caveCount }], shownId);
+}
+
 let container: HTMLElement;
 let now: number;
 let frames: FrameRequestCallback[];
 let setVisible: (visible: boolean) => void;
 
-function start(reducedMotion = false) {
+function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, () => undefined);
+  world = createForestWorld(container, { onPick: () => undefined, onVisit }, showcase);
 }
 
 beforeEach(() => {
   now = 0;
   frames = [];
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  onVisit.mockClear();
+  // Things that jsdom leaves out: drawing text and following a pointer.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  Object.assign(HTMLCanvasElement.prototype, { setPointerCapture() {}, releasePointerCapture() {} });
+  vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class {
     constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
       setVisible = (visible) => callback([{ isIntersecting: visible }]);
@@ -74,8 +87,8 @@ function forest(count: number): PlacedTree[] {
 const cameraAt = () => (drawn.camera as PerspectiveCamera).position.toArray().map((value) => Number(value.toFixed(3)));
 
 function framed(count: number) {
-  world.show(forest(count), 0, true);
-  draw(2000);
+  show(forest(count), 0, true);
+  draw(3000);
   return cameraAt();
 }
 
@@ -85,7 +98,7 @@ describe("the forest camera", () => {
     const whole = framed(8);
     const single = framed(1);
 
-    world.show(forest(8), 0, false);
+    show(forest(8), 0, false);
     draw(200);
     expect(cameraAt()).not.toEqual(single);
     expect(cameraAt()).not.toEqual(whole);
@@ -101,7 +114,7 @@ describe("the forest camera", () => {
     draw(100);
     const chosen = cameraAt();
 
-    world.show(forest(8), 0, false);
+    show(forest(8), 0, false);
     draw(2000);
     expect(cameraAt()).toEqual(chosen);
 
@@ -111,7 +124,7 @@ describe("the forest camera", () => {
   it("gives way when the player moves it during the glide", () => {
     start();
     framed(1);
-    world.show(forest(8), 0, false);
+    show(forest(8), 0, false);
     draw(200);
     container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
     draw(20);
@@ -124,7 +137,7 @@ describe("the forest camera", () => {
     start(true);
     const whole = framed(8);
     framed(1);
-    world.show(forest(8), 0, false);
+    show(forest(8), 0, false);
     draw(0);
     expect(cameraAt()).toEqual(whole);
   });
@@ -146,11 +159,11 @@ describe("life in the forest", () => {
 
   it("starts as bare soil, and grass spreads where a tree is planted", () => {
     start();
-    world.show([], 0, true);
+    show([], 0, true);
     draw(100);
-    expect((drawn.scene as Scene).children.filter(({ name }) => name.startsWith("grass"))).toHaveLength(0);
+    expect((drawn.scene as Scene).getObjectsByProperty("type", "Mesh").filter(({ name }) => name.startsWith("grass"))).toHaveLength(0);
 
-    world.show(forest(1), 0, false);
+    show(forest(1), 0, false);
     draw(600);
     expect(grown("grass-t0")).toBeLessThan(0.3);
     draw(4000);
@@ -159,7 +172,7 @@ describe("life in the forest", () => {
 
   it("lets a tree grow and brings its dweller in afterwards", () => {
     start();
-    world.show(withHares(1), 0, true);
+    show(withHares(1), 0, true);
     draw(500);
     expect(find("t0")!.scale.y).toBeGreaterThan(0.1);
     expect(find(hares[0])!.scale.y).toBeLessThan(0.01);
@@ -173,7 +186,7 @@ describe("life in the forest", () => {
 
   it("keeps animals moving while somebody can see them", () => {
     start();
-    world.show(withHares(1), 0, true);
+    show(withHares(1), 0, true);
     draw(4000);
     const home = at(hares[0]);
     let furthest = 0;
@@ -195,9 +208,9 @@ describe("life in the forest", () => {
 
   it("lets the others make room instead of jumping aside", () => {
     start();
-    world.show(withHares(2), 0, true);
+    show(withHares(2), 0, true);
     draw(12_000);
-    world.show(withHares(6), 0, false);
+    show(withHares(6), 0, false);
     let before = at(hares[0]);
     let step = 0;
     for (let frame = 0; frame < 60; frame += 1) {
@@ -216,17 +229,17 @@ describe("life in the forest", () => {
       (drawn.scene as Scene).traverse((object) => object.name === "eye" && object.visible && found.push(object));
       return found.length;
     };
-    world.show(forest(1), 0, true);
+    show(forest(1), 0, true);
     draw(100);
     expect(eyes()).toBe(0);
-    world.show(forest(1), 3, false);
+    show(forest(1), 3, false);
     draw(100);
     expect(eyes()).toBe(6);
   });
 
   it("shows everything at once and stands still when the player prefers reduced motion", () => {
     start(true);
-    world.show(withHares(1), 0, true);
+    show(withHares(1), 0, true);
     draw(40);
     expect(find("t0")!.scale.y).toBe(1);
     expect(find(hares[0])!.scale.y).toBe(1);
@@ -236,14 +249,138 @@ describe("life in the forest", () => {
 
   it("forgets what is no longer in the forest", () => {
     start();
-    world.show(withHares(2), 0, true);
+    show(withHares(2), 0, true);
     draw(100);
-    world.show(withHares(1), 0, false);
+    show(withHares(1), 0, false);
     draw(100);
     expect(find(hares[1])).toBeUndefined();
-    world.show([], 0, false);
+    show([], 0, false);
     draw(100);
     expect(find("t0")).toBeUndefined();
     expect(find("grass-t0")).toBeUndefined();
+  });
+});
+
+describe("the islands of all players", () => {
+  const pick = cardPicker();
+  const birches = Array.from({ length: 4 }, () => pick.tree("birch"));
+  const table = (budiTrees = 1) => [
+    { id: "ana", name: "Ana", trees: layoutForest([testTree("a0", birches[0])]), caveCount: 0 },
+    { id: "budi", name: "Budi", trees: layoutForest(birches.slice(1, 1 + budiTrees).map((id, index) => testTree(`b${index}`, id))), caveCount: 2 }
+  ];
+  const islandOf = (tree: string) => find(tree)!.parent!;
+  /** Where the camera is as the owner of this tree's island sees it. */
+  const cameraFrom = (tree: string) => islandOf(tree).worldToLocal((drawn.camera as PerspectiveCamera).position.clone());
+
+  it("shows everyone at once, facing outwards, and starts before the visited one", () => {
+    start();
+    world.show(table(), "ana");
+    draw(2000);
+    expect(islandOf("a0").position.distanceTo(islandOf("b0").position)).toBeGreaterThan(25);
+    expect(cameraFrom("a0").z).toBeGreaterThan(5);
+    expect(cameraFrom("b0").z).toBeLessThan(-20);
+  });
+
+  it("lets only the visited forest grow when the view opens", () => {
+    start();
+    world.show(table(), "ana");
+    draw(60);
+    expect(find("a0")!.scale.y).toBeLessThan(0.9);
+    expect(find("b0")!.scale.y).toBe(1);
+  });
+
+  it("flies around the canyon to another island, also after the player moved the camera", () => {
+    start();
+    world.show(table(), "ana");
+    draw(100);
+    const before = cameraFrom("a0");
+    container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    world.show(table(), "budi");
+    draw(1100);
+    const halfway = (drawn.camera as PerspectiveCamera).position;
+    expect(Math.hypot(halfway.x, halfway.z)).toBeGreaterThan(20);
+    draw(2000);
+    expect(cameraFrom("b0").distanceTo(before)).toBeLessThan(0.01);
+  });
+
+  it("keeps the camera with its island when a neighbour needs more room", () => {
+    start();
+    world.show(table(), "ana");
+    draw(100);
+    container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    draw(100);
+    const [before, place] = [cameraFrom("a0"), islandOf("a0").position.clone()];
+    const grown = [table()[0], { ...table()[1], trees: forest(6).map((tree) => ({ ...tree, id: `b-${tree.id}` })) }];
+    world.show(grown, "ana");
+    draw(1500);
+    expect(islandOf("a0").position.distanceTo(place)).toBeGreaterThan(3);
+    expect(cameraFrom("a0").distanceTo(before)).toBeLessThan(0.01);
+  });
+
+  it("backs away when the picture becomes narrow, unless the player moved the camera", () => {
+    const setWidth = (value: number) => Object.defineProperty(container, "clientWidth", { value, configurable: true });
+    start();
+    Object.defineProperty(container, "clientHeight", { value: 600, configurable: true });
+    world.show(table(), "ana");
+    setWidth(900);
+    resized();
+    draw(1500);
+    const wide = cameraFrom("a0").length();
+    setWidth(300);
+    resized();
+    draw(1500);
+    const narrow = cameraFrom("a0").length();
+    expect(narrow).toBeGreaterThan(wide * 1.3);
+    container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    draw(100);
+    const own = cameraFrom("a0").length();
+    setWidth(900);
+    resized();
+    draw(1500);
+    expect(cameraFrom("a0").length()).toBeCloseTo(own);
+  });
+
+  it("visits another island on a click", () => {
+    start();
+    Object.defineProperty(container, "clientWidth", { value: 800 });
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    world.show(table(), "ana");
+    draw(100);
+    const canvas = container.querySelector("canvas")!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const seen = islandOf("b0").position.clone().setY(3).project(drawn.camera as PerspectiveCamera);
+    const [clientX, clientY] = [(seen.x + 1) * 400, (1 - seen.y) * 300];
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY }));
+    }
+    expect(onVisit).toHaveBeenCalledWith("budi");
+  });
+
+  it("comes out of the mist once for a showcase, which cannot be moved", () => {
+    const onReady = vi.fn();
+    start(false, { onReady });
+    world.show(table(), "ana");
+    draw(50);
+    const far = (drawn.camera as PerspectiveCamera).position.length();
+    draw(6000);
+    const camera = (drawn.camera as PerspectiveCamera).position;
+    expect(camera.length()).toBeLessThan(far * 0.6);
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    const near = camera.length();
+    container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 400 }));
+    draw(50);
+    expect(camera.length()).toBeCloseTo(near, 0);
+  });
+
+  it("raises a new banner when a player changes their name", () => {
+    start();
+    const forests = table();
+    world.show(forests, "ana");
+    draw(50);
+    const before = islandOf("b0");
+    world.show(forests.map((forest) => (forest.id === "budi" ? { ...forest, name: "Bima" } : forest)), "ana");
+    draw(50);
+    expect(islandOf("b0")).not.toBe(before);
   });
 });

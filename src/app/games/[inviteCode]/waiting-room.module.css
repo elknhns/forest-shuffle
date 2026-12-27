@@ -1,0 +1,52 @@
+.room { position: relative; }
+.land { height: 30dvh; min-height: 200px; pointer-events: none; }
+/* The scene fills whatever it is put into. */
+.land > div { height: 100%; border-radius: 0; }
+
+.board { position: relative; display: grid; gap: 14px; margin-top: -28px; padding: 0 12px; }
+.sheet { display: grid; align-content: start; gap: 14px; padding: 20px; border-radius: 18px 13px 20px 12px; background: rgb(248 251 250 / .96); }
+.sheet h1 { font-size: clamp(2.6rem, 9vw, 3.6rem); overflow-wrap: anywhere; }
+.settingsTitle { font-size: 2.4rem; }
+.heading { display: flex; justify-content: space-between; margin: 6px 0 -6px; font-size: 1.1rem; }
+.heading span { color: var(--muted); font-weight: 400; }
+
+.invitation { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; }
+.invitation > div { display: grid; }
+.code { font-family: var(--font-body), sans-serif; font-size: 2.3rem; font-weight: 700; line-height: 1.1; letter-spacing: .08em; }
+
+.seats { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.seats li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 5px 12px 5px 8px; border-left: 6px solid var(--island); border-radius: var(--cut); background: var(--white); overflow-wrap: anywhere; }
+.seats .open { min-height: 40px; padding-left: 16px; border: 1px dashed #8ba0a2; color: var(--muted); background: none; }
+
+.name { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.name > :global(.problem) { grid-column: 1 / -1; }
+
+.settings { display: grid; gap: 16px; }
+.settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings legend { padding: 0 0 6px; font-weight: 700; }
+.settings :global(.hint) { margin-top: 6px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choices label { position: relative; }
+.choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choices span { display: grid; place-items: center; min-width: 48px; min-height: 44px; padding: 0 14px; border: 1px solid #8ba0a2; border-radius: var(--cut); background: var(--white); }
+.choices input:checked + span { border-color: var(--moss-dark); color: var(--white); background: var(--moss-dark); font-weight: 700; }
+.choices input:disabled { cursor: default; }
+.choices input:disabled:not(:checked) + span { border-color: var(--line); color: var(--muted); background: transparent; }
+.choices input:focus-visible + span { outline: 3px solid var(--moss); outline-offset: 2px; }
+
+.next { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 -12px; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+.next form { flex: 1 1 auto; }
+.next form:last-child:not(:first-child) { flex: 0 0 auto; }
+.next :global(.button[data-main]), .next :global(.button:disabled) { width: 100%; min-height: 52px; font-size: 1.1rem; }
+.wait { flex: 1; margin: 0; font-size: 1.1rem; font-weight: 700; }
+
+/* On a wide screen the land is the whole background and the sheets lie on its left side. */
+@media (min-width: 960px) {
+  .room { height: calc(100dvh - 72px); min-height: 520px; }
+  .land { position: absolute; inset: 0 0 0 calc(min(46vw + 60px, 700px) + 16px); height: auto; pointer-events: auto; }
+  .board { grid-template: "seats settings" minmax(0, 1fr) "next next" auto / 1fr 1fr; width: min(calc(46vw + 60px), 700px); height: 100%; margin: 0; padding: 0 0 16px 16px; }
+  .sheet { overflow-y: auto; }
+  .choices span { min-width: 42px; min-height: 38px; padding: 0 11px; }
+  .settings { gap: 12px; }
+  .next { position: static; grid-area: next; margin: 0; border: 0; border-radius: 13px 18px 12px 20px; }
+}

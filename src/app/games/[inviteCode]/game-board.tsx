@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, Group, Modal, Paper, Table, Text, Title } from "@mantine/core";
+import { Modal } from "@mantine/core";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import React, { useEffect, useRef, useState } from "react";
@@ -10,14 +10,18 @@ import { playOptions, type PlayOption } from "../../../game/engine/options";
 import { HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
 import type { GameView, PlayerView } from "../../../game/engine/view";
+import { SubmitButton } from "../../components/submit-button";
+import { createRoom } from "../actions";
+import { biomeOf } from "./forest-3d/biomes";
 import { CardArt, cardName, ForestTree } from "./card-art";
 import styles from "./game-board.module.css";
-import { PlayPanel } from "./play-panel";
+import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
+import { TurnClock } from "./turn-clock";
 import { useGame } from "./use-game";
 
 const ForestScene = dynamic(() => import("./forest-3d/forest-scene"), {
   ssr: false,
-  loading: () => <Text p="lg">Growing the forest…</Text>
+  loading: () => <p className={styles.loading}>Growing the forest…</p>
 });
 
 type Draft = { cardId: string; option: PlayOption | null; treeId: string | null; payment: string[] };
@@ -37,11 +41,12 @@ const tagNames: Record<Tag, string> = {
 };
 
 export function GameBoard({ inviteCode, initialView }: { inviteCode: string; initialView: GameView }) {
-  const { view, error, sending, send } = useGame(inviteCode, initialView);
+  const { view, deadline, error, sending, send } = useGame(inviteCode, initialView);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [caveCards, setCaveCards] = useState<string[]>([]);
   const [shownPlayerId, setShownPlayerId] = useState(view.viewerId ?? view.players[0].id);
   const [showing3d, setShowing3d] = useState(false);
+  const [showingScores, setShowingScores] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
 
   // Any move may invalidate what was being prepared.
@@ -50,12 +55,12 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
     setCaveCards([]);
   }, [view.version]);
 
-  // The hand panel covers the lower half of the screen, so bring the open spots above it.
+  // The forest scrolls on its own, so bring the first open spot into view.
   const forestRef = useRef<HTMLDivElement>(null);
   const chosenHalf = draft?.option?.as;
   useEffect(() => {
     if (chosenHalf) {
-      forestRef.current?.querySelector("[data-target]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      forestRef.current?.querySelector("[data-target]")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [chosenHalf]);
 
@@ -65,6 +70,16 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
   const canDraw = myTurn && !sending && (pending === null || pending.type === "draw-second") && view.hand.length < HAND_LIMIT;
   const canPlay = myTurn && !sending && (pending === null || pending.type === "play");
   const choosingCave = pending?.type === "raccoon";
+
+  // Somebody with several games open sees from the tab where they are needed.
+  useEffect(() => {
+    const title = document.title;
+    document.title = myTurn ? "Your turn in Forest Shuffle" : title;
+    return () => {
+      document.title = title;
+    };
+  }, [myTurn]);
+
   const shownPlayer = view.players.find(({ id }) => id === shownPlayerId) ?? view.players[0];
   const showingOwnForest = shownPlayer.id === view.viewerId;
 
@@ -114,99 +129,91 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
     return { side: option.as, selected: draft.treeId === treeId, onSelect: () => setDraft({ ...draft, treeId }) };
   }
 
+  const playing = canPlay ? draft : null;
+  const decision = playing && nextDecision(playing);
+  const bonus = playing && bonusNote(playing);
+  const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
+
   return (
-    <main className={styles.board}>
-      <div className={styles.topBar}>
-        <Text c="forest.8" component={Link} fw={800} href="/games/new">Forest Shuffle</Text>
-        <Group gap="xs">
-          <Badge color="gray" variant="light">Deck {view.deckCount}</Badge>
-          <Badge color={view.winterCards === 2 ? "orange" : "blue"} variant="light">Winter {view.winterCards} / 3</Badge>
-          {view.extraTurns > 0 ? <Badge color="forest">Extra turn next</Badge> : null}
-        </Group>
-      </div>
+    <main className={styles.board} data-playing={playing !== null}>
+      <header className={styles.top}>
+        <Link className="brand" href="/games">Forest Shuffle</Link>
+        <PlayerTabs clock={myTurn ? null : clock} onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
+        <button className="button" onClick={() => setShowingScores(true)} type="button">Scores and log</button>
+      </header>
 
-      {finished ? <Results players={view.players} /> : null}
-
-      <Paper className={styles.status} data-active={myTurn} p="sm" radius="md" withBorder>
-        <Text aria-live="polite" fw={700}>{statusMessage(view, myTurn)}</Text>
-        {pending?.type === "play" ? (
-          <Button loading={sending} onClick={() => void send({ type: "done" })} size="xs" variant="light">
-            {pending.many ? "Done playing cards" : "Skip"}
-          </Button>
-        ) : null}
-        {choosingCave ? (
-          <Button loading={sending} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} size="xs">
-            {caveCards.length === 0 ? "Keep all cards" : `Put ${caveCards.length} in the cave`}
-          </Button>
-        ) : null}
-      </Paper>
-      {error ? <Text c="red.8" fw={700} role="alert">{error}</Text> : null}
-
-      <div aria-label="Clearing" role="region">
-        <Text className={styles.label}>Clearing · {view.clearing.length} card{view.clearing.length === 1 ? "" : "s"}</Text>
-        <div className={styles.row}>
-          <button className={styles.deck} disabled={!canDraw} onClick={() => void send({ type: "draw", source: "deck" })} type="button">
-            Draw from deck
-          </button>
-          {view.clearing.map((cardId) => (
-            <button
-              aria-label={`Take ${cardName(cardId)}`}
-              className={styles.card}
-              disabled={!canDraw}
-              key={cardId}
-              onClick={() => void send({ type: "draw", source: "clearing", cardId })}
-              title={cardName(cardId)}
-              type="button"
-            >
-              <CardArt cardId={cardId} />
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div aria-label="Forests" role="region">
-        <Group align="center" justify="space-between" mb="sm">
-          <PlayerTabs onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
-          <Button onClick={() => setShowing3d(true)} variant="light">View in 3D</Button>
-        </Group>
+      <section aria-label="Forests" className={styles.land}>
         <div className={styles.forest} ref={forestRef}>
-          {shownPlayer.forest.length === 0 ? <Text c="dimmed">No trees yet.</Text> : null}
+          {shownPlayer.forest.length === 0 ? (
+            <p className={styles.empty}>{showingOwnForest ? "Your land is still bare. Play a tree, or plant any card face down as a sapling." : `${shownPlayer.name} has not planted anything yet.`}</p>
+          ) : null}
           {shownPlayer.forest.map((tree) => (
             <ForestTree key={tree.id} onInspect={setInspected} target={targetFor(tree.id)} tree={tree} />
           ))}
         </div>
-      </div>
+        <button className={`button ${styles.enter}`} onClick={() => setShowing3d(true)} type="button">View in 3D</button>
+      </section>
 
-      <div className={styles.details}>
-        <details>
-          <summary>{shownPlayer.name}&apos;s score</summary>
-          <ScoreTable player={shownPlayer} />
-        </details>
-        <details>
-          <summary>Game log</summary>
-          <ol className={styles.log}>
-            {[...view.log].reverse().map((entry, index) => (
-              <li key={`${entry.version}-${index}`}>{playerName(view, entry.playerId)} {entry.text}</li>
-            ))}
-          </ol>
-        </details>
-      </div>
+      <aside className={styles.side}>
+        {playing ? (
+          <PlayOptions chosen={playing.option} onChoose={chooseOption} options={playOptions(view, playing.cardId)} />
+        ) : (
+          <>
+            <div aria-label="Clearing" className={styles.clearing} role="region">
+              <button aria-label={`Draw from deck, ${view.deckCount} cards left, winter ${view.winterCards} of 3`} className={styles.deck} data-ready={canDraw} disabled={!canDraw} onClick={() => void send({ type: "draw", source: "deck" })} type="button">
+                <strong>{canDraw ? "Draw from deck" : "Deck"}</strong>
+                <span>{view.deckCount} cards</span>
+                <span>Winter {view.winterCards} of 3</span>
+              </button>
+              {view.clearing.map((cardId) => (
+                <button
+                  aria-label={`Take ${cardName(cardId)}`}
+                  className={styles.card}
+                  disabled={!canDraw}
+                  key={cardId}
+                  onClick={() => void send({ type: "draw", source: "clearing", cardId })}
+                  title={cardName(cardId)}
+                  type="button"
+                >
+                  <CardArt cardId={cardId} />
+                </button>
+              ))}
+              {view.clearing.length === 0 ? <p className={styles.empty}>The clearing is empty.</p> : null}
+            </div>
+            <div className={styles.recent}>
+              <h2>What happened</h2>
+              <GameLog limit={7} view={view} />
+            </div>
+          </>
+        )}
+      </aside>
 
-      {finished ? null : (
-        <div aria-label="Your hand" className={styles.hand} role="region">
-          {draft && canPlay ? (
-            <PlayPanel
-              chosen={draft.option}
-              onCancel={() => setDraft(null)}
-              onChoose={chooseOption}
-              onConfirm={confirmPlay}
-              options={playOptions(view, draft.cardId)}
-              payment={draft.payment}
-              sending={sending}
-              treeId={draft.treeId}
-            />
-          ) : null}
-          <Text className={styles.label}>Your hand · {view.hand.length} / {HAND_LIMIT}</Text>
+      <section aria-label="Your hand" className={styles.hand}>
+        <div className={styles.bar} data-active={myTurn}>
+          <p aria-live="polite" className={styles.status}>{decision ? decision.text : statusMessage(view, myTurn)}</p>
+          {myTurn ? clock : null}
+          {bonus ? <span className={styles.bonus} data-earned={bonus.earned}>{bonus.text}</span> : null}
+          {view.extraTurns > 0 ? <span className={styles.bonus} data-earned>Another turn follows</span> : null}
+          {error ? <p className="problem" role="alert">{error}</p> : null}
+          <div className={styles.moves}>
+            {playing ? (
+              <>
+                <button className="button" data-plain="" onClick={() => setDraft(null)} type="button">Cancel</button>
+                <button className="button" data-main="" disabled={!decision?.ready || sending} onClick={confirmPlay} type="button">Play card</button>
+              </>
+            ) : null}
+            {!playing && pending?.type === "play" ? (
+              <button className="button" disabled={sending} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>
+            ) : null}
+            {choosingCave ? (
+              <button className="button" data-main="" disabled={sending} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
+                {caveCards.length === 0 ? "Keep all cards" : `Put ${caveCards.length} in the cave`}
+              </button>
+            ) : null}
+            {finished ? <form action={createRoom}><SubmitButton main pending="Creating the room…">Create a new room</SubmitButton></form> : null}
+          </div>
+        </div>
+        {finished ? <Results players={view.players} /> : (
           <div className={styles.row}>
             {view.hand.map((cardId) => {
               const role = handRole(cardId, draft, caveCards);
@@ -228,30 +235,38 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </section>
 
       <Modal
-        classNames={{ body: styles.sceneBody, content: styles.sceneContent, header: styles.sceneHeader }}
+        classNames={{ body: styles.sceneBody, content: styles.sceneContent }}
         closeOnEscape={inspected.length === 0}
         fullScreen
         onClose={() => setShowing3d(false)}
         opened={showing3d}
         title={statusMessage(view, myTurn)}
       >
-        <PlayerTabs onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
-        <ForestScene onInspect={setInspected} player={shownPlayer} />
-        <Text c="dimmed" size="sm" ta="center">Drag to look around, scroll or pinch to zoom, click a tree or animal for its card.</Text>
+        <PlayerTabs clock={clock} onSelect={setShownPlayerId} shownPlayerId={shownPlayer.id} view={view} />
+        <ForestScene onInspect={setInspected} onVisit={setShownPlayerId} players={view.players} visitedId={shownPlayer.id} />
+        <p className={styles.help}>Drag to look around, scroll or pinch to zoom, click a tree or animal for its card, or another island to go there.</p>
       </Modal>
 
-      <Modal centered classNames={{ content: styles.detailsContent, header: styles.sceneHeader }} onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
+      <Modal onClose={() => setShowingScores(false)} opened={showingScores} size="lg" title="Scores and log">
+        <div className={styles.scores}>
+          {view.players.map((player) => <ScoreTable key={player.id} player={player} />)}
+        </div>
+        <h2 className={styles.logTitle}>What happened</h2>
+        <GameLog view={view} />
+      </Modal>
+
+      <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
         {inspected.map((face) => (
           <div className={styles.inspect} key={face.image}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img alt="" src={face.image} />
             <div>
-              <Text fw={800}>{getSpecies(face.species).name}</Text>
-              <Text size="sm">{getSpecies(face.species).text}</Text>
+              <strong>{getSpecies(face.species).name}</strong>
+              <p>{getSpecies(face.species).text}</p>
             </div>
           </div>
         ))}
@@ -260,27 +275,41 @@ export function GameBoard({ inviteCode, initialView }: { inviteCode: string; ini
   );
 }
 
-type PlayerTabsProps = { view: GameView; shownPlayerId: string; onSelect: (playerId: string) => void };
+type PlayerTabsProps = { view: GameView; shownPlayerId: string; onSelect: (playerId: string) => void; clock: React.ReactNode };
 
-function PlayerTabs({ view, shownPlayerId, onSelect }: PlayerTabsProps) {
+function PlayerTabs({ view, shownPlayerId, onSelect, clock }: PlayerTabsProps) {
   return (
     <div className={styles.players}>
-      {view.players.map((player) => (
-        <button
-          aria-pressed={player.id === shownPlayerId}
-          className={styles.player}
-          key={player.id}
-          onClick={() => onSelect(player.id)}
-          type="button"
-        >
-          <strong>
-            {view.status === "active" && player.id === view.currentPlayerId ? "▸ " : ""}
-            {player.id === view.viewerId ? `${player.name} (you)` : player.name}
-          </strong>
-          <span>{points(player)} · {player.handCount} in hand · {player.caveCount} in cave</span>
-        </button>
-      ))}
+      {view.players.map((player, seat) => {
+        const current = view.status === "active" && player.id === view.currentPlayerId;
+        return (
+          <button
+            aria-pressed={player.id === shownPlayerId}
+            className={styles.player}
+            data-current={current}
+            key={player.id}
+            onClick={() => onSelect(player.id)}
+            style={{ "--island": biomeOf(seat).color } as React.CSSProperties}
+            type="button"
+          >
+            <strong>{player.id === view.viewerId ? `${player.name} (you)` : player.name}</strong>
+            <b>{points(player)}</b>
+            <span>{player.handCount} in hand, {player.caveCount} in cave</span>
+            {current ? <span className={styles.turn}>Playing {clock}</span> : null}
+          </button>
+        );
+      })}
     </div>
+  );
+}
+
+function GameLog({ view, limit = Infinity }: { view: GameView; limit?: number }) {
+  return (
+    <ol className={styles.log}>
+      {[...view.log].reverse().slice(0, limit).map((entry, index) => (
+        <li key={`${entry.version}-${index}`}><strong>{playerName(view, entry.playerId)}</strong> {entry.text}</li>
+      ))}
+    </ol>
   );
 }
 
@@ -332,20 +361,20 @@ function statusMessage(view: GameView, myTurn: boolean): string {
 
 function ScoreTable({ player }: { player: PlayerView }) {
   return (
-    <Table>
-      <Table.Tbody>
+    <table>
+      <caption>{player.name}</caption>
+      <tbody>
         {player.score.lines.map((line) => (
-          <Table.Tr key={line.label}>
-            <Table.Td>{line.label} ×{line.count}</Table.Td>
-            <Table.Td ta="right">{line.points}</Table.Td>
-          </Table.Tr>
+          <tr key={line.label}>
+            <th scope="row">{line.label} ×{line.count}</th>
+            <td>{line.points}</td>
+          </tr>
         ))}
-        <Table.Tr>
-          <Table.Td fw={800}>Total</Table.Td>
-          <Table.Td fw={800} ta="right">{player.score.total}</Table.Td>
-        </Table.Tr>
-      </Table.Tbody>
-    </Table>
+      </tbody>
+      <tfoot>
+        <tr><th scope="row">Total</th><td>{player.score.total}</td></tr>
+      </tfoot>
+    </table>
   );
 }
 
@@ -354,13 +383,13 @@ function Results({ players }: { players: PlayerView[] }) {
   const winners = ranking.filter(({ score }) => score.total === ranking[0].score.total);
 
   return (
-    <Paper p="lg" radius="lg" shadow="sm" withBorder>
-      <Title order={1} size="h2">
+    <div className={styles.results}>
+      <h1 className="display">
         {winners.length === 1 ? `${winners[0].name} wins` : `${winners.map(({ name }) => name).join(" and ")} share the victory`}
-      </Title>
-      <ol className={styles.ranking}>
+      </h1>
+      <ol>
         {ranking.map((player) => <li key={player.id}>{player.name}: {points(player)}</li>)}
       </ol>
-    </Paper>
+    </div>
   );
 }

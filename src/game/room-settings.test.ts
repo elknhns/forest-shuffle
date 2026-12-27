@@ -7,14 +7,26 @@ describe("table settings", () => {
     const formData = new FormData();
     formData.set("visibility", "private");
     formData.set("maxPlayers", "4");
+    formData.set("turnSeconds", "86400");
     formData.append("expansions", "alpine");
     formData.append("expansions", "exploration");
 
     expect(parseRoomSettings(formData)).toEqual({
       visibility: "private",
       maxPlayers: 4,
-      expansions: ["alpine", "exploration"]
+      expansions: ["alpine", "exploration"],
+      turnSeconds: 86_400
     });
+  });
+
+  it("knows only the listed turn limits, and none at all", () => {
+    const formData = new FormData();
+    formData.set("visibility", "public");
+    formData.set("maxPlayers", "2");
+    formData.set("turnSeconds", "");
+    expect(parseRoomSettings(formData).turnSeconds).toBeNull();
+    formData.set("turnSeconds", "1");
+    expect(() => parseRoomSettings(formData)).toThrow("turn limits");
   });
 
   it("rejects settings outside the supported options", () => {

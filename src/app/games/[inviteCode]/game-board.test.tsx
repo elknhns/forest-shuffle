@@ -26,14 +26,26 @@ afterEach(() => {
 const show = (view: ReturnType<typeof viewGame>) =>
   render(<MantineProvider><GameBoard initialView={view} inviteCode="MOSS42" /></MantineProvider>);
 
-// jsdom has no WebGL, so the 3D scene is replaced by its two connections to the board.
+vi.mock("../actions", () => ({ createRoom: vi.fn() }));
+
+// jsdom has no WebGL, so the 3D scene is replaced by its connections to the board.
 vi.mock("./forest-3d/forest-scene", () => ({
-  default: ({ player, onInspect }: { player: PlayerView; onInspect: (faces: CardFace[]) => void }) => (
-    <button onClick={() => onInspect([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }])}>3D forest of {player.name}</button>
+  default: ({ players, visitedId, onInspect, onVisit }: { players: PlayerView[]; visitedId: string; onInspect: (faces: CardFace[]) => void; onVisit: (id: string) => void }) => (
+    <>
+      <button onClick={() => onInspect([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }])}>3D forest of {players.find(({ id }) => id === visitedId)?.name}</button>
+      {players.filter(({ id }) => id !== visitedId).map(({ id, name }) => <button key={id} onClick={() => onVisit(id)}>Island of {name}</button>)}
+    </>
   )
 }));
 
 describe("game board", () => {
+  it("goes to another player's forest by clicking their island", async () => {
+    show(viewGame(testGame(), "ana"));
+    fireEvent.click(screen.getByRole("button", { name: "View in 3D" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Island of/ }));
+    expect(await screen.findByRole("button", { name: "Island of Ana" })).toBeTruthy();
+  });
+
   it("opens a separate 3D view and closes only the card details on Escape", async () => {
     show(viewGame(testGame(), "ana"));
     fireEvent.click(screen.getByRole("button", { name: "View in 3D" }));
@@ -90,7 +102,7 @@ describe("game board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Oak" }));
     fireEvent.click(screen.getByRole("button", { name: "Put 2 in the cave" }));
 
-    await waitFor(() => expect(screen.getByText(/3 in hand · 2 in cave/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/3 in hand, 2 in cave/)).toBeTruthy());
   });
 
   it("lets the player stop playing cards with a Mole", async () => {
@@ -109,8 +121,17 @@ describe("game board", () => {
     const birch = cardPicker().tree("birch");
     show(viewGame(testGame({ currentPlayer: 1 }, [birch]), "ana"));
 
-    expect((screen.getByRole("button", { name: "Draw from deck" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Draw from deck/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Birch" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("counts down only when the room has a time limit", () => {
+    show(viewGame(testGame(), "ana", 65));
+    expect(screen.getAllByText("1:05").length).toBeGreaterThan(0);
+    cleanup();
+    show(viewGame(testGame(), "ana"));
+    expect(screen.queryByRole("time")).toBeNull();
+    expect(screen.queryByText("1:05")).toBeNull();
   });
 
   it("announces a shared victory", () => {

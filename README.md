@@ -4,14 +4,17 @@ An async-first, self-hostable Forest Shuffle client.
 
 ## Current slice
 
-Registered players can host a public or private table, invite 1 to 4 others, and play a complete base-game match with automatic scoring. The server applies every rule and only sends each player their own hand; browsers poll for the other players' moves.
+Anyone can create a room with one click, without an account, and share its link or code. While waiting, the host sets the seats, who can join and the time per turn; then 2 to 5 players play a complete base-game match with automatic scoring. The server applies every rule and only sends each player their own hand; browsers poll for the other players' moves.
 
-Not implemented yet: the Alpine, Woodland Edge, and Exploration expansions, and guest play. Promotional cards are intentionally excluded.
+Not implemented yet: the Alpine, Woodland Edge, and Exploration expansions. Promotional cards are intentionally excluded.
 
 - `src/game/engine` holds the rules as pure functions: `applyAction(state, playerId, action)` returns the next state.
 - `src/game/match-store.ts` stores that state and appends every action to `game_events`.
-- `src/app/games/[inviteCode]` is the waiting room and the board.
-- `src/app/games/[inviteCode]/forest-3d` draws a player's forest in 3D with three.js, for display only. Its models are generated in code. The detailed ones are baked into `public/models`: after changing a recipe in `forest-3d/detailed`, run `npm run models:bake`. In development, `/model-gallery` shows them up close, and `/model-gallery?forest=wolf,chaffinch,sapling` fills its whole forest with the species you want to watch.
+- A guest is a row in `users` without an email address. Registering turns that guest into an account, and signing in moves their rooms to the account.
+- A turn with a time limit ends when somebody next looks at the game, because nothing runs in the background. Whoever ran out of time draws two cards.
+- `src/app/games/[inviteCode]` is the waiting room and the board; `src/app/learn` explains the game.
+- `src/app/components/misty-forest.tsx` is the home page's forest: a random one that follows the rules (`src/game/random-forest.ts`) and grows card by card.
+- `src/app/games/[inviteCode]/forest-3d` draws every player's forest in 3D with three.js, each on its own rock island in a misty canyon, for display only. Its models are generated in code. The detailed ones are baked into `public/models`: after changing a recipe in `forest-3d/detailed`, run `npm run models:bake`. In development, `/model-gallery` shows them up close, and `/model-gallery?forest=wolf,chaffinch,sapling` fills its whole forest with the species you want to watch. Add `players=4` to see that many islands.
 
 Official card artwork and text are not included. The UI is designed to accept assets that the operator has permission to use.
 

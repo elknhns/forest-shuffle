@@ -25,17 +25,17 @@ const theme = createTheme({
 });
 
 export const metadata: Metadata = {
-  title: "Forest Shuffle · Play async",
-  description: "A calm, asynchronous way to play Forest Shuffle with friends."
+  title: "Forest Shuffle",
+  description: "Play Forest Shuffle online with 2 to 5 players and watch your forest grow in 3D."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className={`${displayFont.variable} ${bodyFont.variable}`} lang="en" suppressHydrationWarning>
       <head>
         <ColorSchemeScript defaultColorScheme="light" />
       </head>
-      <body className={`${displayFont.variable} ${bodyFont.variable}`} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <MantineProvider defaultColorScheme="light" theme={theme}>{children}</MantineProvider>
       </body>
     </html>

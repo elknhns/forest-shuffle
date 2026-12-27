@@ -1,4 +1,3 @@
-import { Badge, Button, Group, Text } from "@mantine/core";
 import React from "react";
 
 import { earnsBonus, getSpecies } from "../../../game/engine/cards";
@@ -7,72 +6,56 @@ import styles from "./game-board.module.css";
 
 const optionNames = { tree: "Tree", top: "Top half", bottom: "Bottom half", left: "Left half", right: "Right half", sapling: "Face down" };
 
-type PlayPanelProps = {
-  options: PlayOption[];
-  chosen: PlayOption | null;
-  treeId: string | null;
-  payment: string[];
-  sending: boolean;
-  onChoose: (option: PlayOption) => void;
-  onConfirm: () => void;
-  onCancel: () => void;
-};
+type PlayOptionsProps = { options: PlayOption[]; chosen: PlayOption | null; onChoose: (option: PlayOption) => void };
 
-/** Walks the player through one play: which half, which spot, which payment. */
-export function PlayPanel({ options, chosen, treeId, payment, sending, onChoose, onConfirm, onCancel }: PlayPanelProps) {
-  const needsSpot = chosen?.treeIds != null && treeId === null;
-  const missing = chosen ? chosen.cost - payment.length : 0;
-  const bonus = chosen?.face != null && chosen.hasBonus && earnsBonus(chosen.face.symbol, payment);
-
+/** The ways to play the chosen card. */
+export function PlayOptions({ options, chosen, onChoose }: PlayOptionsProps) {
   return (
-    <div aria-label="Play a card" className={styles.panel} role="region">
-      <div className={styles.options}>
-        {options.map((option) => (
-          <button
-            aria-pressed={option.as === chosen?.as}
-            className={styles.option}
-            disabled={option.blocked !== null}
-            key={option.as}
-            onClick={() => onChoose(option)}
-            type="button"
-          >
-            <strong>{option.face ? getSpecies(option.face.species).name : "Sapling"}</strong>
-            <span className={styles.optionMeta}>{optionNames[option.as]} · cost {option.cost}</span>
-            <span>{option.face ? getSpecies(option.face.species).text : "Plant this card face down as a tree without a species."}</span>
-            {option.blocked ? <em>{option.blocked}</em> : null}
-          </button>
-        ))}
-      </div>
-      <Group justify="space-between">
-        <Group aria-live="polite" gap="sm">
-          <Text fw={700} size="sm">{instruction(chosen, needsSpot, missing)}</Text>
-          {chosen?.hasBonus && chosen.face ? (
-            <Badge color={bonus ? "forest" : "gray"} variant={bonus ? "filled" : "outline"}>
-              {bonus ? "Bonus earned" : `Bonus: pay with ${getSpecies(chosen.face.symbol).name} symbols`}
-            </Badge>
-          ) : null}
-        </Group>
-        <Group gap="xs">
-          <Button color="gray" onClick={onCancel} size="sm" variant="subtle">Cancel</Button>
-          <Button disabled={!chosen || needsSpot || missing !== 0} loading={sending} onClick={onConfirm} size="sm">Play card</Button>
-        </Group>
-      </Group>
+    <div aria-label="Play a card" className={styles.options} role="region">
+      {options.map((option) => (
+        <button
+          aria-pressed={option.as === chosen?.as}
+          className={styles.option}
+          disabled={option.blocked !== null}
+          key={option.as}
+          onClick={() => onChoose(option)}
+          type="button"
+        >
+          <strong>{option.face ? getSpecies(option.face.species).name : "Sapling"}</strong>
+          <span className={styles.optionMeta}>{optionNames[option.as]}, {option.cost === 0 ? "free" : `costs ${option.cost}`}</span>
+          <span>{option.face ? getSpecies(option.face.species).text : "Plant this card face down as a tree without a species."}</span>
+          {option.blocked ? <em>{option.blocked}</em> : null}
+        </button>
+      ))}
     </div>
   );
 }
 
-function instruction(chosen: PlayOption | null, needsSpot: boolean, missing: number): string {
-  if (!chosen) {
-    return "How do you want to play this card?";
+type Draft = { option: PlayOption | null; treeId: string | null; payment: string[] };
+
+/** What is still to be decided before the card can be played. */
+export function nextDecision({ option, treeId, payment }: Draft): { ready: boolean; text: string } {
+  const missing = option ? option.cost - payment.length : 0;
+  if (!option) {
+    return { ready: false, text: "How do you want to play this card?" };
   }
-  if (needsSpot) {
-    return "Choose a highlighted spot in your forest";
+  if (option.treeIds !== null && treeId === null) {
+    return { ready: false, text: "Choose a highlighted spot in your forest" };
   }
   if (missing > 0) {
-    return `Choose ${missing} more card${missing === 1 ? "" : "s"} from your hand to pay`;
+    return { ready: false, text: `Choose ${missing} more card${missing === 1 ? "" : "s"} from your hand to pay` };
   }
   if (missing < 0) {
-    return `Take back ${-missing} payment card${missing === -1 ? "" : "s"}`;
+    return { ready: false, text: `Take back ${-missing} payment card${missing === -1 ? "" : "s"}` };
   }
-  return "Ready to play";
+  return { ready: true, text: "Ready to play" };
+}
+
+/** Whether the payment earns the bonus, in words; null for a card without one. */
+export function bonusNote({ option, payment }: Draft): { earned: boolean; text: string } | null {
+  if (!option?.hasBonus || !option.face) {
+    return null;
+  }
+  const earned = earnsBonus(option.face.symbol, payment);
+  return { earned, text: earned ? "Bonus earned" : `For the bonus, pay with ${getSpecies(option.face.symbol).name} symbols` };
 }

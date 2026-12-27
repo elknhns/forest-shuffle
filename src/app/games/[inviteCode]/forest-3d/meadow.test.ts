@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { layoutForest } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { biomeOf } from "./biomes";
 import { bladesOf, depthAt, patchesFor } from "./meadow";
 
 const pick = cardPicker();
@@ -55,7 +56,7 @@ describe("the meadow", () => {
 
   it("adds blades only where no grass was, more of them as it grows", () => {
     const patches = patchesFor(trees(2));
-    const { geometry, countAt } = bladesOf(patches);
+    const { geometry, countAt } = bladesOf(patches, biomeOf(0).grass);
     const { array, count } = geometry.getAttribute("position");
     for (let vertex = 0; vertex < count; vertex += 3) {
       const [x, z] = [(array[vertex * 3] + array[vertex * 3 + 3]) / 2, (array[vertex * 3 + 2] + array[vertex * 3 + 5]) / 2];

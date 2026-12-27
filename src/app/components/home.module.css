@@ -1,0 +1,76 @@
+.home {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  height: 100dvh;
+  min-height: 460px;
+  overflow: hidden;
+  background: linear-gradient(#c9dce2, #e3ebe6 55%, #a9bcc0);
+}
+.home > * { position: relative; }
+.forest, .mist { position: absolute !important; inset: 0; pointer-events: none; }
+.forest canvas { display: block; }
+
+/* Three banks of mist. They part outwards, the nearest one first, as if the camera flew through them. */
+.mist { background: rgb(222 233 234 / .55); transition: background 3.4s ease .6s; }
+.mist i {
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(closest-side, rgb(246 250 249 / .98), transparent) 8% 20% / 62% 60%,
+    radial-gradient(closest-side, rgb(214 227 229 / .98), transparent) 92% 34% / 66% 66%,
+    radial-gradient(closest-side, rgb(238 244 243 / .98), transparent) 30% 92% / 74% 62%,
+    radial-gradient(closest-side, rgb(226 236 237 / .98), transparent) 74% 88% / 70% 58%,
+    radial-gradient(closest-side, rgb(242 247 246 / .98), transparent) 52% 44% / 78% 74%;
+  background-repeat: no-repeat;
+  transition: transform 3.6s cubic-bezier(.5, 0, .7, 1), opacity 3.2s ease-in;
+  animation: drift 16s ease-in-out infinite alternate;
+}
+.mist i:nth-child(2) { transform: scaleX(-1); transition-delay: .35s; animation-duration: 22s; }
+.mist i:nth-child(3) { transform: rotate(180deg); transition-delay: .7s; animation-duration: 27s; }
+.home[data-parted="true"] .mist { background: transparent; }
+.home[data-parted="true"] .mist i { opacity: 0; transform: scale(2.8); }
+.home[data-parted="true"] .mist i:nth-child(2) { transform: scale(-2.5, 2.5); }
+.home[data-parted="true"] .mist i:nth-child(3) { transform: rotate(180deg) scale(2.2); }
+@keyframes drift { from { margin-left: -3%; } to { margin-left: 3%; } }
+
+.title {
+  justify-self: center;
+  width: min-content;
+  font-size: clamp(5rem, 19vmin, 11rem);
+  line-height: .8;
+  text-align: center;
+  text-shadow: 0 0 28px rgb(240 246 245 / .9), 0 0 6px rgb(240 246 245 / .8);
+  transform: translateY(calc(50dvh - 60% - 72px)) scale(1.25);
+  transition: transform 3s cubic-bezier(.6, 0, .2, 1) .3s;
+}
+.home[data-parted="true"] .title { transform: none; }
+/* Some mist stays behind the name, so it is readable in front of any forest. */
+.title::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -45% -22% -30%;
+  background: radial-gradient(closest-side, rgb(236 243 243 / .92) 30%, rgb(236 243 243 / .6) 65%, transparent);
+}
+@media (min-width: 700px) {
+  .title { width: auto; white-space: nowrap; }
+}
+
+/* Does not wait for the forest, so a slow connection never keeps anyone from starting. */
+.start {
+  grid-row: 4;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px 16px max(28px, env(safe-area-inset-bottom));
+  animation: appear .8s ease 1.2s backwards;
+}
+@keyframes appear { from { opacity: 0; } }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.actions :global(.button) { min-height: 54px; padding: 0 28px; font-size: 1.15rem; }
+.note { margin: 0; padding: 4px 14px; border-radius: var(--cut); background: rgb(248 251 250 / .86); font-weight: 700; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .title { transform: none; }
+}

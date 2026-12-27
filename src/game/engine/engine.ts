@@ -95,6 +95,33 @@ export function applyAction(previous: GameState, playerId: string, action: GameA
   return state;
 }
 
+/** Ends a turn that took too long: open effects are declined, and whoever did nothing yet draws two cards. */
+export function runOutOfTime(previous: GameState): GameState {
+  if (previous.status === "finished") {
+    throw new RuleError("This game is over");
+  }
+
+  const state = structuredClone(previous);
+  state.version += 1;
+  log(state, "ran out of time");
+
+  if (state.steps.length === 0) {
+    drawCards(state, state.drawing ? 1 : 2);
+  }
+  while (state.status === "active" && state.steps.length > 0) {
+    if (state.steps[0].type === "play") {
+      finishPlaying(state);
+    } else if (state.steps[0].type === "raccoon") {
+      state.steps.shift();
+    }
+    resolveSteps(state);
+  }
+  if (state.status === "active") {
+    endTurn(state);
+  }
+  return state;
+}
+
 function currentPlayer(state: GameState): GamePlayer {
   return state.players[state.currentPlayer];
 }

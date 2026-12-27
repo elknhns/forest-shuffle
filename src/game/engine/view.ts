@@ -34,9 +34,11 @@ export type GameView = {
   extraTurns: number;
   pending: PendingDecision | null;
   log: LogEntry[];
+  /** Seconds the current player has left when this view was made; null without a limit. */
+  turnSecondsLeft: number | null;
 };
 
-export function viewGame(state: GameState, viewerId: string | null): GameView {
+export function viewGame(state: GameState, viewerId: string | null, turnSecondsLeft: number | null = null): GameView {
   const scores = scorePlayers(state.players.map(({ forest, cave }) => ({ forest, caveCount: cave.length })));
 
   return {
@@ -59,7 +61,8 @@ export function viewGame(state: GameState, viewerId: string | null): GameView {
     winterCards: state.winterCards,
     extraTurns: state.extraTurns,
     pending: pendingDecision(state),
-    log: state.log
+    log: state.log,
+    turnSecondsLeft
   };
 }
 

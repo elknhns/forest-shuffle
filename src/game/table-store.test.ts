@@ -8,6 +8,10 @@ describe("stored table settings", () => {
   });
 
   it("includes lobby player display names in invite-code table summaries", async () => {
+    const players = [
+      { userId: "user-1", name: "Moss", avatarCard: "birch", isHost: true },
+      { userId: "user-2", name: "Fern", avatarCard: "oak", isHost: false }
+    ];
     const sql = vi.fn().mockResolvedValue([
       {
         invite_code: "MOSS42",
@@ -15,8 +19,8 @@ describe("stored table settings", () => {
         visibility: "public",
         max_players: 3,
         expansions: ["alpine"],
-        player_count: 2,
-        player_display_names: ["Moss", "Fern"]
+        turn_seconds: 180,
+        players
       }
     ]);
     const store = new PostgresTableStore(sql as never);
@@ -24,9 +28,8 @@ describe("stored table settings", () => {
     await expect(store.findByInviteCode("moss42")).resolves.toEqual({
       inviteCode: "MOSS42",
       hostDisplayName: "Moss",
-      playerDisplayNames: ["Moss", "Fern"],
-      playerCount: 2,
-      settings: { visibility: "public", maxPlayers: 3, expansions: ["alpine"] }
+      players,
+      settings: { visibility: "public", maxPlayers: 3, expansions: ["alpine"], turnSeconds: 180 }
     });
   });
 });

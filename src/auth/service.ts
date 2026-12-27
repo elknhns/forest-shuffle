@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { pickAvatarCard } from "../avatar/cards";
+import { avatarCardLabel, pickAvatarCard } from "../avatar/cards";
 import { hashPassword, verifyPassword } from "./password";
 import type { AuthStore, AuthUser } from "./store";
 
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type SignedInUser = Pick<AuthUser, "id" | "email" | "displayName" | "avatarCard">;
+export type SignedInUser = Pick<AuthUser, "id" | "displayName" | "avatarCard"> & { isGuest: boolean };
+
+const guestMoods = ["Mossy", "Quiet", "Curious", "Sleepy", "Brave", "Misty", "Gentle", "Swift"];
 
 type Credentials = {
   email: string;
@@ -20,7 +22,8 @@ type Registration = Credentials & {
 export class AuthService {
   constructor(private readonly store: AuthStore) {}
 
-  async register(input: Registration): Promise<{ user: SignedInUser; sessionToken: string }> {
+  /** A guest who registers keeps their rooms. */
+  async register(input: Registration, guestToken?: string): Promise<{ user: SignedInUser; sessionToken: string }> {
     const email = normalizeEmail(input.email);
     const displayName = normalizeDisplayName(input.displayName);
     validatePassword(input.password);
@@ -29,24 +32,48 @@ export class AuthService {
       throw new Error("An account with that email already exists");
     }
 
-    const user = await this.store.createUser({
-      email,
-      displayName,
-      avatarCard: pickAvatarCard(),
-      passwordHash: await hashPassword(input.password)
-    });
+    const credentials = { email, displayName, passwordHash: await hashPassword(input.password) };
+    const guest = await this.currentUser(guestToken);
+    const user =
+      (guest?.isGuest ? await this.store.registerGuest(guest.id, credentials) : null) ??
+      (await this.store.createUser({ ...credentials, avatarCard: pickAvatarCard() }));
 
     return this.createSession(user);
   }
 
-  async login(input: Credentials): Promise<{ user: SignedInUser; sessionToken: string }> {
+  /** The rooms somebody made as a guest move to the account they sign in to. */
+  async login(input: Credentials, guestToken?: string): Promise<{ user: SignedInUser; sessionToken: string }> {
     const user = await this.store.findUserByEmail(normalizeEmail(input.email));
 
-    if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+    if (!user?.passwordHash || !(await verifyPassword(input.password, user.passwordHash))) {
       throw new Error("Invalid email or password");
     }
 
+    const guest = await this.currentUser(guestToken);
+    if (guest?.isGuest) {
+      await this.store.adoptGuest(guest.id, user.id);
+    }
     return this.createSession(user);
+  }
+
+  /** Lets somebody play without an account. They can change the name that is made up for them. */
+  async createGuest(random: () => number = Math.random): Promise<{ user: SignedInUser; sessionToken: string }> {
+    const avatarCard = pickAvatarCard(random);
+    const mood = guestMoods[Math.min(guestMoods.length - 1, Math.floor(random() * guestMoods.length))];
+    const guest = await this.store.createUser({ email: null, passwordHash: null, avatarCard, displayName: `${mood} ${avatarCardLabel(avatarCard)}` });
+    return this.createSession(guest);
+  }
+
+  async rename(userId: string, displayName: string): Promise<string> {
+    const name = normalizeDisplayName(displayName);
+    await this.store.rename(userId, name);
+    return name;
+  }
+
+  async signOut(sessionToken: string | undefined): Promise<void> {
+    if (sessionToken) {
+      await this.store.deleteSession(hashToken(sessionToken));
+    }
   }
 
   async currentUser(sessionToken: string | undefined): Promise<SignedInUser | null> {
@@ -104,8 +131,8 @@ function hashToken(token: string): string {
 function publicUser(user: AuthUser): SignedInUser {
   return {
     id: user.id,
-    email: user.email,
     displayName: user.displayName,
-    avatarCard: user.avatarCard
+    avatarCard: user.avatarCard,
+    isGuest: user.email === null
   };
 }

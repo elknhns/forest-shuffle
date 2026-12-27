@@ -2,6 +2,8 @@
 
 import React, { useState, type FormEvent } from "react";
 
+import styles from "./auth.module.css";
+
 type AuthFormProps = {
   mode: "login" | "register";
   nextPath: string;
@@ -52,24 +54,25 @@ export function AuthForm({ mode, nextPath, error, onAuthenticated }: AuthFormPro
   }
 
   return (
-    <form action={action} aria-label={title} className="auth-form" method="post" onSubmit={handleSubmit}>
+    <form action={action} aria-label={title} className={styles.form} method="post" onSubmit={handleSubmit}>
       <input name="next" type="hidden" value={nextPath} />
-      {submissionError ? <p role="alert">{submissionError}</p> : null}
+      {submissionError ? <p className="problem" role="alert">{submissionError}</p> : null}
       {registering ? (
-        <label>
+        <label className="field">
           Display name
-          <input autoComplete="nickname" maxLength={40} minLength={2} name="displayName" required />
+          <input className="input" autoComplete="nickname" maxLength={40} minLength={2} name="displayName" required />
         </label>
       ) : null}
-      <label>
+      <label className="field">
         Email address
-        <input autoComplete="email" name="email" required type="email" />
+        <input className="input" autoComplete="email" name="email" required type="email" />
       </label>
-      <label>
+      <label className="field">
         Password
-        <input autoComplete={registering ? "new-password" : "current-password"} minLength={12} name="password" required type="password" />
+        <input className="input" autoComplete={registering ? "new-password" : "current-password"} minLength={12} name="password" required type="password" />
+        {registering ? <span className="hint">At least 12 characters</span> : null}
       </label>
-      <button disabled={isSubmitting} type="submit">
+      <button className="button" data-main="" disabled={isSubmitting} type="submit">
         {isSubmitting ? "Please wait…" : registering ? "Create account" : "Sign in"}
       </button>
       <a href={`${alternatePath}?next=${encodeURIComponent(nextPath)}`}>{alternateLabel}</a>

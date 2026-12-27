@@ -1,18 +1,12 @@
 import {
   AmbientLight,
-  BufferGeometry,
   DirectionalLight,
-  DoubleSide,
   FrontSide,
   HemisphereLight,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   Raycaster,
   Scene,
-  SphereGeometry,
   Vector2,
   Vector3,
   WebGLRenderer
@@ -20,20 +14,21 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import type { CardFace } from "../../../../game/engine/cards";
-import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
-import { createGround } from "./ground";
-import { bladesOf, patchesFor, type Patch } from "./meadow";
-import { caveLook, lookOf } from "./model-library";
-import { arrivalAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
-import { clock, createMovingMaterial, type MovingMaterial } from "./moving-material";
+import type { PlacedTree } from "../../../../game/engine/forest-layout";
+import { berthsFor, type Berth } from "./archipelago";
+import { createStacks } from "./cliffs";
+import { createIsland, type Island, type Item, type View } from "./island";
+import { createMist } from "./mist";
+import { clock, createMovingMaterial } from "./moving-material";
 
-const ARRIVE_STAGGER_MS = 70;
-/** Who lives in a new tree waits until there is something to live in. */
-const DWELLER_DELAY_MS = 800;
-const SHIFT_MS = 900;
-const GRASS_DELAY_MS = 500;
-const GRASS_MS = 3200;
 const GLIDE_MS = 900;
+const FLIGHT_MS = 2200;
+const DRIFT_MS = 900;
+const APPROACH_MS = 5200;
+/** How far away a showcase begins and ends, compared with the view of the whole island. */
+const APPROACH = { from: 3.4, to: 0.78 };
+/** A showcase looks from lower down and above the trees, which leaves room for a title in the sky. */
+const SHOWCASE = { height: 0.62, lift: 2.2 };
 const CLICK_TOLERANCE_PX = 6;
 /** Models nearer than this to the camera show all their detail; phones can afford fewer of them. */
 const CLOSE_UP = { fine: 18, coarse: 10 };
@@ -42,43 +37,38 @@ const PACE = { fine: { picture: 0, shadow: 30 }, coarse: { picture: 30, shadow: 
 /** Tiny animals react to clicks this many pixels around them. */
 const TINY_REACH_PX = { fine: 16, coarse: 26 };
 const TINY = 0.75;
-/** The cave shows one pair of eyes per card, up to this many. */
-const MOST_EYES = 10;
+/** An island this near to the camera is fully alive, also when it is not the one being visited. */
+const NEARBY = 22;
 
-/** `bornAt` is "waiting" until the model has arrived. */
-type Item = {
-  mesh: Mesh;
-  moving: MovingMaterial;
-  key: string;
-  face: CardFace | null;
-  motion: Motion;
-  place: Place;
-  home: Position;
-  rotation: number;
-  delay: number;
-  bornAt: number | "waiting";
-  arrived: boolean;
-  airborne: boolean;
-  /** What a tree adds to the meadow; `from` is when it starts to spread. */
-  grass: { mesh: Mesh; patch: Patch; countAt(grown: number): number; from: number | null } | null;
-  /** After its place changed, it moves there from where it was. */
-  shift: { from: Vector3; turn: number; since: number } | "due" | null;
-};
-
-/** A place for the camera and the point it looks at. */
-type View = { position: Vector3; target: Vector3 };
+/** One player's forest. The order of the islands is that of the seats. */
+export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number };
+/** An island and where it lies; it drifts when a growing neighbour needs room. */
+type Moored = { name: string; island: Island; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
 
 export type ForestWorld = {
   /**
-   * Shows this forest and a cave with this many cards; only what is new arrives. The camera backs away with it, unless the player moved the camera.
-   * `reframe` starts over: it points the camera at the whole forest at once.
+   * Shows every player's island and visits one of them; only what is new arrives. Visiting another one flies there.
+   * The camera backs away as the visited forest grows, unless the player moved the camera.
    */
-  show(forest: PlacedTree[], caveCount: number, reframe: boolean): void;
+  show(forests: ShownForest[], visitedId: string): void;
   dispose(): void;
 };
+/** A forest to look at only: the camera comes out of the mist and then sways in front of it. */
+export type Showcase = { onReady: () => void };
+type Handlers = { onPick: (face: CardFace) => void; onVisit: (playerId: string) => void };
+
+const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
+
+/** Between two islands the camera circles the canyon, so it always looks at an island on its way. */
+function between(from: Vector3, to: Vector3, share: number): Vector3 {
+  const [start, end] = [Math.atan2(from.x, from.z), Math.atan2(to.x, to.z)];
+  const turn = Math.atan2(Math.sin(end - start), Math.cos(end - start));
+  const reach = Math.hypot(from.x, from.z) * (1 - share) + Math.hypot(to.x, to.z) * share;
+  return new Vector3(Math.sin(start + turn * share) * reach, from.y * (1 - share) + to.y * share, Math.cos(start + turn * share) * reach);
+}
 
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
-export function createForestWorld(container: HTMLElement, onPick: (face: CardFace) => void): ForestWorld {
+export function createForestWorld(container: HTMLElement, { onPick, onVisit }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -88,11 +78,12 @@ export function createForestWorld(container: HTMLElement, onPick: (face: CardFac
   container.append(renderer.domElement);
 
   const scene = new Scene();
-  const camera = new PerspectiveCamera(40, 1, 0.1, 300);
+  const camera = new PerspectiveCamera(40, 1, 0.1, 500);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.minDistance = 4;
-  controls.maxDistance = 90;
+  controls.maxDistance = 110;
+  controls.enabled = !showcase;
 
   const sun = new DirectionalLight("#fff1d6", 2.6);
   sun.castShadow = true;
@@ -102,41 +93,22 @@ export function createForestWorld(container: HTMLElement, onPick: (face: CardFac
 
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const device = coarse ? "coarse" : "fine";
-  const waiting = new BufferGeometry();
-  const ground = createGround(scene);
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0);
   blades.picture.side = FrontSide;
-
-  const rock = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide });
-  const cave = new Mesh(waiting, rock);
-  cave.castShadow = true;
-  cave.receiveShadow = true;
-  cave.position.set(...CAVE.position);
-  cave.rotation.y = CAVE.rotation;
-  const eye = { geometry: new SphereGeometry(0.03, 10, 8), material: new MeshBasicMaterial({ color: "#ffd873" }) };
-  const eyes = Array.from({ length: MOST_EYES * 2 }, (_, index) => {
-    const pair = Math.floor(index / 2);
-    const mesh = new Mesh(eye.geometry, eye.material);
-const row = Math.floor(pair / 4);
-    mesh.position.set(0.22, 0.3 + row * 0.21 + (pair % 2) * 0.07, ((pair * 3) % 4 - 1.5) * 0.25 + (row % 2) * 0.08 + (index % 2 ? 0.048 : -0.048));
-    mesh.visible = false;
-    mesh.name = "eye";
-    cave.add(mesh);
-    return mesh;
-  });
-  scene.add(cave);
-
-  const items = new Map<string, Item>();
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mist = createMist(scene);
+  const stacks = createStacks(scene);
+  const berths = new Map<string, Moored>();
+  let focusId: string | null = null;
   let frame = 0;
   let disposed = false;
-  let glide: { from: View; to: View; startedAt: number | null } | null = null;
+  let glide: { from: View; to: View; circling: boolean; startedAt: number | null } | null = null;
   let movedByPlayer = false;
   let movingCamera = false;
   let visible = true;
-  let caveCards = 0;
   let drawnAt = -Infinity;
   let shadowsAt = -Infinity;
+  let tour: { view: View; since: number | null; at: number } | null = null;
 
   function requestRender() {
     if (!disposed) {
@@ -156,11 +128,12 @@ const row = Math.floor(pair / 4);
     if (!glide) {
       return;
     }
-    const { from, to } = glide;
+    const { from, to, circling } = glide;
     glide.startedAt ??= now;
-    const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / GLIDE_MS);
-    const eased = progress * progress * (3 - 2 * progress);
-    moveCamera({ position: from.position.clone().lerp(to.position, eased), target: from.target.clone().lerp(to.target, eased) });
+    const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / (circling ? FLIGHT_MS : GLIDE_MS));
+    const eased = smooth(progress);
+    const step = (start: Vector3, end: Vector3) => (circling ? between(start, end, eased) : start.clone().lerp(end, eased));
+    moveCamera({ position: step(from.position, to.position), target: step(from.target, to.target) });
     if (progress === 1) {
       glide = null;
     } else {
@@ -168,77 +141,68 @@ const row = Math.floor(pair / 4);
     }
   }
 
-  /** Puts an item where it is at this moment and returns whether its model is here. */
-  function animate(item: Item, now: number, started: number): boolean {
-    const { mesh, moving, motion, place, home, rotation } = item;
-    const look = lookOf(item.face?.species ?? null, item.key, camera.position.distanceTo(mesh.position) < CLOSE_UP[device], requestRender, item.airborne);
-    if (!look) {
-      return false;
+  /** The showcase's camera: it follows the growing forest without ever jumping. */
+  function sway(now: number) {
+    const visited = berths.get(focusId ?? "");
+    if (!showcase || !visited) {
+      return;
     }
-    mesh.geometry = look.geometry;
-    moving.dress(look.smooth);
-    if (item.bornAt === "waiting") {
-      item.bornAt = now + item.delay + Math.min(started * ARRIVE_STAGGER_MS, 1800);
+    const goal = viewOf(focusId!);
+    goal.position.y = goal.target.y + (goal.position.y - goal.target.y) * SHOWCASE.height + SHOWCASE.lift;
+    goal.target.y += SHOWCASE.lift;
+    tour ??= { view: goal, since: null, at: now };
+    const share = 1 - Math.exp((tour.at - now) / 1500);
+    tour.view.position.lerp(goal.position, share);
+    tour.view.target.lerp(goal.target, share);
+    tour.at = now;
+    if (tour.since === null && visited.island.isLoaded()) {
+      tour.since = now;
+      showcase.onReady();
     }
-    const age = Math.max(0, (now - item.bornAt) / 1000);
-    const settled: Arrival = { pose: poseAt(motion, place, 0), across: 1, high: 1, done: true };
-    const { pose, across, high, done } = still || item.arrived ? settled : arrivalAt(motion, place, age);
-    if (done && !item.arrived) {
-      item.arrived = true;
-      // From here on its own time counts from the moment it settled.
-      item.bornAt = now;
-    }
-    const current = done && !still ? poseAt(motion, place, (now - item.bornAt) / 1000) : pose;
-    const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
-    const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up, home[2] - current.out * sin + current.aside * cos);
-    let heading = rotation + current.turn;
-    if (item.shift === "due") {
-      const turn = mesh.rotation.y - heading;
-      item.shift = { from: mesh.position.clone().sub(target), turn: Math.atan2(Math.sin(turn), Math.cos(turn)), since: now };
-    }
-    if (item.shift) {
-      const left = Math.max(0, 1 - (now - item.shift.since) / SHIFT_MS);
-      const share = left * left * (3 - 2 * left);
-      target.addScaledVector(item.shift.from, share);
-      heading += item.shift.turn * share;
-      item.shift = left > 0 ? item.shift : null;
-    }
-    mesh.position.copy(target);
-    mesh.rotation.set(0, heading, current.tilt);
-    mesh.scale.set(look.scale * across, look.scale * high, look.scale * across);
-    moving.pose(current);
-    item.airborne = current.airborne;
-    return true;
+    const age = tour.since === null ? 0 : now - tour.since;
+    const left = still ? 0 : (1 - Math.min(1, age / APPROACH_MS)) ** 3;
+    const offset = tour.view.position.clone().sub(tour.view.target);
+    offset.applyAxisAngle(new Vector3(0, 1, 0), still ? 0 : Math.sin(age / 14_000) * 0.55 - left * 0.5);
+    offset.multiplyScalar(APPROACH.to + (APPROACH.from - APPROACH.to) * left);
+    moveCamera({ position: tour.view.target.clone().add(offset), target: tour.view.target });
   }
 
-  /** Returns whether the meadow changed. */
-  function spreadGrass({ grass, bornAt }: Item, now: number): boolean {
-    if (!grass || bornAt === "waiting" || grass.patch.grown === 1) {
-      return false;
+  /** Moves islands towards their berths; the camera stays with the one it visits. */
+  function drift(now: number) {
+    let moved = false;
+    for (const [id, moored] of berths) {
+      if (!moored.drift) {
+        continue;
+      }
+      const { island: { group }, berth, drift: { x, z } } = moored;
+      moored.drift.since ??= now;
+      const progress = still ? 1 : Math.min(1, (now - moored.drift.since) / DRIFT_MS);
+      const before = group.position.clone();
+      group.position.set(x + (berth.x - x) * smooth(progress), 0, z + (berth.z - z) * smooth(progress));
+      group.updateMatrixWorld();
+      moored.drift = progress < 1 ? moored.drift : null;
+      moved = true;
+      if (id === focusId && !glide) {
+        const step = group.position.clone().sub(before);
+        moveCamera({ position: camera.position.clone().add(step), target: controls.target.clone().add(step) });
+      }
     }
-    grass.from ??= bornAt + GRASS_DELAY_MS;
-    const progress = still ? 1 : Math.min(1, Math.max(0, (now - grass.from) / GRASS_MS));
-    grass.patch.grown = 1 - (1 - progress) ** 3;
-    grass.mesh.geometry.setDrawRange(0, grass.countAt(grass.patch.grown));
-    return true;
+    if (moved) {
+      lightUp();
+    }
   }
 
-  function paintMeadow() {
-    ground.paint([...items.values()].flatMap(({ grass }) => grass?.patch ?? []));
-  }
-
-  function showCave(now: number) {
-    const model = caveLook(camera.position.distanceTo(cave.position) < CLOSE_UP[device], requestRender);
-    if (model) {
-      cave.geometry = model;
+  /** Lets the sun follow the visited island, the only one with shadows. */
+  function lightUp() {
+    const visited = berths.get(focusId ?? "")?.island;
+    if (visited) {
+      const radius = visited.radius();
+      sun.target.position.copy(visited.group.position);
+      sun.position.copy(visited.group.position).add(new Vector3(-radius, radius * 1.4 + 6, radius));
+      Object.assign(sun.shadow.camera, { left: -radius - 2, right: radius + 2, top: radius + 4, bottom: -radius - 2, near: 0.1, far: radius * 5 + 20 });
+      sun.shadow.camera.updateProjectionMatrix();
+      shadowsAt = -Infinity;
     }
-    eyes.forEach((mesh, index) => {
-      const pair = Math.floor(index / 2);
-      // Each pair blinks in its own rhythm.
-      const blink = still ? 1 : Math.abs(((now / 1000 + pair * 1.37) % (3.1 + pair * 0.43)) - 0.12) < 0.12 ? 0.1 : 1;
-      mesh.visible = model !== null && pair < caveCards;
-      mesh.scale.set(1, blink, 1);
-    });
   }
 
   function render(now: number) {
@@ -249,20 +213,14 @@ const row = Math.floor(pair / 4);
     }
     drawnAt = now;
     clock.value = still ? 0 : (now / 1000) % 10_000;
+    drift(now);
     continueGlide(now);
-    let started = 0;
-    let spreading = false;
-    for (const item of items.values()) {
-      const isNew = item.bornAt === "waiting";
-      if (animate(item, now, started) && isNew) {
-        started += 1;
-      }
-      spreading = spreadGrass(item, now) || spreading;
+    sway(now);
+    for (const [id, { island }] of berths) {
+      const eye = island.group.worldToLocal(camera.position.clone());
+      island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
+      island.showTag(camera, !showcase && id !== focusId);
     }
-    if (spreading) {
-      paintMeadow();
-    }
-    showCave(now);
     if (now - shadowsAt >= PACE[device].shadow) {
       renderer.shadowMap.needsUpdate = true;
       shadowsAt = now;
@@ -280,126 +238,103 @@ const row = Math.floor(pair / 4);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
+      // Turning a phone changes how far away the camera has to be to see the whole island.
+      if (focusId && !movedByPlayer && !showcase) {
+        const to = viewOf(focusId);
+        const here = { position: camera.position.clone(), target: controls.target.clone() };
+        glide = glide ? { ...glide, to } : { from: here, to, circling: false, startedAt: null };
+      }
       requestRender();
     }
   }
 
-  function add(key: string, face: CardFace | null, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
-    // A gust passes over the forest, so what stands further along bends a little later.
-    const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6);
-    const mesh = new Mesh(waiting, moving.picture);
-    mesh.name = key;
-    mesh.customDepthMaterial = moving.shadow;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.rotation.order = "YZX";
-    mesh.scale.setScalar(0.001);
-    scene.add(mesh);
-    return { mesh, moving, key, face, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: false, airborne: false, grass: null, shift: null };
-  }
-
-  function remove(item: Item) {
-    scene.remove(item.mesh);
-    item.moving.dispose();
-    if (item.grass) {
-      scene.remove(item.grass.mesh);
-      item.grass.mesh.geometry.dispose();
-    }
-  }
-
-  /** `patches` are those of this tree and of all trees before it. */
-  function placeTree(tree: PlacedTree, patches: Patch[]): Item {
-    const motion = tree.face ? motions[tree.face.species] : saplingMotion;
-    const item = items.get(tree.id) ?? add(tree.id, tree.face, motion, { room: { out: 0, aside: 0 }, height: 0, seed: seedOf(tree.id) }, tree.position, tree.face ? 6 : 1.7, 0);
-    if (!item.grass) {
-      const { geometry, countAt } = bladesOf(patches);
-      const mesh = new Mesh(geometry, blades.picture);
-      mesh.name = `grass-${tree.id}`;
-      mesh.receiveShadow = true;
-      geometry.setDrawRange(0, 0);
-      item.grass = { mesh, patch: { ...patches[patches.length - 1], grown: 0 }, countAt, from: null };
-      scene.add(mesh);
-    }
-    return item;
-  }
-
-  function placeDweller(tree: PlacedTree, { key, face, position, rotation, room }: PlacedDweller, isNewTree: boolean): Item {
-    const place = { room, height: position[1], seed: seedOf(key) };
-    const home: Position = [tree.position[0] + position[0], position[1], tree.position[2] + position[2]];
-    const item = items.get(key) ?? add(key, face, motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
-    // A newcomer on the same side makes the others move up.
-    const moved = item.home.some((value, axis) => value !== home[axis]) || item.place.room.out !== room.out || item.place.room.aside !== room.aside;
-    if (moved && item.bornAt !== "waiting" && !still) {
-      item.shift = "due";
-    }
-    return Object.assign(item, { home, rotation, place });
-  }
-
-  function show(forest: PlacedTree[], caveCount: number, reframe: boolean) {
-    const wanted = new Map<string, Item>();
-    const patches = patchesFor(forest.map(({ position: [x, , z] }) => ({ x, z })));
-    for (const [index, tree] of forest.entries()) {
-      const isNewTree = !items.has(tree.id);
-      wanted.set(tree.id, placeTree(tree, patches.slice(0, index + 1)));
-      for (const dweller of tree.dwellers) {
-        wanted.set(dweller.key, placeDweller(tree, dweller, isNewTree));
+  function show(forests: ShownForest[], visitedId: string) {
+    const isFirst = berths.size === 0;
+    const flies = !isFirst && focusId !== visitedId;
+    focusId = visitedId;
+    for (const [id, { name, island }] of berths) {
+      // A new name needs a new banner.
+      if (!forests.some((forest) => forest.id === id && forest.name === name)) {
+        scene.remove(island.group);
+        island.dispose();
+        berths.delete(id);
       }
     }
-    for (const [key, item] of items) {
-      if (wanted.get(key) !== item) {
-        remove(item);
+    const islands = forests.map(({ id, name, trees, caveCount }, seat) => {
+      const known = berths.get(id)?.island;
+      const island = known ?? createIsland({ name, seat, blades, still, closeUp: CLOSE_UP[device], onLoaded: requestRender });
+      // On opening the view, only the visited forest grows before the player's eyes.
+      island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined));
+      if (showcase) {
+        island.hideBanner();
       }
+      return island;
+    });
+    berthsFor(islands.map((island) => island.radius())).forEach((berth, seat) => {
+      const [{ id, name }, island] = [forests[seat], islands[seat]];
+      const known = berths.get(id);
+      const { group } = island;
+      if (!known) {
+        group.position.set(berth.x, 0, berth.z);
+        group.rotation.y = berth.rotation;
+        scene.add(group);
+      }
+      const moves = Math.hypot(group.position.x - berth.x, group.position.z - berth.z) > 0.001;
+      berths.set(id, { name, island, berth, drift: moves ? { x: group.position.x, z: group.position.z, since: null } : null });
+      group.updateMatrixWorld();
+    });
+    lightUp();
+    if (showcase) {
+      requestRender();
+      return;
     }
-    items.clear();
-    wanted.forEach((item, key) => items.set(key, item));
-    caveCards = caveCount;
-    paintMeadow();
 
-    const radius = Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + 6;
-    ground.resize(radius);
-    sun.position.set(-radius, radius * 1.4 + 6, radius);
-    Object.assign(sun.shadow.camera, { left: -radius - 2, right: radius + 2, top: radius + 4, bottom: -radius - 2, near: 0.1, far: radius * 5 + 20 });
-    sun.shadow.camera.updateProjectionMatrix();
-
-    shadowsAt = -Infinity;
-    if (reframe) {
+    const goal = viewOf(visitedId);
+    if (isFirst) {
+      moveCamera(goal);
+    } else if (flies || !movedByPlayer) {
       movedByPlayer = false;
-      glide = null;
-      moveCamera(viewOfAll(forest));
-    } else if (!movedByPlayer) {
-      glide = { from: { position: camera.position.clone(), target: controls.target.clone() }, to: viewOfAll(forest), startedAt: null };
+      const heading = glide?.to ?? { position: camera.position, target: controls.target };
+      if (flies || heading.position.distanceTo(goal.position) > 0.001 || heading.target.distanceTo(goal.target) > 0.001) {
+        glide = { from: { position: camera.position.clone(), target: controls.target.clone() }, to: goal, circling: flies || (glide?.circling ?? false), startedAt: null };
+      }
     }
     requestRender();
   }
 
-  function viewOfAll(forest: PlacedTree[]): View {
-    const places = [[0, 0, 0], CAVE.position, ...forest.map(({ position }) => position)] as Position[];
-    const xs = places.map((position) => position[0]);
-    const zs = places.map((position) => position[2]);
-    const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
-    const center = new Vector3(middle(xs), 2.1, middle(zs));
-    const extent = Math.max(0, ...places.map(([x, , z]) => Math.hypot(x - center.x, z - center.z))) + 3;
-    const slopeUp = Math.tan(((camera.fov / 2) * Math.PI) / 180);
-    // Seen from this angle the ground looks less than half as deep as it is wide.
-    const distance = extent * 0.4 + Math.max(extent / (slopeUp * camera.aspect), (extent * 0.45 + 2.6) / slopeUp);
-    // The near half looks larger, so aim a little in front of the middle.
-    center.z += extent * 0.18;
-    return { target: center, position: center.clone().add(new Vector3(0.3, 0.5, 1).normalize().multiplyScalar(distance)) };
+  /** The view of a whole island once it has reached its berth. */
+  function viewOf(id: string): View {
+    const { island, berth } = berths.get(id)!;
+    const { position, target } = island.view(camera.fov, camera.aspect);
+    const inCanyon = (point: Vector3) => point.applyAxisAngle(new Vector3(0, 1, 0), berth.rotation).add(new Vector3(berth.x, 0, berth.z));
+    return { position: inCanyon(position), target: inCanyon(target) };
   }
 
   // --- Picking a card; a drag that turns the camera is not a click ---
   const raycaster = new Raycaster();
   let pressedAt: Vector2 | null = null;
 
-  function faceAt(event: PointerEvent): CardFace | null {
+  /** The card under the pointer, or the player whose island it is on. */
+  function pickAt(event: PointerEvent): { face: CardFace } | { visit: string } | null {
+    const focused = berths.get(focusId ?? "");
+    if (!focused) {
+      return null;
+    }
     const bounds = renderer.domElement.getBoundingClientRect();
     const pointer = new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((event.clientY - bounds.top) / bounds.height) * 2);
     raycaster.setFromCamera(pointer, camera);
-    const all = [...items.values()];
+    const all = [...focused.island.items.values()];
     const [hit] = raycaster.intersectObjects(all.map(({ mesh }) => mesh), false);
+    for (const [id, { island }] of berths) {
+      const [reached] = id === focusId ? [] : raycaster.intersectObjects([island.bounds, island.tag], false);
+      // A name lies on top of everything, an island only in front of what is behind it.
+      if (reached && (reached.object === island.tag || !hit || reached.distance < hit.distance)) {
+        return { visit: id };
+      }
+    }
     const touched = all.find(({ mesh }) => mesh === hit?.object);
     if (touched && touched.motion.kind !== "sway") {
-      return touched.face;
+      return touched.face && { face: touched.face };
     }
     // An ant or a butterfly is hard to hit, so being near it counts, unless something stands in front of it.
     let nearest: Item | null = null;
@@ -420,7 +355,8 @@ const row = Math.floor(pair / 4);
         [nearest, least] = [item, distance];
       }
     }
-    return (nearest ?? touched)?.face ?? null;
+    const face = (nearest ?? touched)?.face;
+    return face ? { face } : null;
   }
   const onPointerDown = (event: PointerEvent) => {
     pressedAt = new Vector2(event.clientX, event.clientY);
@@ -428,14 +364,16 @@ const row = Math.floor(pair / 4);
   const onPointerUp = (event: PointerEvent) => {
     const clicked = pressedAt !== null && pressedAt.distanceTo(new Vector2(event.clientX, event.clientY)) < CLICK_TOLERANCE_PX;
     pressedAt = null;
-    const face = clicked ? faceAt(event) : null;
-    if (face) {
-      onPick(face);
+    const picked = clicked ? pickAt(event) : null;
+    if (picked && "face" in picked) {
+      onPick(picked.face);
+    } else if (picked) {
+      onVisit(picked.visit);
     }
   };
   const onPointerMove = (event: PointerEvent) => {
     if (event.buttons === 0) {
-      renderer.domElement.style.cursor = faceAt(event) ? "pointer" : "grab";
+      renderer.domElement.style.cursor = pickAt(event) ? "pointer" : "grab";
     }
   };
 
@@ -447,9 +385,11 @@ const row = Math.floor(pair / 4);
     }
     requestRender();
   });
-  renderer.domElement.addEventListener("pointerdown", onPointerDown);
-  renderer.domElement.addEventListener("pointerup", onPointerUp);
-  renderer.domElement.addEventListener("pointermove", onPointerMove);
+  if (!showcase) {
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+  }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   const watcher = new IntersectionObserver(([entry]) => {
@@ -467,12 +407,10 @@ const row = Math.floor(pair / 4);
       observer.disconnect();
       watcher.disconnect();
       controls.dispose();
-      items.forEach(remove);
+      berths.forEach(({ island }) => island.dispose());
       blades.dispose();
-      ground.dispose();
-      rock.dispose();
-      eye.geometry.dispose();
-      eye.material.dispose();
+      mist.dispose();
+      stacks.dispose();
       sun.shadow.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -480,7 +418,3 @@ const row = Math.floor(pair / 4);
   };
 }
 
-/** A number from 0 to 1 that belongs to a card, so it always moves in the same way. */
-function seedOf(key: string): number {
-  return [...key].reduce((sum, character) => (sum * 33 + character.charCodeAt(0)) % 9973, 17) / 9973;
-}

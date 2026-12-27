@@ -13,6 +13,11 @@ export function useGame(inviteCode: string, initialView: GameView) {
   const [view, setView] = useState(initialView);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // The server sends the time that is left, so a wrong clock on this device does not matter.
+  const [deadline, setDeadline] = useState<number | null>(null);
+  useEffect(() => {
+    setDeadline(view.turnSecondsLeft === null ? null : Date.now() + view.turnSecondsLeft * 1000);
+  }, [view]);
   const url = `/games/${encodeURIComponent(inviteCode)}/state`;
 
   // A slow poll may arrive after our own move, so an older view never replaces a newer one.
@@ -68,5 +73,5 @@ export function useGame(inviteCode: string, initialView: GameView) {
     [accept, refresh, url, view.version]
   );
 
-  return { view, error, sending, send };
+  return { view, deadline, error, sending, send };
 }

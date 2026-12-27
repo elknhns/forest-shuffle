@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 
 import type { Sql } from "postgres";
 
+import type { AvatarCardId } from "../avatar/cards";
 import type { ExpansionId, RoomSettings } from "./room";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -22,12 +23,14 @@ export type HostedTable = {
   inviteCode: string;
 };
 
+export type SeatedPlayer = { userId: string; name: string; avatarCard: AvatarCardId; isHost: boolean };
+
 export type TableSummary = {
   inviteCode: string;
   hostDisplayName: string;
   settings: RoomSettings;
-  playerCount: number;
-  playerDisplayNames: string[];
+  /** In the order of their seats. */
+  players: SeatedPlayer[];
 };
 
 export type PublicTable = TableSummary & {
@@ -42,9 +45,15 @@ export type JoiningPlayer = {
 export interface TableStore {
   create(input: NewTable): Promise<HostedTable>;
   findByInviteCode(inviteCode: string): Promise<TableSummary | null>;
-  listPublicWaiting(playerId: string): Promise<PublicTable[]>;
+  listPublicWaiting(playerId: string | null): Promise<PublicTable[]>;
   /** `viaInvite` is set when the player opened the table's own link, which private tables require. */
   join(input: { inviteCode: string; player: JoiningPlayer; viaInvite?: boolean }): Promise<HostedTable>;
+  /** Only the host can change a room, and only until the game starts. */
+  updateSettings(input: { inviteCode: string; hostId: string; settings: RoomSettings }): Promise<void>;
+  /** Changes the name on a player's seat while the room is waiting. */
+  renamePlayer(input: { inviteCode: string; player: JoiningPlayer }): Promise<void>;
+  /** Gives up a seat in a waiting room; without its host a room is closed. */
+  leave(input: { inviteCode: string; playerId: string }): Promise<void>;
 }
 
 type CreatedTableRow = {
@@ -57,8 +66,8 @@ type TableSummaryRow = {
   visibility: RoomSettings["visibility"];
   max_players: RoomSettings["maxPlayers"];
   expansions: unknown;
-  player_count: number;
-  player_display_names: string[];
+  turn_seconds: number | null;
+  players: SeatedPlayer[];
 };
 
 type PublicTableRow = TableSummaryRow & {
@@ -83,14 +92,15 @@ export class PostgresTableStore implements TableStore {
       try {
         const table = await this.sql.begin(async (transaction) => {
           const [game] = await transaction<CreatedTableRow[]>`
-            INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions)
+            INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds)
             VALUES (
               ${inviteCode},
               ${input.host.id},
               'waiting',
               ${input.settings.visibility},
               ${input.settings.maxPlayers},
-              ${transaction.json(input.settings.expansions)}
+              ${transaction.json(input.settings.expansions)},
+              ${input.settings.turnSeconds}
             )
             RETURNING invite_code
           `;
@@ -124,35 +134,28 @@ export class PostgresTableStore implements TableStore {
         games.visibility,
         games.max_players,
         games.expansions,
-        COUNT(game_players.id)::integer AS player_count,
-        COALESCE(
-          ARRAY_AGG(game_players.display_name ORDER BY game_players.seat)
-            FILTER (WHERE game_players.id IS NOT NULL),
-          ARRAY[]::text[]
-        ) AS player_display_names
+        games.turn_seconds,
+        JSON_AGG(
+          JSON_BUILD_OBJECT(
+            'userId', seated.id,
+            'name', game_players.display_name,
+            'avatarCard', seated.avatar_card,
+            'isHost', seated.id = games.host_user_id
+          )
+          ORDER BY game_players.seat
+        ) AS players
       FROM games
       INNER JOIN users ON users.id = games.host_user_id
-      LEFT JOIN game_players ON game_players.game_id = games.id
+      INNER JOIN game_players ON game_players.game_id = games.id
+      INNER JOIN users AS seated ON seated.id = game_players.user_id
       WHERE games.invite_code = ${inviteCode.toUpperCase()}
       GROUP BY games.id, users.display_name
     `;
 
-    return table
-      ? {
-          inviteCode: table.invite_code,
-          hostDisplayName: table.display_name,
-          settings: {
-            visibility: table.visibility,
-            maxPlayers: table.max_players,
-            expansions: parseStoredExpansions(table.expansions)
-          },
-          playerCount: table.player_count,
-          playerDisplayNames: table.player_display_names
-        }
-      : null;
+    return table ? toSummary(table) : null;
   }
 
-  async listPublicWaiting(playerId: string): Promise<PublicTable[]> {
+  async listPublicWaiting(playerId: string | null): Promise<PublicTable[]> {
     const tables = await this.sql<PublicTableRow[]>`
       SELECT
         games.invite_code,
@@ -160,16 +163,21 @@ export class PostgresTableStore implements TableStore {
         games.visibility,
         games.max_players,
         games.expansions,
-        COUNT(game_players.id)::integer AS player_count,
-        COALESCE(
-          ARRAY_AGG(game_players.display_name ORDER BY game_players.seat)
-            FILTER (WHERE game_players.id IS NOT NULL),
-          ARRAY[]::text[]
-        ) AS player_display_names,
+        games.turn_seconds,
+        JSON_AGG(
+          JSON_BUILD_OBJECT(
+            'userId', seated.id,
+            'name', game_players.display_name,
+            'avatarCard', seated.avatar_card,
+            'isHost', seated.id = games.host_user_id
+          )
+          ORDER BY game_players.seat
+        ) AS players,
         COALESCE(BOOL_OR(game_players.user_id = ${playerId}), false) AS has_joined
       FROM games
       INNER JOIN users ON users.id = games.host_user_id
-      LEFT JOIN game_players ON game_players.game_id = games.id
+      INNER JOIN game_players ON game_players.game_id = games.id
+      INNER JOIN users AS seated ON seated.id = game_players.user_id
       WHERE games.status = 'waiting' AND games.visibility = 'public'
       GROUP BY games.id, users.display_name
       HAVING COUNT(game_players.id) < games.max_players
@@ -178,18 +186,7 @@ export class PostgresTableStore implements TableStore {
       LIMIT 24
     `;
 
-    return tables.map((table) => ({
-      inviteCode: table.invite_code,
-      hostDisplayName: table.display_name,
-      settings: {
-        visibility: table.visibility,
-        maxPlayers: table.max_players,
-        expansions: parseStoredExpansions(table.expansions)
-      },
-      playerCount: table.player_count,
-      playerDisplayNames: table.player_display_names,
-      hasJoined: table.has_joined
-    }));
+    return tables.map((table) => ({ ...toSummary(table), hasJoined: table.has_joined }));
   }
 
   async join(input: { inviteCode: string; player: JoiningPlayer; viaInvite?: boolean }): Promise<HostedTable> {
@@ -235,6 +232,80 @@ export class PostgresTableStore implements TableStore {
       return { inviteCode: table.invite_code };
     });
   }
+
+  async updateSettings({ inviteCode, hostId, settings }: { inviteCode: string; hostId: string; settings: RoomSettings }): Promise<void> {
+    const updated = await this.sql`
+      UPDATE games
+      SET visibility = ${settings.visibility},
+          max_players = ${settings.maxPlayers},
+          expansions = ${this.sql.json(settings.expansions)},
+          turn_seconds = ${settings.turnSeconds},
+          updated_at = now()
+      WHERE invite_code = ${inviteCode.toUpperCase()}
+        AND host_user_id = ${hostId}
+        AND status = 'waiting'
+        AND (SELECT COUNT(*) FROM game_players WHERE game_id = games.id) <= ${settings.maxPlayers}
+    `;
+    if (updated.count === 0) {
+      throw new Error("These settings can no longer be changed");
+    }
+  }
+
+  async renamePlayer({ inviteCode, player }: { inviteCode: string; player: JoiningPlayer }): Promise<void> {
+    await this.sql`
+      UPDATE game_players
+      SET display_name = ${player.displayName}
+      FROM games
+      WHERE games.id = game_players.game_id
+        AND games.invite_code = ${inviteCode.toUpperCase()}
+        AND games.status = 'waiting'
+        AND game_players.user_id = ${player.id}
+    `;
+  }
+
+  async leave({ inviteCode, playerId }: { inviteCode: string; playerId: string }): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const [game] = await transaction<Array<{ id: string; host_user_id: string; status: string }>>`
+        SELECT id, host_user_id, status
+        FROM games
+        WHERE invite_code = ${inviteCode.toUpperCase()}
+        FOR UPDATE
+      `;
+      if (game?.status !== "waiting") {
+        throw new Error("This game has already started");
+      }
+      if (game.host_user_id === playerId) {
+        await transaction`UPDATE games SET status = 'abandoned', updated_at = now() WHERE id = ${game.id}`;
+        return;
+      }
+      const [left] = await transaction<Array<{ seat: number }>>`
+        DELETE FROM game_players WHERE game_id = ${game.id} AND user_id = ${playerId} RETURNING seat
+      `;
+      if (left) {
+        // Seats are given out by counting players, so no gap may stay behind. One by one, because a seat is unique.
+        const behind = await transaction<Array<{ id: string }>>`
+          SELECT id FROM game_players WHERE game_id = ${game.id} AND seat > ${left.seat} ORDER BY seat
+        `;
+        for (const { id } of behind) {
+          await transaction`UPDATE game_players SET seat = seat - 1 WHERE id = ${id}`;
+        }
+      }
+    });
+  }
+}
+
+function toSummary(table: TableSummaryRow): TableSummary {
+  return {
+    inviteCode: table.invite_code,
+    hostDisplayName: table.players.find(({ isHost }) => isHost)?.name ?? table.display_name,
+    settings: {
+      visibility: table.visibility,
+      maxPlayers: table.max_players,
+      expansions: parseStoredExpansions(table.expansions),
+      turnSeconds: table.turn_seconds
+    },
+    players: table.players
+  };
 }
 
 function createInviteCode(): string {

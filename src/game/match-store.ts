@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 
 import type { Sql, TransactionSql } from "postgres";
 
-import { applyAction, createGame } from "./engine/engine";
+import { applyAction, createGame, runOutOfTime } from "./engine/engine";
 import { RuleError, type GameAction, type GameState } from "./engine/state";
 import { viewGame, type GameView } from "./engine/view";
 import { parseStoredExpansions } from "./table-store";
@@ -41,6 +41,9 @@ type GameRow = {
   status: TableStatus;
   expansions: unknown;
   state: GameState | null;
+  turn_seconds: number | null;
+  /** Measured by the clock of the database, which also set the end of the turn. */
+  seconds_left: number | null;
 };
 type SeatRow = { id: string; user_id: string | null; display_name: string };
 
@@ -48,11 +51,11 @@ export class PostgresMatchStore implements MatchStore {
   constructor(private readonly sql: Sql) {}
 
   async find(inviteCode: string, userId: string | null): Promise<Match | null> {
-    const [game] = await this.sql<GameRow[]>`
-      SELECT id, host_user_id, status, expansions, state
-      FROM games
-      WHERE invite_code = ${inviteCode.toUpperCase()}
-    `;
+    let game = await this.read(inviteCode);
+    if (game && isOverdue(game)) {
+      await this.endOverdueTurn(inviteCode);
+      game = await this.read(inviteCode);
+    }
     if (!game) {
       return null;
     }
@@ -62,8 +65,25 @@ export class PostgresMatchStore implements MatchStore {
       status: game.status,
       isHost: userId !== null && game.host_user_id === userId,
       isMember: seat !== undefined,
-      view: seat && game.state ? viewGame(game.state, seat.id) : null
+      view: seat && game.state ? viewGame(game.state, seat.id, game.seconds_left) : null
     };
+  }
+
+  private async read(inviteCode: string): Promise<GameRow | undefined> {
+    const [game] = await selectGame(this.sql, inviteCode);
+    return game;
+  }
+
+  /** Nothing runs in the background: whoever looks at a game first notices that a turn is over. */
+  private async endOverdueTurn(inviteCode: string): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockGame(transaction, inviteCode);
+      // Somebody else may have been faster.
+      if (game.state && isOverdue(game)) {
+        const actorId = game.state.players[game.state.currentPlayer].id;
+        await saveGame(transaction, game, actorId, runOutOfTime(game.state), "timed-out", {});
+      }
+    });
   }
 
   async listUnfinished(userId: string): Promise<PlayerTable[]> {
@@ -111,11 +131,16 @@ export class PostgresMatchStore implements MatchStore {
         throw new RuleError("The host must have a seat");
       }
       // The initial state makes the later actions replayable.
-      await saveGame(transaction, game.id, host.id, state, "started", state);
+      await saveGame(transaction, game, host.id, state, "started", state);
     });
   }
 
   async act(input: { inviteCode: string; userId: string; expectedVersion: number; action: GameAction }): Promise<GameView> {
+    const known = await this.read(input.inviteCode);
+    if (known && isOverdue(known)) {
+      await this.endOverdueTurn(input.inviteCode);
+    }
+
     return this.sql.begin(async (transaction) => {
       const game = await lockGame(transaction, input.inviteCode);
       const seat = (await findSeats(transaction, game.id)).find(({ user_id }) => user_id === input.userId);
@@ -130,19 +155,30 @@ export class PostgresMatchStore implements MatchStore {
       }
 
       const state = applyAction(game.state, seat.id, input.action);
-      await saveGame(transaction, game.id, seat.id, state, input.action.type, input.action);
-      return viewGame(state, seat.id);
+      const secondsLeft = await saveGame(transaction, game, seat.id, state, input.action.type, input.action);
+      return viewGame(state, seat.id, secondsLeft);
     });
   }
 }
 
-async function lockGame(transaction: TransactionSql, inviteCode: string): Promise<GameRow> {
-  const [game] = await transaction<GameRow[]>`
-    SELECT id, host_user_id, status, expansions, state
+function isOverdue(game: GameRow): boolean {
+  return game.status === "active" && game.seconds_left !== null && game.seconds_left <= 0;
+}
+
+function selectGame(sql: Sql | TransactionSql, inviteCode: string, lock = false): Promise<GameRow[]> {
+  // clock_timestamp() moves on while a transaction waits for its lock; now() does not.
+  return sql<GameRow[]>`
+    SELECT
+      id, host_user_id, status, expansions, state, turn_seconds,
+      EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left
     FROM games
     WHERE invite_code = ${inviteCode.toUpperCase()}
-    FOR UPDATE
+    ${lock ? sql`FOR UPDATE` : sql``}
   `;
+}
+
+async function lockGame(transaction: TransactionSql, inviteCode: string): Promise<GameRow> {
+  const [game] = await selectGame(transaction, inviteCode, true);
   if (!game) {
     throw new RuleError("This table does not exist");
   }
@@ -158,14 +194,19 @@ function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]
   `;
 }
 
+/** Returns the seconds left for the current turn, or null without a limit. */
 async function saveGame(
   transaction: TransactionSql,
-  gameId: string,
+  game: GameRow,
   actorId: string,
   state: GameState,
   eventType: string,
-  payload: GameState | GameAction
-): Promise<void> {
+  payload: GameState | GameAction | Record<string, never>
+): Promise<number | null> {
+  // The clock starts again with every turn, not with every move.
+  const newTurn = game.state?.turn !== state.turn;
+  const limit = state.status === "active" ? game.turn_seconds : null;
+  const secondsLeft = limit === null || newTurn ? limit : game.seconds_left;
   await transaction`
     UPDATE games
     SET state = ${transaction.json(state)},
@@ -173,11 +214,13 @@ async function saveGame(
         version = ${state.version},
         turn = ${state.turn},
         current_player_id = ${state.players[state.currentPlayer].id},
+        turn_ends_at = clock_timestamp() + ${secondsLeft}::float8 * interval '1 second',
         updated_at = now()
-    WHERE id = ${gameId}
+    WHERE id = ${game.id}
   `;
   await transaction`
     INSERT INTO game_events (game_id, version, actor_player_id, event_type, payload)
-    VALUES (${gameId}, ${state.version}, ${actorId}, ${eventType}, ${transaction.json(payload)})
+    VALUES (${game.id}, ${state.version}, ${actorId}, ${eventType}, ${transaction.json(payload)})
   `;
+  return secondsLeft;
 }
