@@ -52,7 +52,7 @@ export function viewGame(state: GameState, viewerId: string | null, turnSecondsL
       name: player.name,
       handCount: player.hand.length,
       caveCount: player.cave.length,
-      forest: player.forest.map(({ id, cardId, sapling, slots }) => ({ id, slots, cardId: sapling ? null : cardId })),
+      forest: player.forest.map(({ id, cardId, sapling, slots, spot }, index) => ({ id, slots, spot: spot ?? index, cardId: sapling ? null : cardId })),
       score: scores[index]
     })),
     hand: state.players.find(({ id }) => id === viewerId)?.hand ?? [],

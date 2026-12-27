@@ -1,5 +1,6 @@
 import { baseCards, cardFace, earnsBonus, getCard, getSpecies, sides, winterCardIds, type Ability, type Card, type Side, type Tag } from "./cards";
 import { canOccupy, countSpecies, countTag, dwellersIn, hasTag } from "./forest";
+import { openSpots, spotsOf } from "./forest-spots";
 import {
   CLEARING_LIMIT,
   HAND_LIMIT,
@@ -276,10 +277,16 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
 
   const isTree = action.as === "tree" || action.as === "sapling";
   if (action.as === "tree" || action.as === "sapling") {
+    const open = openSpots(spotsOf(player.forest));
+    const spot = action.spot ?? open[0];
+    if (!open.includes(spot)) {
+      throw new RuleError("Plant next to your forest");
+    }
     player.forest.push({
       id: `t${state.nextTreeId}`,
       cardId: action.cardId,
       sapling,
+      spot,
       slots: { top: [], bottom: [], left: [], right: [] }
     });
     state.nextTreeId += 1;

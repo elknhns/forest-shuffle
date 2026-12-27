@@ -75,6 +75,27 @@ describe("playing cards", () => {
     expect(game.currentPlayer).toBe(1);
   });
 
+  it("plants on the chosen spot, or else on the first open one", () => {
+    const cards = cardPicker();
+    const [linden, birch] = [cards.tree("linden"), cards.tree("birch")];
+    const start = testGame({}, [linden, birch], [testTree("t1", cards.tree("oak"))]);
+    const plant = (spot?: number) => applyAction(start, "ana", { type: "play", cardId: linden, as: "tree", payment: [birch], spot });
+
+    expect(plant(3).players[0].forest.at(-1)?.spot).toBe(3);
+    expect(plant().players[0].forest.at(-1)?.spot).toBe(1);
+    expect(viewGame(plant(3), "budi").players[0].forest.map(({ spot }) => spot)).toEqual([0, 3]);
+    expect(() => plant(60)).toThrow("Plant next to your forest");
+    expect(() => plant(0)).toThrow("Plant next to your forest");
+  });
+
+  it("only accepts real spots from a browser", () => {
+    const action = { type: "play", cardId: "birch-1", as: "tree", payment: [] };
+    expect(parseAction({ ...action, spot: 3 })).toMatchObject({ spot: 3 });
+    for (const spot of [-1, 1.5, 9999, "3", null]) {
+      expect(() => parseAction({ ...action, spot })).toThrow("not valid");
+    }
+  });
+
   it("rejects wrong payments, other players, occupied spots and wrong sides without changing the game", () => {
     const cards = cardPicker();
     const [oak, birch] = [cards.tree("oak"), cards.tree("birch")];

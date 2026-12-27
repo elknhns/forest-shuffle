@@ -9,6 +9,8 @@ export type ForestTree = {
   id: string;
   cardId: string;
   sapling: boolean;
+  /** Where it stands; games from before players could choose have none and follow the order of planting. */
+  spot?: number;
   slots: Record<Side, string[]>;
 };
 
@@ -61,7 +63,7 @@ export type PlayAs = "tree" | "sapling" | Side;
 export type GameAction =
   | { type: "draw"; source: "deck" }
   | { type: "draw"; source: "clearing"; cardId: string }
-  | { type: "play"; cardId: string; as: PlayAs; treeId?: string; payment: string[] }
+  | { type: "play"; cardId: string; as: PlayAs; treeId?: string; spot?: number; payment: string[] }
   | { type: "raccoon"; cardIds: string[] }
   | { type: "done" };
 

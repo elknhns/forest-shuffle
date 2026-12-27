@@ -1,4 +1,5 @@
 import { cardFace, getCard, sides, type CardFace, type Side, type SpeciesId } from "./cards";
+import { CAVE_CORNER, cornerAt, placeOf, spotsOf } from "./forest-spots";
 import type { TreeView } from "./view";
 
 export type Position = readonly [x: number, y: number, z: number];
@@ -40,48 +41,17 @@ export const flying: ReadonlySet<SpeciesId> = new Set([
   "fireflies"
 ]);
 
-/** Trees stand on a honeycomb: every gap between three neighbours is small enough for their grass to close it. */
-const GRID = 7.2;
-/** The honeycomb is turned a little, so its rows do not run straight away from the player. */
-const GRID_TURN = -0.14;
-/** Trees stand up to this far from their exact spot, so the forest does not look planted in rows. */
-const STRAY = 0.4;
-
-const corner = (index: number): [number, number] => {
-  const angle = GRID_TURN + (index * Math.PI) / 3;
-  return [Math.cos(angle) * GRID, Math.sin(angle) * GRID];
-};
 /** The cave has a spot of its own behind the first tree and looks at the player. */
-const CAVE_CORNER = 5;
 export const CAVE: { position: Position; rotation: number } = {
-  position: [corner(CAVE_CORNER)[0], 0, corner(CAVE_CORNER)[1]],
+  position: [cornerAt(CAVE_CORNER)[0], 0, cornerAt(CAVE_CORNER)[1]],
   rotation: -Math.PI / 2 - 0.35
 };
 
-/** The first spots, ring after ring around the first tree. Each one touches the one before it, so no gap is ever enclosed. */
-function spots(count: number): Array<[number, number]> {
-  const found: Array<[number, number]> = [[0, 0]];
-  for (let ring = 1; found.length < count; ring += 1) {
-    for (let side = 0; side < 6; side += 1) {
-      const [[startX, startZ], [stepX, stepZ]] = [corner(side), corner(side + 2)];
-      for (let step = 0; step < ring; step += 1) {
-        if (ring > 1 || side !== CAVE_CORNER) {
-          found.push([startX * ring + stepX * step, startZ * ring + stepZ * step]);
-        }
-      }
-    }
-  }
-  return found.slice(0, count).map(([x, z], index) => {
-    const stray = index === 0 ? 0 : STRAY * Math.sqrt((index * 0.618) % 1);
-    return [x + Math.cos(index * 2.4) * stray, z + Math.sin(index * 2.4) * stray];
-  });
-}
-
-/** Turns a forest into 3D positions. Trees are only ever added at the end, so existing ones never move. */
+/** Turns a forest into 3D positions. A tree keeps its spot, so existing ones never move. */
 export function layoutForest(forest: TreeView[]): PlacedTree[] {
-  const places = spots(forest.length);
+  const spots = spotsOf(forest);
   return forest.map((tree, index) => {
-    const [x, z] = places[index];
+    const [x, z] = placeOf(spots[index]);
     return {
       id: tree.id,
       face: tree.cardId ? (cardFace(getCard(tree.cardId), "tree") ?? null) : null,

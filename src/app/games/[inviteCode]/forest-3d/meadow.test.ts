@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { layoutForest } from "../../../../game/engine/forest-layout";
-import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
+import { openSpots, placeOf } from "../../../../game/engine/forest-spots";
+import { cardPicker, seededRandom, testTree } from "../../../../game/engine/testing";
 import { biomeOf } from "./biomes";
 import { bladesOf, depthAt, patchesFor } from "./meadow";
 
@@ -66,5 +67,44 @@ describe("the meadow", () => {
     expect(countAt(0.5)).toBeGreaterThan(0);
     expect(countAt(0.5)).toBeLessThan(countAt(1));
     expect(countAt(1)).toBe(geometry.index!.count);
+  });
+});
+
+describe("a forest planted wherever the player likes", () => {
+  it.each([1, 2, 3, 4, 5, 6])("never encloses bare ground (forest %i)", (seed) => {
+    const random = seededRandom(seed);
+    const taken: number[] = [];
+    while (taken.length < 45) {
+      const open = openSpots(taken);
+      taken.push(open[random(open.length)]);
+    }
+    const patches = patchesFor(taken.map(placeOf).map(([x, z]) => ({ x, z })));
+
+    // Walks over the bare ground from outside; bare ground it cannot reach is a hole.
+    const [step, reach] = [0.8, 70];
+    const width = 2 * reach + 1;
+    const isBare = (column: number, row: number) => depthAt(patches, column * step, row * step) < 0;
+    const reached = new Set([0]);
+    const queue: Array<[number, number]> = [[-reach, -reach]];
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [column, row] = [next[0] + dx, next[1] + dz];
+        const key = (column + reach) * width + row + reach;
+        if (Math.max(Math.abs(column), Math.abs(row)) <= reach && !reached.has(key) && isBare(column, row)) {
+          reached.add(key);
+          queue.push([column, row]);
+        }
+      }
+    }
+    const holes = [];
+    for (let column = -reach; column <= reach; column += 1) {
+      for (let row = -reach; row <= reach; row += 1) {
+        const inCave = Math.hypot(column * step - CAVE.position[0], row * step - CAVE.position[2]) < 3;
+        if (!inCave && !reached.has((column + reach) * width + row + reach) && isBare(column, row)) {
+          holes.push([column, row]);
+        }
+      }
+    }
+    expect(holes).toEqual([]);
   });
 });
