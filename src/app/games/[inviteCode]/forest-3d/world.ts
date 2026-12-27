@@ -1,7 +1,7 @@
 import {
   AmbientLight,
+  Color,
   DirectionalLight,
-  FrontSide,
   HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
@@ -21,15 +21,17 @@ import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { berthsFor, type Berth } from "./archipelago";
 import { createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
+import { createFlakes } from "./flakes";
 import { createFlyingCards } from "./flying-cards";
 import { levels, readGraphics, type Graphics, type Level } from "./graphics";
 import { createIsland, type Island, type Item, type View } from "./island";
 import { MIDDLE } from "./middle";
 import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createMist } from "./mist";
-import { clock, createMovingMaterial } from "./moving-material";
+import { clock } from "./moving-material";
 import { WIDEST } from "./outline";
 import { createAutoLevel, createPacer } from "./pacer";
+import { createCover, snowDepth } from "./snow";
 import { createSpotMarks } from "./spot-marks";
 
 /** Ground around the place of a next tree. */
@@ -40,6 +42,7 @@ const CLOSE = { tree: 17, dweller: 11 };
 const FIRST_FLIGHT_MS = 900;
 const NEXT_FLIGHT_MS = 220;
 const MOST_FLYING = 5;
+const [WARM, COLD] = [new Color("#fff1d6"), new Color("#dbe7ff")];
 const DRIFT_MS = 900;
 const APPROACH_MS = 5200;
 /** How far away a showcase begins and ends, compared with the view of the whole island. */
@@ -64,7 +67,7 @@ export type Pace = { rate: number; level: Level; struggling: boolean };
 /** Something everybody watches: on whose island, and at which spot of it. */
 export type Watched = { event: EventView; islandId: string; spot: number | null };
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
-type Moored = { name: string; island: Island; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
+type Moored = { name: string; island: Island; cover: ReturnType<typeof createCover>; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
 
 export type ForestWorld = {
   /**
@@ -84,6 +87,10 @@ export type ForestWorld = {
   watch(watched: Watched, ms: number): Promise<void>;
   /** After the last scene the player gets the camera back, where it was. */
   endWatch(): void;
+  /** Lets winter come, from the middle outwards; with `calm` it is simply there. */
+  winter(stage: number, options?: { calm?: boolean }): void;
+  /** Takes the snow off some islands, or off everything. Null brings it back. */
+  melt(islandIds: string[] | "all" | null): void;
   /** Changes how the world is drawn, without building anything again. */
   graphics(settings: Graphics): void;
   /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
@@ -128,18 +135,20 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const sun = new DirectionalLight("#fff1d6", 2.6);
   sun.castShadow = true;
   sun.shadow.normalBias = 0.05;
-  scene.add(sun, sun.target, new HemisphereLight("#eaf4ff", "#8a9a5b", 1.6), new AmbientLight("#ffffff", 0.3));
+  const sky = new HemisphereLight("#eaf4ff", "#8a9a5b", 1.6);
+  scene.add(sun, sun.target, sky, new AmbientLight("#ffffff", 0.3));
 
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const device = coarse ? "coarse" : "fine";
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0);
-  blades.picture.side = FrontSide;
   const mist = createMist(scene);
-  const stacks = createStacks(scene);
+  /** Snow on the rocks in the canyon, on the island in the middle, and how cold the light is. */
+  const [rocks, centreSnow, cold] = [createCover(), createCover(), createCover()];
+  const flakes = createFlakes(scene);
+  const stacks = createStacks(scene, rocks.snow);
   const berths = new Map<string, Moored>();
   const rig = createCameraRig(camera, controls, { still, onMove: requestRender });
-  const middle = showcase ? null : createMiddleIsland(scene, requestRender);
+  const middle = showcase ? null : createMiddleIsland(scene, centreSnow.snow, requestRender);
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let focusId: string | null = null;
   let above = false;
@@ -148,6 +157,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const marks = createSpotMarks();
   const flying = createFlyingCards(scene, requestRender);
   let staged: Watched | null = null;
+  let stage = 0;
+  let melted: string[] | "all" | null = null;
   let frame = 0;
   let disposed = false;
   let ready = false;
@@ -177,6 +188,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     sun.shadow.map = null;
     shadowsAt = -Infinity;
     owed = true;
+    fall();
   }
 
   /** Once a second: tells how it goes, and lets Auto find another level. */
@@ -194,6 +206,34 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       setLevel(best);
     }
     onPace?.({ rate: Math.round(pacer.rate()), level, struggling: level === "low" && judged.isStruggling() });
+  }
+
+  const depthOf = (id: string) => (melted === "all" || melted?.includes(id) ? 0 : snowDepth[stage]);
+
+  function letItSnow(calm: boolean) {
+    const everywhere = melted === "all" ? 0 : snowDepth[stage];
+    const furthest = Math.max(1, ...[...berths.values()].map(({ berth }) => Math.hypot(berth.x, berth.z)));
+    const now = calm || still;
+    centreSnow.turn(everywhere, 0, now);
+    rocks.turn(everywhere, 0.5, now);
+    cold.turn(everywhere, 0, now);
+    berths.forEach(({ berth, cover }, id) => cover.turn(depthOf(id), Math.hypot(berth.x, berth.z) / furthest, now));
+    container.dataset.winter = String(melted === "all" ? 0 : stage);
+    fall();
+    requestRender();
+  }
+
+  function fall() {
+    const heavy = stage > 1 ? 1 : 0;
+    flakes.fall(still || melted === "all" || stage === 0 ? 0 : levels[level].flakes[heavy], stage, renderer.domElement.height);
+  }
+
+  function weather(now: number) {
+    [rocks, centreSnow, cold, ...[...berths.values()].map(({ cover }) => cover)].forEach((cover) => cover.update(now));
+    const share = cold.snow.value;
+    sun.color.copy(WARM).lerp(COLD, share);
+    sun.intensity = 2.6 - 0.8 * share;
+    sky.intensity = 1.6 - 0.15 * share;
   }
 
   /** The part of the picture that nothing covers, as the opening of a smaller camera. */
@@ -301,6 +341,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (travelling) {
       requestRender();
     }
+    weather(now);
     flying.update(now, camera);
     sway(now);
     for (const [id, { island }] of berths) {
@@ -329,6 +370,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       camera.aspect = width / height;
       centre();
       renderer.setSize(width, height);
+      fall();
       owed = true;
       // Turning a phone changes how far away the camera has to be to see the whole island.
       settle();
@@ -348,15 +390,21 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         berths.delete(id);
       }
     }
+    const covers: Array<ReturnType<typeof createCover>> = [];
     const islands = forests.map(({ id, name, trees, caveCount, points = null, spots = [] }, seat) => {
       const known = berths.get(id)?.island;
-      const island = known ?? createIsland({ name, seat, blades, still, closeUp: () => levels[level].closeUp, onLoaded: requestRender });
+      const cover = berths.get(id)?.cover ?? createCover();
+      if (!known) {
+        cover.turn(depthOf(id), 0, true);
+      }
+      const island = known ?? createIsland({ name, seat, snow: cover.snow, still, closeUp: () => levels[level].closeUp, onLoaded: requestRender });
       // On opening the view, only the visited forest grows before the player's eyes.
       island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined), Math.max(0, ...spots.map((spot) => Math.hypot(...placeOf(spot)))) + SPOT_MARGIN);
       island.writePoints(points);
       if (showcase) {
         island.hideBanner();
       }
+      covers.push(cover);
       return island;
     });
     berthsFor(islands.map((island) => island.radius()), middle ? MIDDLE_RADIUS : 0).forEach((berth, seat) => {
@@ -369,7 +417,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         scene.add(group);
       }
       const moves = Math.hypot(group.position.x - berth.x, group.position.z - berth.z) > 0.001;
-      berths.set(id, { name, island, berth, drift: moves ? { x: group.position.x, z: group.position.z, since: null } : null });
+      berths.set(id, { name, island, cover: covers[seat], berth, drift: moves ? { x: group.position.x, z: group.position.z, since: null } : null });
       group.updateMatrixWorld();
     });
     lightUp();
@@ -654,6 +702,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return new Promise((resolve) => setTimeout(resolve, ms));
     },
     endWatch,
+    winter(next, { calm = false } = {}) {
+      stage = Math.min(next, snowDepth.length - 1);
+      letItSnow(calm);
+    },
+    melt(islandIds) {
+      melted = islandIds;
+      letItSnow(false);
+    },
     lookDown(on) {
       if (above !== on) {
         endWatch();
@@ -677,12 +733,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       watcher.disconnect();
       controls.dispose();
       berths.forEach(({ island }) => island.dispose());
-      blades.dispose();
       mist.dispose();
       middle?.dispose();
       marks.dispose();
       flying.clear();
       stacks.dispose();
+      flakes.dispose();
       sun.shadow.dispose();
       renderer.dispose();
       renderer.domElement.remove();

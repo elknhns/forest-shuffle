@@ -7,6 +7,7 @@ import type { View } from "./island";
 import { MIDDLE } from "./middle";
 import { createNameTag } from "./name-sign";
 import { outlineOf } from "./outline";
+import type { Snow } from "./snow";
 
 export const MIDDLE_RADIUS = 7;
 const OUTLINE_SEAT = 7;
@@ -36,10 +37,10 @@ function placesFor(count: number): Vector3[] {
 }
 
 /** The deck and the clearing on a small island between all players. */
-export function createMiddleIsland(scene: Scene, onLoaded: () => void) {
+export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => void) {
   const group = new Group();
   group.name = MIDDLE;
-  const ground = createGround(group, stone, outlineOf(OUTLINE_SEAT));
+  const ground = createGround(group, stone, outlineOf(OUTLINE_SEAT), snow);
   ground.resize(MIDDLE_RADIUS);
   ground.paint([]);
   const rim = createRim();

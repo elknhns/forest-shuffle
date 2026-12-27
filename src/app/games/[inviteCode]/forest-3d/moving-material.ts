@@ -1,6 +1,7 @@
 import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, type WebGLProgramParametersWithUniforms } from "three";
 
 import type { Motion, Pose } from "./motion";
+import { snowPaint, snowUniforms, type Snow } from "./snow";
 
 /** Seconds, shared by everything that moves by itself. */
 export const clock = { value: 0 };
@@ -59,8 +60,8 @@ export type MovingMaterial = {
   dispose(): void;
 };
 
-/** `height` is that of the plant; `phase` makes neighbours move one after the other. */
-export function createMovingMaterial(motion: Motion, height: number, phase: number): MovingMaterial {
+/** `height` is that of the plant; `phase` makes neighbours move one after the other. Snow lies on plants, never on animals. */
+export function createMovingMaterial(motion: Motion, height: number, phase: number, snow: Snow = { value: 0 }): MovingMaterial {
   const sway = motion.kind === "sway" ? motion.amount : 0;
   const winged = motion.kind === "perch" || motion.kind === "hover" ? motion : null;
   const walking = motion.kind === "walk" ? motion : null;
@@ -69,12 +70,15 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
     uLegs: { value: [walking?.legs.hip ?? 0, 0, 0, walking?.legs.many ? 1 : 0] },
     uWings: { value: [winged?.hinge ?? 0, 0, 0, winged?.flutter ? 0.4 : 0.12] },
+    uSnow: motion.kind === "sway" ? snow : { value: 0 },
     uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : 1, phase, walking?.wriggle ?? 0] }
   };
   const bend = <T extends Material>(material: T): T => {
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = declarations + shader.vertexShader.replace("#include <begin_vertex>", bending);
+      // The shadow has no colour, so there is nothing to replace.
+      shader.fragmentShader = snowUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint);
     };
     return material;
   };

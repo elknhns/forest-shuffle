@@ -4,6 +4,7 @@ import type { Biome } from "./biomes";
 import { createCliffs, edgeOf, plateauOf } from "./cliffs";
 import { meadowShader, type Patch } from "./meadow";
 import { WIDEST, type Outline } from "./outline";
+import { snowOn, type Snow } from "./snow";
 import { soilNoise } from "./soil-noise";
 
 /** More trees than any forest has. */
@@ -70,16 +71,16 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
 }
 
 /** The ground of one island, with its cliffs and pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Object3D, biome: Biome, outline: Outline) {
+export function createGround(scene: Object3D, biome: Biome, outline: Outline, snow: Snow) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
-  const material = soilMaterial(biome, meadow);
+  const material = snowOn(soilMaterial(biome, meadow), snow, "soil");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   const ground = new Mesh(new BufferGeometry(), material);
-  const cliffs = createCliffs(scene, biome);
+  const cliffs = createCliffs(scene, biome, snow);
   ground.receiveShadow = true;
   const stone = new IcosahedronGeometry(1, 0);
-  const stoneMaterial = new MeshStandardMaterial({ roughness: 1, flatShading: true });
+  const stoneMaterial = snowOn(new MeshStandardMaterial({ roughness: 1, flatShading: true }), snow, "pebbles");
   let pebbles: InstancedMesh | null = null;
   let shownRadius = 0;
   scene.add(ground);

@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, Vector3, type Camera } from "three";
+import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, Vector3, type Camera } from "three";
 
 import type { CardFace } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
@@ -11,6 +11,7 @@ import { arrivalAt, motions, poseAt, saplingMotion, type Arrival, type Motion, t
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { outlineOf } from "./outline";
+import { snowOn, type Snow } from "./snow";
 
 const ARRIVE_STAGGER_MS = 70;
 /** Who lives in a new tree waits until there is something to live in. */
@@ -55,8 +56,8 @@ type IslandOptions = {
   name: string;
   /** Decides the colours and the shape of the island. */
   seat: number;
-  /** Shared by the grass of all islands. */
-  blades: MovingMaterial;
+  /** How deep the snow lies on this island. */
+  snow: Snow;
   still: boolean;
   /** Models nearer than this show all their detail; it changes with the graphics settings. */
   closeUp: () => number;
@@ -65,12 +66,14 @@ type IslandOptions = {
 export type Island = ReturnType<typeof createIsland>;
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
-export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: IslandOptions) {
+export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: IslandOptions) {
   const group = new Group();
   const waiting = new BufferGeometry();
   const biome = biomeOf(seat);
   const outline = outlineOf(seat);
-  const ground = createGround(group, biome, outline);
+  const ground = createGround(group, biome, outline, snow);
+  const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, snow);
+  blades.picture.side = FrontSide;
   const { banner, dispose: disposeBanner } = createBanner(name, biome.color);
   banner.position.set(...BANNER);
   const { tag, write: writePoints, dispose: disposeTag } = createNameTag(name, biome.color);
@@ -81,7 +84,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
   bounds.visible = false;
   group.add(banner, tag, bounds);
 
-  const rock = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide });
+  const rock = snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide }), snow, "cave");
   const cave = new Mesh(waiting, rock);
   cave.castShadow = true;
   cave.receiveShadow = true;
@@ -186,7 +189,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
 
   function add(key: string, face: CardFace | null, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
     // A gust passes over the forest, so what stands further along bends a little later.
-    const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6);
+    const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6, snow);
     const mesh = new Mesh(waiting, moving.picture);
     mesh.name = key;
     mesh.customDepthMaterial = moving.shadow;
@@ -349,6 +352,7 @@ export function createIsland({ name, seat, blades, still, closeUp, onLoaded }: I
     dispose() {
       items.forEach(remove);
       ground.dispose();
+      blades.dispose();
       disposeBanner();
       disposeTag();
       bounds.geometry.dispose();

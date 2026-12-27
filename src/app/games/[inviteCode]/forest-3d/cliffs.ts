@@ -5,6 +5,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Biome } from "./biomes";
 import { MIST_LEVEL, mistShader, mistUniforms } from "./mist";
 import type { Outline } from "./outline";
+import { snowOn, type Snow } from "./snow";
 import { soilNoise } from "./soil-noise";
 
 /** Corners of the edge; the ground on top uses the same ones, so both fit together. */
@@ -90,7 +91,7 @@ export function plateauOf(edge: Array<[number, number]>, height = 0): BufferGeom
   return geometry;
 }
 
-function rockMaterial(soil: { earth: string; dry: string; damp: string }): MeshStandardMaterial {
+function rockMaterial(soil: { earth: string; dry: string; damp: string }, snow: Snow): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1, flatShading: true });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, mistUniforms);
@@ -102,12 +103,12 @@ function rockMaterial(soil: { earth: string; dry: string; damp: string }): MeshS
       .replace("#include <color_fragment>", rockPaint)
       .replace("#include <opaque_fragment>", sinking)}`;
   };
-  return material;
+  return snowOn(material, snow, "rock");
 }
 
 /** The steep wall below one island. */
-export function createCliffs(parent: Object3D, { soil }: Biome) {
-  const material = rockMaterial(soil);
+export function createCliffs(parent: Object3D, { soil }: Biome, snow: Snow) {
+  const material = rockMaterial(soil, snow);
   const wall = new Mesh(new BufferGeometry(), material);
   wall.name = "cliffs";
   parent.add(wall);
@@ -124,7 +125,7 @@ export function createCliffs(parent: Object3D, { soil }: Biome) {
 }
 
 /** Low rock stacks that rise from the mist all over the canyon. They never move, so they are one single model. */
-export function createStacks(parent: Object3D) {
+export function createStacks(parent: Object3D, snow: Snow) {
   const parts = Array.from({ length: STACKS }, (_, index) => {
     const [angle, away] = [index * 2.39996, 13 * Math.sqrt(index + 0.3)];
     const [size, top] = [1.6 + hash(index, 41) * 3.4, -4.5 - hash(index, 42) * 8];
@@ -135,7 +136,7 @@ export function createStacks(parent: Object3D) {
     });
     return [wallOf(edge, top), plateauOf(edge, top)].map((part) => part.rotateY(index).translate(Math.cos(angle) * away, 0, Math.sin(angle) * away));
   }).flat();
-  const material = rockMaterial(STACK_COLORS);
+  const material = rockMaterial(STACK_COLORS, snow);
   const stacks = new Mesh(mergeGeometries(parts), material);
   parts.forEach((part) => part.dispose());
   stacks.name = "stacks";

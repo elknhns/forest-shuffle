@@ -79,7 +79,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     <>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
       {view ? (

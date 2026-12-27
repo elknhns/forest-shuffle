@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type Mesh, type Object3D, type PerspectiveCamera, type Scene } from "three";
+import { BoxGeometry, Vector3, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Points, type Scene } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EventView } from "../../../../game/engine/events";
@@ -680,5 +680,105 @@ describe("a scene that everybody watches", () => {
     await vi.advanceTimersByTimeAsync(4000);
     expect(over).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe("winter in the world", () => {
+  const forests = ["ana", "budi", "citra"].map((id) => ({ id, name: id, trees: forest(2), caveCount: 0 }));
+  const find = (name: string) => (drawn.scene as Scene).getObjectByName(name);
+  /** What the shader of a thing is told about the snow on it. */
+  const snowOf = (thing: Object3D) => {
+    const shader = { uniforms: {} as Record<string, { value: number }>, vertexShader: "", fragmentShader: "" };
+    const material = (thing as Mesh).material as Material;
+    material.onBeforeCompile(shader as never, null as never);
+    return shader.uniforms.uSnow.value;
+  };
+  const depths = () => ((drawn.scene as Scene).children.filter((child) => child.getObjectByName("t0"))).map((island) => snowOf(island.getObjectByName("cliffs")!));
+  const middle = () => snowOf(find(MIDDLE)!.getObjectByName("cliffs")!);
+  const flakes = () => {
+    const points = find("flakes") as Points;
+    return points.visible ? points.geometry.drawRange.count : 0;
+  };
+  const open = (still = false) => {
+    start(still);
+    world.show(forests, "ana");
+    draw(5000);
+  };
+
+  it.each([[0, 0], [1, 0.45], [2, 1], [3, 1]])("after %s winter cards it lies %s deep, on everything", (stage, depth) => {
+    open();
+    world.winter(stage);
+    draw(3000);
+    expect([...depths(), middle(), snowOf(find("stacks")!)]).toEqual(Array(5).fill(depth));
+  });
+
+  it("is there at once when a game is opened in winter", () => {
+    open();
+    world.winter(2, { calm: true });
+    draw(20);
+    expect(depths()).toEqual([1, 1, 1]);
+  });
+
+  it("reaches the outer islands after the middle", () => {
+    open();
+    world.winter(1);
+    draw(1200);
+    expect(middle()).toBeCloseTo(0.45);
+    expect(depths()[0]).toBe(0);
+  });
+
+  it("covers a tree and its grass planted in winter, but no animal", () => {
+    open();
+    world.winter(2);
+    draw(3000);
+    const pick = cardPicker();
+    const trees = layoutForest([testTree("new", pick.tree("oak"), { top: [pick.dweller("red-squirrel", "top")] })]);
+    world.show(forests.map((shown) => (shown.id === "ana" ? { ...shown, trees } : shown)), "ana");
+    draw(3000);
+    expect(snowOf(find("new")!)).toBe(1);
+    expect(snowOf(find("grass-new")!)).toBe(1);
+    expect(snowOf(find(trees[0].dwellers[0].key)!)).toBe(0);
+  });
+
+  it("melts only the winner's island, everything for the final boards, and comes back", () => {
+    open();
+    world.winter(3);
+    draw(3000);
+    world.melt(["budi"]);
+    draw(3000);
+    expect(depths()).toEqual([1, 0, 1]);
+    expect(flakes()).toBeGreaterThan(0);
+    world.melt("all");
+    draw(3000);
+    expect([...depths(), middle()]).toEqual([0, 0, 0, 0]);
+    expect(flakes()).toBe(0);
+    world.melt(null);
+    draw(3000);
+    expect(depths()).toEqual([1, 1, 1]);
+  });
+
+  it("lets as many flakes fall as the graphics level allows, and none with reduced motion", () => {
+    open();
+    expect(flakes()).toBe(0);
+    world.winter(1);
+    expect(flakes()).toBe(900);
+    world.winter(2);
+    expect(flakes()).toBe(2200);
+    world.graphics({ quality: "low", frameRate: 60, showRate: false });
+    expect(flakes()).toBe(600);
+    world.dispose();
+    open(true);
+    world.winter(2);
+    draw(40);
+    expect(flakes()).toBe(0);
+    expect(depths()).toEqual([1, 1, 1]);
+  });
+
+  it("stays green on the home page", () => {
+    start(false, { onReady: vi.fn() });
+    world.show([{ id: "a", name: "", trees: forest(2), caveCount: 0 }], "a");
+    draw(1000);
+    expect(depths()).toEqual([0]);
+    expect(flakes()).toBe(0);
   });
 });

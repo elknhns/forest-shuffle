@@ -19,6 +19,8 @@ type ForestSceneProps = {
   /** From whose island the cards in the middle are read. */
   homeId?: string | null;
   table?: { clearing: string[]; deckCount: number | null; open: boolean };
+  /** How many winter cards were turned over. */
+  winter?: number;
   /** What the panels above the picture cover. */
   insets?: Insets;
   onInspect: (faces: CardFace[]) => void;
@@ -36,7 +38,7 @@ type ForestSceneProps = {
 const beforeTheGame = { clearing: [], deckCount: null, open: false };
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, winter = 0, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
   const handlers = useRef({ onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, players });
@@ -91,6 +93,13 @@ export default function ForestScene({ players, visitedId, homeId, table = before
       world.current?.frame(insets);
     }
   }, [insets]);
+
+  const opened = useRef(false);
+  useEffect(() => {
+    // Whoever opens a game in winter finds the snow already there.
+    world.current?.winter(winter, { calm: !opened.current });
+    opened.current = true;
+  }, [winter]);
 
   useEffect(() => {
     world.current?.table(table.clearing, table.deckCount, table.open);
