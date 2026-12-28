@@ -291,6 +291,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
   const hint = watching ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw ? { picks, toDraw } : null);
+  const oneFits = !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
   return (
@@ -321,8 +322,9 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
             </div>
           ) : null}
           {draft && !draft.option ? <PlayOptions onChoose={chooseOption} options={waysToPlay(draft)} /> : null}
-          <p aria-live="polite" className={styles.prompt} hidden={!hint}>
+          <p aria-live="polite" className={styles.prompt} hidden={!hint && !oneFits}>
             {hint}
+            {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
             {!draft && inMiddle && canDraw && toDraw === 2 && picks.length === 0 ? <span>Press the deck twice to take both from it</span> : null}
             {bonus ? <span data-earned={bonus.earned}>{bonus.text}</span> : null}
           </p>
@@ -338,7 +340,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
           {!draft && picks.length > 0 && canDraw ? <button className={`button ${styles.small}`} onClick={() => setPicked(null)} type="button">Choose again</button> : null}
           {!draft && inMiddle && !drewOne && picks.length === 0 ? <button className={`button ${styles.small}`} onClick={() => onVisit(ownId)} type="button">Back</button> : null}
           {!draft && !inMiddle && mayDraw(view) ? (
-            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : "Draw cards"}</button>
+            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : toDraw === 1 ? "Draw 1 card" : "Draw cards"}</button>
           ) : null}
           {!draft && pending?.type === "play" ? (
             <button className={`button ${styles.small}`} disabled={busy} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>

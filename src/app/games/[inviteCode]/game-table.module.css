@@ -67,6 +67,7 @@
 .caption[hidden] { display: none; }
 .prompt[hidden] { display: none; }
 .prompt span { display: block; color: var(--muted); font-weight: 400; }
+.prompt span[data-warning] { color: var(--danger); font-weight: 700; }
 .prompt span[data-earned="true"] { color: var(--moss-dark); font-weight: 700; }
 
 :where(.card, .deck, .place, .option, .trunk, .slot) { font: inherit; color: inherit; cursor: pointer; }

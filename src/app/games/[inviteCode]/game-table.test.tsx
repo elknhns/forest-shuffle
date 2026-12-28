@@ -120,12 +120,27 @@ describe("game table", () => {
     for (const [held, from] of [[[], ["deck", "deck"]], [hand, ["deck"]]] as const) {
       const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }, [...held]));
       show(viewGame(server.state, "ana"));
-      click("Draw cards");
+      click(from.length === 2 ? "Draw cards" : "Draw 1 card");
       from.forEach(() => click(/^Take from the deck/));
       await waitFor(() => expect(server.sent).toHaveLength(1));
       expect(server.sent[0]).toMatchObject({ action: { type: "draw", from } });
       cleanup();
     }
+  });
+
+  it("warns before and while drawing that only one card fits into the hand", () => {
+    const warning = "You hold 9 of 10 cards, so you can draw only 1";
+    const holding = (count: number) => viewGame(testGame({}, baseCards.slice(0, count).map(({ id }) => id)), "ana");
+    show(holding(8));
+    expect(screen.queryByText(warning)).toBeNull();
+    expect(button("Draw cards")).toBeTruthy();
+    cleanup();
+    show(holding(9));
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Draw cards" })).toBeNull();
+    click("Draw 1 card");
+    expect(screen.getByText("Pick 1 card from the deck or the clearing")).toBeTruthy();
+    expect(screen.getByText(warning)).toBeTruthy();
   });
 
   it("lets the player choose again when the server refuses", async () => {

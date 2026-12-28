@@ -58,6 +58,6 @@ export function bonusNote({ option, payment }: Draft): { earned: boolean; text: 
   if (!option?.hasBonus || !option.face) {
     return null;
   }
-  const earned = earnsBonus(option.face.symbol, payment);
+  const earned = payment.length === option.cost && earnsBonus(option.face.symbol, payment);
   return { earned, text: earned ? "Bonus earned" : `For the bonus, pay with ${getSpecies(option.face.symbol).name} symbols` };
 }
