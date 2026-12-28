@@ -1,8 +1,10 @@
 import { getSpecies, sides, treeSpecies, type Side, type SpeciesId, type TreeSpecies } from "./cards";
-import { countSpecies, countTag, dwellersIn, dwellersOn, hasTag, treeSpeciesOf, type Dweller } from "./forest";
+import { countSpecies, countSymbol, countTag, dwellersIn, dwellersOn, hasTag, treeSpeciesOf, type Dweller } from "./forest";
 import type { ForestTree } from "./state";
 
 export type ScoreLine = { label: string; count: number; points: number };
+/** For every card with the same tree symbol as the Roe Deer, itself included. */
+export const ROE_DEER_POINTS = 3;
 /** In the order in which they are counted at the end. */
 export const scoreGroups = ["cave", "trees", "above", "below", "beside"] as const;
 export type ScoreGroup = (typeof scoreGroups)[number];
@@ -124,11 +126,7 @@ function dwellerPoints(dweller: Dweller, forest: ForestTree[], all: Dweller[], o
     case "wild-boar":
       return countSpecies(forest, "squeaker") > 0 ? 10 : 0;
     case "roe-deer":
-      return (
-        3 *
-        (forest.filter((tree) => treeSpeciesOf(tree) === dweller.face.symbol).length +
-          all.filter(({ face }) => face.symbol === dweller.face.symbol).length)
-      );
+      return ROE_DEER_POINTS * countSymbol(forest, dweller.face.symbol);
     case "beech-marten":
       return 5 * forest.filter((tree) => sides.every((side) => tree.slots[side].length > 0)).length;
     case "red-deer":

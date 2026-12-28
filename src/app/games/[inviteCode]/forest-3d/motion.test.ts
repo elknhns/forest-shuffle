@@ -37,7 +37,7 @@ describe("how the forest moves", () => {
   });
 
   it("lets animals walk away, rest and come back", () => {
-    for (const id of ["wolf", "red-deer", "european-hare", "wood-ant"] as const) {
+    for (const id of ["wolf", "red-deer", "european-hare", "stag-beetle"] as const) {
       const poses = film(id);
       expect(poses.some((pose) => !atHome(pose))).toBe(true);
       const resting = poses.filter((pose, index) => index > 0 && moved(pose, poses[index - 1]) < 1e-6).length / poses.length;
@@ -53,6 +53,28 @@ describe("how the forest moves", () => {
       expect(poses.some((pose) => pose.airborne && !atHome(pose))).toBe(true);
       expect(poses.some((pose) => !pose.airborne && placeOf(id).height + pose.up < 0.05)).toBe(true);
     }
+  });
+
+  it("opens and closes wings little by little, and only changes models while they are folded", () => {
+    for (const id of ["chaffinch", "goshawk", "tawny-owl"] as const) {
+      const poses = film(id);
+      poses.slice(1).forEach((pose, index) => {
+        const before = poses[index];
+        expect(Math.abs(pose.fold - before.fold)).toBeLessThan(0.2);
+        if (pose.airborne !== before.airborne) {
+          expect(Math.min(pose.fold, before.fold)).toBeGreaterThan(0.95);
+          expect(Math.max(pose.flap, before.flap)).toBeLessThan(0.05);
+        }
+      });
+      expect(poses.some(({ fold, flap }) => fold === 0 && flap === 1)).toBe(true);
+    }
+  });
+
+  it("holds the wings of a butterfly flat between sitting and flying", () => {
+    const poses = film("peacock-butterfly");
+    const changes = poses.filter((pose, index) => index > 0 && pose.airborne !== poses[index - 1].airborne);
+    expect(changes.length).toBeGreaterThan(2);
+    changes.forEach(({ flap }) => expect(flap).toBeLessThan(0.05));
   });
 
   it("never lets go of the air for bats and other hovering species", () => {

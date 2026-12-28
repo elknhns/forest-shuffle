@@ -3,6 +3,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMateri
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Biome } from "./biomes";
+import { hash } from "./hash";
 import { MIST_LEVEL, mistShader, mistUniforms } from "./mist";
 import type { Outline } from "./outline";
 import { snowOn, type Snow } from "./snow";
@@ -18,10 +19,6 @@ const STACKS = 90;
 const STACK_STEPS = 18;
 const STACK_COLORS = { earth: "#857a6d", dry: "#a89c8a", damp: "#5f5850" };
 
-const hash = (x: number, y: number) => {
-  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
 /** Rock layers of the player's soil that sink into the mist. */
 const rockPaint = /* glsl */ `
 #include <color_fragment>

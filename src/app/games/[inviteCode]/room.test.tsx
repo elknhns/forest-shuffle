@@ -26,7 +26,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), pick: vi.fn(), graphics: vi.fn(), linger: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), melt: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), pick: vi.fn(), graphics: vi.fn(), linger: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), bloom: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -146,7 +146,7 @@ describe("room", () => {
     expect(screen.getByRole("table")).toBeTruthy();
   });
 
-  it("counts without a blizzard when the deck ran out, and opens the final boards without snow", async () => {
+  it("counts without a blizzard when the deck ran out, and keeps the season on the final boards", async () => {
     localStorage.clear();
     render(room({ view: ended([]) }));
     await started();
@@ -154,11 +154,10 @@ describe("room", () => {
     expect(screen.queryByText("Winter is here")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     fireEvent.click(screen.getByRole("button", { name: "View final boards" }));
-    expect(world.melt).toHaveBeenLastCalledWith("all");
+    expect(world.bloom).toHaveBeenLastCalledWith(["seat-0", "seat-1"]);
     expect(screen.getByRole("heading", { name: "Final boards" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to results" }));
     expect(screen.getByRole("table")).toBeTruthy();
-    expect(world.melt).not.toHaveBeenLastCalledWith("all");
   });
 
   it("lifts the mist once the first picture is ready", async () => {

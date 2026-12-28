@@ -1,28 +1,38 @@
-import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, Vector3, type Camera } from "three";
+import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3, type Camera } from "three";
 
-import type { CardFace } from "../../../../game/engine/cards";
+import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
 import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { biomeOf } from "./biomes";
+import { createCrowd, type Crowd } from "./crowd";
+import { caveSize, createEyes } from "./den";
 import { fadeMaterial, fadeTo } from "./fade";
 import { createGround } from "./ground";
+import { createLitter } from "./litter";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
-import { caveLook, lookOf } from "./model-library";
-import { arrivalAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
+import { caveLook, lookOf, memberLook } from "./model-library";
+import { arrivalAt, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
+import { nestShape } from "./nest";
 import { outlineOf } from "./outline";
-import { snowOn, type Snow } from "./snow";
+import { encircles } from "./plant-ring";
+import { createRocks } from "./rocks";
+import { createSeasonGround } from "./season-ground";
+import { snowOn, type Season } from "./snow";
 
+const bats: ReadonlySet<SpeciesId> = new Set(["greater-horseshoe-bat", "brown-long-eared-bat", "barbastelle-bat", "bechsteins-bat"]);
+const UP = new Vector3(0, 1, 0);
 const ARRIVE_STAGGER_MS = 70;
 /** Who lives in a new tree waits until there is something to live in. */
 const DWELLER_DELAY_MS = 800;
 const SHIFT_MS = 900;
 const GRASS_DELAY_MS = 500;
 const GRASS_MS = 3200;
-/** The cave shows one pair of eyes per card, up to this many. */
-const MOST_EYES = 10;
+/** The cave takes about this long to grow, in milliseconds. */
+const CAVE_GROWS = 900;
+const NEST_MS = 700;
 /** Bare soil between the last tree and the edge, where the edge is nearest. */
 const MARGIN = 5;
 /** At the front, between the first trees and clear of their dwellers, where no crown hides it. */
@@ -50,6 +60,8 @@ export type Item = {
   bornAt: number | "waiting";
   arrived: boolean;
   airborne: boolean;
+  /** The other ants or gnats of the same card. */
+  crowd: Crowd | null;
   /** What a tree adds to the meadow; `from` is when it starts to spread. */
   grass: { mesh: Mesh; patch: Patch; countAt(grown: number): number; from: number | null } | null;
   /** After its place changed, it moves there from where it was. */
@@ -63,8 +75,7 @@ type IslandOptions = {
   name: string;
   /** Decides the colours and the shape of the island. */
   seat: number;
-  /** How deep the snow lies on this island. */
-  snow: Snow;
+  season: Season;
   still: boolean;
   /** Models nearer than this show all their detail; it changes with the graphics settings. */
   closeUp: () => number;
@@ -73,13 +84,17 @@ type IslandOptions = {
 export type Island = ReturnType<typeof createIsland>;
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
-export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: IslandOptions) {
+export function createIsland({ name, seat, season, still, closeUp, onLoaded }: IslandOptions) {
   const group = new Group();
   const waiting = new BufferGeometry();
   const biome = biomeOf(seat);
   const outline = outlineOf(seat);
-  const ground = createGround(group, biome, outline, snow);
-  const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, snow);
+  const { snow } = season;
+  const ground = createGround(group, biome, outline, season);
+  const rocks = createRocks(group, biome, outline, snow);
+  const litter = createLitter(group, snow, season.litter, still);
+  const seasonGround = createSeasonGround(group, outline, season);
+  const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, season, undefined, "grass");
   blades.picture.side = FrontSide;
   const { banner, dispose: disposeBanner } = createBanner(name, biome.color);
   banner.position.set(...BANNER);
@@ -97,23 +112,19 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
   cave.receiveShadow = true;
   cave.position.set(...CAVE.position);
   cave.rotation.y = CAVE.rotation;
-  const pupil = { geometry: new SphereGeometry(0.03, 10, 8), material: new MeshBasicMaterial({ color: "#ffd873" }) };
-  const eyes = Array.from({ length: MOST_EYES * 2 }, (_, index) => {
-    const pair = Math.floor(index / 2);
-    const mesh = new Mesh(pupil.geometry, pupil.material);
-    const row = Math.floor(pair / 4);
-    mesh.position.set(0.22, 0.3 + row * 0.21 + (pair % 2) * 0.07, ((pair * 3) % 4 - 1.5) * 0.25 + (row % 2) * 0.08 + (index % 2 ? 0.048 : -0.048));
-    mesh.visible = false;
-    mesh.name = "eye";
-    cave.add(mesh);
-    return mesh;
-  });
   group.add(cave);
+  const eyes = createEyes(cave);
+  const cobble = snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), snow, "nest");
+  let nestStones: BufferGeometry | null = null;
+  /** The stones of the toads, by tree. */
+  const nests = new Map<string, { mesh: Mesh; since: number | null }>();
 
   const items = new Map<string, Item>();
   let trees: PlacedTree[] = [];
   let radius = 0;
   let caveCards = 0;
+  let caveIs = caveSize(0);
+  let shownAt: number | null = null;
   let settled = false;
   /** Where the next tree may stand, while the player is choosing. */
   let marked: Position[] = [];
@@ -139,9 +150,46 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     material.emissiveIntensity = 0.38;
   }
 
-  function fadeItem({ mesh, moving }: Pick<Item, "mesh" | "moving">) {
+  function fadeItem({ mesh, moving, crowd }: Pick<Item, "mesh" | "moving" | "crowd">) {
     mesh.visible = presence > 0;
     fadeMaterial(moving.picture, presence, true);
+    if (crowd) {
+      fadeMaterial(crowd.moving.picture, presence, true);
+    }
+  }
+
+  function lightItem({ moving, crowd, counted }: Pick<Item, "moving" | "crowd" | "counted">) {
+    light(moving.picture, counted);
+    if (crowd) {
+      light(crowd.moving.picture, counted);
+    }
+  }
+
+  /** A bat now and then hunts in the nearest swarm of gnats, and turns to where it flies. */
+  function hunt({ face, home, place, arrived, bornAt }: Item, target: Vector3, heading: number, now: number): number {
+    if (still || !arrived || bornAt === "waiting" || !face || !bats.has(face.species)) {
+      return heading;
+    }
+    const swarms = [...items.values()].filter((item) => item.face?.species === "gnat" && item.arrived).map(({ mesh }) => mesh.position);
+    const away = (swarm: Vector3) => Math.hypot(swarm.x - home[0], swarm.z - home[2]);
+    const swarm = swarms.reduce<Vector3 | null>((best, one) => (best && away(best) <= away(one) ? best : one), null);
+    if (!swarm) {
+      return heading;
+    }
+    const from = target.clone();
+    const placeAt = (time: number) => {
+      const { share, angle } = huntAt(place.seed, away(swarm), time);
+      const goal = new Vector3(swarm.x + Math.cos(angle) * 0.62, swarm.y + Math.sin(angle * 0.7) * 0.2, swarm.z + Math.sin(angle) * 0.62);
+      return { share, at: from.clone().lerp(goal, share).setY(from.y + (goal.y - from.y) * share + Math.sin(share * Math.PI) * 0.35) };
+    };
+    const time = (now - bornAt) / 1000;
+    const [here, next] = [placeAt(time), placeAt(time + 0.05)];
+    target.copy(here.at);
+    if (here.share === 0) {
+      return heading;
+    }
+    const turn = Math.atan2(here.at.z - next.at.z, next.at.x - here.at.x) - heading;
+    return heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, here.share * 5);
   }
 
   /** Puts an item where it is at this moment and returns whether its model is here. */
@@ -168,7 +216,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     const current = done && !still ? poseAt(motion, place, (now - item.bornAt) / 1000) : pose;
     const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
     const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up + hopOf(item.counted, now, place.seed), home[2] - current.out * sin + current.aside * cos);
-    let heading = rotation + current.turn;
+    let heading = hunt(item, target, rotation + current.turn, now);
     if (item.shift === "due") {
       const turn = mesh.rotation.y - heading;
       item.shift = { from: mesh.position.clone().sub(target), turn: Math.atan2(Math.sin(turn), Math.cos(turn)), since: now };
@@ -183,8 +231,12 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     mesh.position.copy(target);
     mesh.rotation.set(0, heading, current.tilt);
     mesh.scale.set(look.scale * across, look.scale * high, look.scale * across);
-    moving.pose(current);
+    moving.pose(current, look.spread);
     item.airborne = current.airborne;
+    if (item.crowd) {
+      const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : look.geometry;
+      item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended);
+    }
     return true;
   }
 
@@ -210,18 +262,48 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
       cave.geometry = model;
     }
     cave.position.y = CAVE.position[1] + hopOf("cave", now, 0);
-    eyes.forEach((mesh, index) => {
-      const pair = Math.floor(index / 2);
-      // Each pair blinks in its own rhythm.
-      const blink = still ? 1 : Math.abs(((now / 1000 + pair * 1.37) % (3.1 + pair * 0.43)) - 0.12) < 0.12 ? 0.1 : 1;
-      mesh.visible = model !== null && pair < caveCards;
-      mesh.scale.set(1, blink, 1);
-    });
+    const passed = Math.max(0, now - (shownAt ?? now));
+    shownAt = now;
+    const goal = caveSize(caveCards);
+    caveIs = settled || still || Math.abs(goal - caveIs) < 0.001 ? goal : caveIs + (goal - caveIs) * (1 - Math.exp((-3 * passed) / CAVE_GROWS));
+    cave.scale.setScalar(caveIs);
+    eyes.look(model ? caveCards : 0, caveIs, now, still);
+  }
+
+  /** Both stones come before the first toad does. */
+  function layNests() {
+    const homes = trees.filter(({ dwellers }) => dwellers.some(({ face }) => face.species === "common-toad"));
+    for (const [id, { mesh }] of nests) {
+      if (!homes.some((tree) => tree.id === id)) {
+        group.remove(mesh);
+        nests.delete(id);
+      }
+    }
+    for (const { id, position } of homes) {
+      if (!nests.has(id)) {
+        nestStones ??= nestShape();
+        const mesh = new Mesh(nestStones, cobble);
+        mesh.name = `nest-${id}`;
+        mesh.position.set(...position);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.visible = presence > 0;
+        group.add(mesh);
+        nests.set(id, { mesh, since: settled || still ? -Infinity : null });
+      }
+    }
+  }
+  function raiseNests(now: number) {
+    for (const nest of nests.values()) {
+      nest.since ??= now;
+      const left = 1 - Math.min(1, (now - nest.since) / NEST_MS);
+      nest.mesh.scale.setScalar(Math.max(0.001, 1 - left ** 3));
+    }
   }
 
   function add(key: string, face: CardFace | null, counted: ScoreGroup, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
     // A gust passes over the forest, so what stands further along bends a little later.
-    const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6, snow);
+    const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6, season, face?.species, counted === "trees" && face ? "tree" : "none");
     const mesh = new Mesh(waiting, moving.picture);
     mesh.name = key;
     mesh.customDepthMaterial = moving.shadow;
@@ -230,14 +312,16 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     mesh.rotation.order = "YZX";
     mesh.scale.setScalar(0.001);
     group.add(mesh);
-    light(moving.picture, counted);
-    fadeItem({ mesh, moving });
-    return { mesh, moving, key, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
+    const crowd = face && createCrowd(face.species, mesh);
+    lightItem({ moving, crowd, counted });
+    fadeItem({ mesh, moving, crowd });
+    return { mesh, moving, crowd, key, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
   }
 
   function remove(item: Item) {
     group.remove(item.mesh);
     item.moving.dispose();
+    item.crowd?.dispose();
     if (item.grass) {
       group.remove(item.grass.mesh);
       item.grass.mesh.geometry.dispose();
@@ -263,7 +347,9 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
 
   function placeDweller(tree: PlacedTree, { key, side, face, position, rotation, room }: PlacedDweller, isNewTree: boolean): Item {
     const place = { room, height: position[1], seed: seedOf(key) };
-    const home: Position = [tree.position[0] + position[0], position[1], tree.position[2] + position[2]];
+    // What grows all around the trunk stands where the tree does.
+    const [x, z] = encircles(face.species) ? [0, 0] : [position[0], position[2]];
+    const home: Position = [tree.position[0] + x, position[1], tree.position[2] + z];
     const item = items.get(key) ?? add(key, face, groupOfSide[side], motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
     // A newcomer on the same side makes the others move up.
     const moved = item.home.some((value, axis) => value !== home[axis]) || item.place.room.out !== room.out || item.place.room.aside !== room.aside;
@@ -296,8 +382,12 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     wanted.forEach((item, key) => items.set(key, item));
     caveCards = caveCount;
     paintMeadow();
+    layNests();
+    litter.show(trees, calm);
     radius = Math.max(reach, Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + MARGIN);
     ground.resize(radius);
+    rocks.show(trees, radius);
+    seasonGround.show({ trees, radius });
     bounds.scale.set(radius, 1, radius);
     bounds.updateMatrixWorld();
   }
@@ -306,12 +396,16 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
   function update(now: number, eye: Vector3, isTended: boolean) {
     if (isTended !== tended) {
       tended = isTended;
+      updatedAt = -Infinity;
       items.forEach(({ grass }) => {
         if (grass) {
           grass.mesh.visible = tended;
         }
       });
     }
+    // The season reaches an island whether or not anybody is near it.
+    litter.tend(tended);
+    seasonGround.update();
     if (!tended && !lit && now - updatedAt < IDLE_PACE && [...items.values()].every(({ arrived }) => arrived)) {
       return;
     }
@@ -329,16 +423,17 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
       paintMeadow();
     }
     showCave(now, eye);
+    raiseNests(now);
   }
 
-  /** Where a camera with this opening angle and shape sees the whole island, on the island's own map. */
-  function view(fov: number, aspect: number): View {
-    const places = [[0, 0, 0], CAVE.position, ...trees.map(({ position }) => position), ...marked] as Position[];
-    const xs = places.map((position) => position[0]);
-    const zs = places.map((position) => position[2]);
+  /** Where a camera with this opening angle and shape sees the whole island, on the island's own map turned by `turn`. */
+  function view(fov: number, aspect: number, turn = 0): View {
+    const places = ([[0, 0, 0], CAVE.position, ...trees.map(({ position }) => position), ...marked] as Position[]).map((position) => new Vector3(...position).applyAxisAngle(UP, turn));
+    const xs = places.map(({ x }) => x);
+    const zs = places.map(({ z }) => z);
     const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
     const center = new Vector3(middle(xs), 2.1, middle(zs));
-    const extent = Math.max(0, ...places.map(([x, , z]) => Math.hypot(x - center.x, z - center.z))) + 3;
+    const extent = Math.max(0, ...places.map(({ x, z }) => Math.hypot(x - center.x, z - center.z))) + 3;
     const slopeUp = Math.tan(((fov / 2) * Math.PI) / 180);
     // Seen from this angle the ground looks less than half as deep as it is wide.
     const distance = extent * 0.4 + Math.max(extent / (slopeUp * aspect), (extent * 0.45 + 2.6) / slopeUp);
@@ -381,7 +476,8 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     /** Points out what is being counted; null for nothing. */
     highlight(group: ScoreGroup | null) {
       lit = group && { group, since: null };
-      items.forEach(({ moving, counted }) => light(moving.picture, counted));
+      items.forEach(lightItem);
+      light(cobble, "below");
       light(rock, "cave");
       updatedAt = -Infinity;
     },
@@ -397,6 +493,9 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
       items.forEach(fadeItem);
       fadeTo(banner, share);
       fadeTo(cave, share);
+      nests.forEach(({ mesh }) => (mesh.visible = share > 0));
+      fadeMaterial(cobble, share);
+      litter.fade(share);
     },
     hideBanner() {
       banner.visible = false;
@@ -410,8 +509,12 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
       bounds.geometry.dispose();
       bounds.material.dispose();
       rock.dispose();
-      pupil.geometry.dispose();
-      pupil.material.dispose();
+      eyes.dispose();
+      rocks.dispose();
+      litter.dispose();
+      seasonGround.dispose();
+      nestStones?.dispose();
+      cobble.dispose();
     }
   };
 }

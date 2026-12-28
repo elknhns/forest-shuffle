@@ -1,10 +1,12 @@
 import Link from "next/link";
 import React from "react";
 
+import type { TreeSpecies } from "../../../game/engine/cards";
 import type { GameView, PlayerView } from "../../../game/engine/view";
 import { biomeOf } from "./forest-3d/biomes";
 import { MIDDLE } from "./forest-3d/middle";
 import { HandCount } from "./hand-count";
+import { SymbolCounts } from "./symbols";
 import styles from "./game-table.module.css";
 
 type TopBarProps = {
@@ -12,6 +14,8 @@ type TopBarProps = {
   /** A player, or `MIDDLE`. */
   visitedId: string;
   onVisit: (id: string) => void;
+  /** Tree symbols that matter for the card that is being played. */
+  lit?: TreeSpecies[];
   logOpen: boolean;
   onLog: () => void;
   /** Absent without a 3D picture. */
@@ -20,7 +24,7 @@ type TopBarProps = {
 };
 
 /** Everybody at the table. Pressing a name brings you to their island. */
-export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref }: TopBarProps) {
+export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, graphics, ref }: TopBarProps) {
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
@@ -58,6 +62,7 @@ export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref
         {graphics}
         <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>
       </div>
+      {visited && view.status === "active" ? <SymbolCounts forest={visited.forest} lit={lit} owner={visited.name} /> : null}
     </header>
   );
 }

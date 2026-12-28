@@ -2,6 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute } from "three";
 
 import { CAVE } from "../../../../game/engine/forest-layout";
 import type { Biome } from "./biomes";
+import { hash } from "./hash";
 import { noiseAt } from "./soil-noise";
 
 /** The grass one tree adds: a round patch, and a strip towards the nearest tree that was there before, or towards the cave. */
@@ -15,10 +16,6 @@ const BLADE_SPACING = 0.15;
 /** Trees within this distance of the cave bring the grass up to it. */
 const CAVE_REACH = 6.9;
 
-const hash = (x: number, y: number) => {
-  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
 /** Makes the edge ragged. Any stronger, and it opens bare specks where the grass is thin. */
 const wobble = (x: number, z: number) => Math.sin(x * 1.7 + z * 0.6) * 0.08 + Math.sin(z * 2.3 - x * 0.9) * 0.065 + Math.sin(x * 4.1 + z * 3.3) * 0.035;
 

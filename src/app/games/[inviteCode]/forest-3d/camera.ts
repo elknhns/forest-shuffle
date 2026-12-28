@@ -7,33 +7,23 @@ export const GLIDE_MS = 760;
 const FLIGHT_MS = 1850;
 /** To a scene and back: there has to be time left to watch. */
 const SCENE_MS = 1180;
-/** What lies this near to the middle of the canyon is the clearing, which is in no direction of its own. */
-const CENTRAL = 7;
-/** Two targets nearer to each other than this belong to the same island; it is far less than between neighbours. */
-const SAME_ISLAND = 0.6;
 const UP = new Vector3(0, 1, 0);
 
 export const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
 
-const isCentral = ({ target }: View) => Math.hypot(target.x, target.z) < CENTRAL;
-/** From the middle of the canyon to an island, or, for the clearing, to the side from which it is seen. */
-const sideOf = (view: View) => (isCentral(view) ? Math.atan2(view.position.x - view.target.x, view.position.z - view.target.z) : Math.atan2(view.target.x, view.target.z));
+const headingOf = ({ position, target }: View) => Math.atan2(position.x - target.x, position.z - target.z);
 
-/**
- * How far the camera turns around the canyon, so that it always looks at an island or the clearing on its way to
- * another one. Closer to something on the same island, or on the same side, it moves in a straight line.
- */
+/** How far the camera turns on its way. Every island is seen from the same side, so this is 0 unless the player looked around. */
 function turnBetween(from: View, to: View): number {
-  const angle = sideOf(to) - sideOf(from);
-  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
-  return Math.abs(turn) < SAME_ISLAND ? 0 : turn;
+  const angle = headingOf(to) - headingOf(from);
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 type RigOptions = { still: boolean; onMove: () => void };
 
 /** Moves the camera for the player, for a growing forest and for a scene, without them getting in each other's way. */
 export function createCameraRig(camera: PerspectiveCamera, controls: OrbitControls, { still, onMove }: RigOptions) {
-  let glide: { from: View; to: View; circling: boolean; duration: number; startedAt: number | null } | null = null;
+  let glide: { from: View; to: View; far: boolean; duration: number; startedAt: number | null } | null = null;
   let movedByPlayer = false;
   let moving = false;
   let reach = Infinity;
@@ -58,9 +48,10 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     moving = false;
   }
 
-  function go(to: View, circling: boolean, duration = circling ? FLIGHT_MS : GLIDE_MS) {
+  /** `far` is for the way to something else; a short glide does not cut it short. */
+  function go(to: View, far: boolean, duration = far ? FLIGHT_MS : GLIDE_MS) {
     if (!isAt(to, glide?.to ?? here())) {
-      glide = { from: here(), to, circling: circling || (glide?.circling ?? false), duration: Math.max(duration, glide?.circling && !circling ? glide.duration : 0), startedAt: null };
+      glide = { from: here(), to, far: far || (glide?.far ?? false), duration: Math.max(duration, glide?.far && !far ? glide.duration : 0), startedAt: null };
       onMove();
     }
   }
@@ -157,14 +148,15 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
       if (!glide) {
         return false;
       }
-      const { from, to, circling, duration } = glide;
+      const { from, to, duration } = glide;
       glide.startedAt ??= now;
       const progress = still ? 1 : Math.min(1, (now - glide.startedAt) / duration);
       const eased = smooth(progress);
-      const turn = circling ? turnBetween(from, to) : 0;
-      // The camera and what it looks at turn together, as if both stood on one turntable.
-      const step = (start: Vector3, end: Vector3) => start.clone().lerp(end.clone().applyAxisAngle(UP, -turn), eased).applyAxisAngle(UP, turn * eased);
-      place({ position: step(from.position, to.position), target: step(from.target, to.target) });
+      const turn = turnBetween(from, to);
+      // It floats straight to what it looks at next, and turns around that only as much as it has to.
+      const target = from.target.clone().lerp(to.target, eased);
+      const offset = from.position.clone().sub(from.target).lerp(to.position.clone().sub(to.target).applyAxisAngle(UP, -turn), eased);
+      place({ position: offset.applyAxisAngle(UP, turn * eased).add(target), target });
       if (progress === 1) {
         glide = null;
       }

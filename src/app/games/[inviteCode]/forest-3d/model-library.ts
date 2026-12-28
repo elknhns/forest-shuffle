@@ -4,10 +4,11 @@ import type { SpeciesId } from "../../../../game/engine/cards";
 import { flyingModelFor, modelFor, modelUrl, type Detail, type ModelName } from "./detailed/catalog";
 import { decodeModel } from "./detailed/model-file";
 import { modelGeometry } from "./models";
+import { encircles, ringOf } from "./plant-ring";
 import { scaleFor } from "./size";
 
 /** `scale` brings the model to its size in the forest. */
-export type Look = { geometry: BufferGeometry; smooth: boolean; scale: number };
+export type Look = { geometry: BufferGeometry; smooth: boolean; scale: number; /** Its wings are spread and have to be folded for a seat. */ spread?: boolean };
 
 type Entry = { geometry?: BufferGeometry; failed?: boolean; loading: Promise<void> };
 
@@ -81,9 +82,16 @@ export function lookOf(species: SpeciesId | null, cardKey: string, close: boolea
   const spread = airborne && species ? flyingModelFor(species) : null;
   const inFlight = spread && versionOf(spread, close, onLoaded);
   if (inFlight && inFlight !== "missing") {
-    return { geometry: inFlight, smooth: true, scale };
+    return { geometry: inFlight, smooth: true, scale, spread: true };
   }
-  return model === "missing" ? { geometry: modelGeometry(species), smooth: false, scale } : { geometry: model, smooth: true, scale };
+  const geometry = model === "missing" ? modelGeometry(species) : model;
+  return { geometry: species && encircles(species) ? ringOf(species, geometry, model === "missing" ? geometry : usual, scale) : geometry, smooth: model !== "missing", scale };
+}
+
+/** A small animal of which a card shows many, always in its simple version. */
+export function memberLook(name: ModelName, onLoaded: () => void): BufferGeometry | null {
+  const model = versionOf(name, false, onLoaded);
+  return model === "missing" ? null : model;
 }
 
 /** The cave, or null while it is on its way or when it could not be loaded. */

@@ -51,7 +51,8 @@ export const motions: Record<SpeciesId, Motion> = {
   mole: { kind: "stay" },
   "fire-salamander": walk(0.13, 0.1, { wriggle: 0.09 }),
   "pond-turtle": walk(0.08, 0.1),
-  "wood-ant": walk(0.14, 0.14, { many: true }),
+  /** The hill stays; its ants are a crowd of their own. */
+  "wood-ant": { kind: "sway", amount: 0 },
   "stag-beetle": walk(0.12, 0.17, { many: true }),
   "great-spotted-woodpecker": bird(5, false),
   chaffinch: bird(7, true),
@@ -97,14 +98,20 @@ export type Pose = {
   strideAt: number;
   flap: number;
   flapAt: number;
+  /** How far a bird holds its wings against its body, from 0 to 1. */
+  fold: number;
 };
 
 /** What a dweller may do: its room beside the tree, how high its place is, and a number from 0 to 1 that makes it differ from others. */
 export type Place = { room: { out: number; aside: number }; height: number; seed: number };
 
 const TAU = Math.PI * 2;
+/** Whoever sits on a stone hops down from it; from a branch nobody does. */
+const stoneOf = ({ height }: Place) => (height < 0.5 ? height : 0);
 /** With less room than this, it stays in its place. */
 const TOO_NARROW = 0.3;
+/** Rising from a seat and settling on it, and how long wings take to open or close there, in seconds. */
+const [LIFT, UNFOLD] = [0.65, 0.42];
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const ease = (value: number) => {
   const t = clamp(value);
@@ -113,7 +120,7 @@ const ease = (value: number) => {
 const vary = (seed: number, turn: number) => (Math.sin(seed * 91.7 + turn * 47.3) * 4375.85) % 1;
 const between = (low: number, high: number, seed: number, turn: number) => low + (high - low) * Math.abs(vary(seed, turn));
 
-const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0 };
+const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0, fold: 1 };
 
 /** A drop-shaped round: at 0 and 1 it is home, at 0.5 it is furthest away. */
 function round(progress: number, out: number, aside: number, side: number) {
@@ -169,7 +176,7 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
         return { ...resting, turn: from + (to - from) * ease(share) + glance, stride: motion.kind === "walk" ? Math.sin(share * Math.PI) * 0.45 : 0, strideAt: share * TAU * 1.5 };
       }
       if (step === 3) {
-        return { ...resting, ...round(0.5, out, aside, side), turn: round(0.5, out, aside, side).turn + glance };
+        return { ...resting, ...round(0.5, out, aside, side), up: motion.kind === "hop" ? -stoneOf(place) : 0, turn: round(0.5, out, aside, side).turn + glance };
       }
       const base = step === 2 ? 0 : 0.5;
       if (motion.kind === "walk") {
@@ -181,8 +188,9 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       const hops = Math.max(1, Math.round((half * speed) / motion.leap));
       const hop = Math.min(hops - 1, Math.floor(share * hops));
       const inHop = clamp((share * hops - hop - 0.3) / 0.7);
-      const at = round(base + (hop + ease(inHop)) / hops / 2, out, aside, side);
-      return { ...resting, ...at, turn: at.turn + glance, up: Math.sin(inHop * Math.PI) * motion.height, tilt: Math.sin(inHop * TAU) * 0.28 };
+      const progress = base + (hop + ease(inHop)) / hops / 2;
+      const at = round(progress, out, aside, side);
+      return { ...resting, ...at, turn: at.turn + glance, up: Math.sin(inHop * Math.PI) * motion.height - stoneOf(place) * ease((1 - Math.abs(progress * 2 - 1)) * hops), tilt: Math.sin(inHop * TAU) * 0.28 };
     }
     case "perch": {
       const flapAt = time * motion.flaps * TAU;
@@ -190,11 +198,16 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       const aside = room.aside * 1.3;
       const leg = (out + aside * 1.2) / motion.speed;
       const farUp = motion.lands ? -place.height + 0.02 : 0.45;
-      const { step, share, cycle } = stepAt([between(6, 16, seed, 1), 0.5, leg, motion.lands ? between(3, 7, seed, 2) : 0.001, leg, 0.5], time);
+      const durations = [between(6, 16, seed, 1), LIFT, leg, motion.lands ? between(3, 7, seed, 2) : 0.001, leg, LIFT];
+      const { step, share, cycle } = stepAt(durations, time);
+      const [since, left] = [share * durations[step], (1 - share) * durations[step]];
       const side = cycle % 2 ? -1 : 1;
-      // A sitting butterfly opens and closes its wings slowly.
-      const idle = motion.flutter > 0 ? { flap: 0.55, flapAt: time * 1.6 } : { flap: 0, flapAt: 0 };
-      const flying = { airborne: true, flap: 1, flapAt };
+      // A sitting butterfly opens and closes its wings slowly. They are flat whenever one rhythm gives way to the other.
+      const idle = motion.flutter > 0 ? { flap: 0.55 * ease(Math.min(since, left) / 0.8), flapAt: time * 1.6 } : { flap: 0, flapAt: 0 };
+      // The wings open before the first beat and close after the last one, at home and on the ground.
+      const fromSeat = step === 1 || (step === 4 && motion.lands) ? since : step === 5 || (step === 2 && motion.lands) ? left : UNFOLD;
+      const open = ease(fromSeat / UNFOLD);
+      const flying = { airborne: true, flap: open, flapAt, fold: 1 - open };
       if (step === 0) {
         return { ...resting, turn: glance * 2, ...idle };
       }
@@ -224,7 +237,7 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       };
     }
     case "hover": {
-      const flying = { airborne: true, flap: motion.flaps ? 1 : 0, flapAt: time * motion.flaps * TAU };
+      const flying = { airborne: true, flap: motion.flaps ? 1 : 0, flapAt: time * motion.flaps * TAU, fold: 0 };
       const bob = {
         up: Math.sin(time * 1.9 + seed * 6) * 0.07 + Math.sin(time * 5.3) * motion.flutter,
         aside: Math.sin(time * 1.3 + seed * 3) * 0.05 + Math.sin(time * 6.1) * motion.flutter * 0.6
@@ -244,6 +257,16 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       return { ...resting, out: at.out, aside: at.aside + bob.aside, up: bob.up + Math.sin(progress * Math.PI) * 0.25, turn: turn + glance, ...flying };
     }
   }
+}
+
+/** How often a bat visits a swarm of gnats, how fast it gets there, and how long it hunts in it, in seconds. */
+const HUNT = { every: [18, 38], speed: 2.4, least: 1.4, lasts: 4.5 };
+
+/** Where a bat is between its own place, at 0, and a swarm this far away, at 1. It turns around the swarm by `angle`. */
+export function huntAt(seed: number, distance: number, time: number): { share: number; angle: number } {
+  const way = Math.max(HUNT.least, distance / HUNT.speed);
+  const { step, share } = stepAt([between(HUNT.every[0], HUNT.every[1], seed, 5) * (0.35 + seed * 0.65), way, HUNT.lasts, way, between(4, 12, seed, 6)], time);
+  return { share: [0, ease(share), 1, 1 - ease(share), 0][step], angle: seed * TAU + time * 2.7 };
 }
 
 /** How something new comes into the forest: its pose, and its size across and upwards. */
@@ -281,7 +304,7 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
       if (motion.kind === "hop") {
         const hop = Math.min(4, Math.floor(walking * 5));
         const inHop = clamp((walking * 5 - hop - 0.2) / 0.8);
-        return { pose: { ...resting, out: far * (1 - (hop + ease(inHop)) / 5), up: Math.sin(inHop * Math.PI) * motion.height, tilt: Math.sin(inHop * TAU) * 0.28, turn }, across: size, high: size, done };
+        return { pose: { ...resting, out: far * (1 - (hop + ease(inHop)) / 5), up: Math.sin(inHop * Math.PI) * motion.height - stoneOf(place) * (hop < 4 ? 1 : 1 - ease(inHop)), tilt: Math.sin(inHop * TAU) * 0.28, turn }, across: size, high: size, done };
       }
       return { pose: { ...resting, out: far * (1 - ease(walking)), turn, stride: progress < 0.75 ? Math.sin(walking * Math.PI) : Math.sin(turning * Math.PI) * 0.45, strideAt: progress * 18 }, across: size, high: size, done };
     }
@@ -291,6 +314,7 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
       const left = 1 - near;
       const size = Math.max(0.001, ease(progress / 0.2));
       const at = poseAt(motion, place, 0);
+      const open = motion.kind === "perch" ? 1 - ease((progress - 0.8) / 0.2) : 1;
       return {
         pose: {
           ...at,
@@ -299,8 +323,9 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
           up: at.up + 1.6 * left ** 1.5 + (motion.kind === "perch" ? 0.12 * (1 - ease((progress - 0.8) / 0.2)) : 0),
           turn: Math.PI + Math.PI * turning,
           airborne: true,
-          flap: motion.flaps ? 1 : 0,
-          flapAt: time * motion.flaps * TAU
+          flap: motion.flaps ? open : 0,
+          flapAt: time * motion.flaps * TAU,
+          fold: 1 - open
         },
         across: size,
         high: size,

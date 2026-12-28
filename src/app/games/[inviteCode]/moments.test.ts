@@ -4,7 +4,7 @@ import { applyAction, createGame } from "../../../game/engine/engine";
 import type { EventView } from "../../../game/engine/events";
 import { cardPicker, seededRandom, someAction, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame, type GameView } from "../../../game/engine/view";
-import { landingMs, sceneMs } from "../../../game/scene-time";
+import { landingMs, sceneMs, TENSE } from "../../../game/scene-time";
 import { describe, queueFor, viewBefore } from "./moments";
 
 const pick = cardPicker();
@@ -154,6 +154,17 @@ suite("the words for a moment", () => {
     expect(describe(draw(9, "budi", "time"), base)).toBe(`Time is up. ${name} takes 1 card from the deck`);
     expect(describe(event(9, { type: "reveal", cardId: oak }), base)).toBe("Oak joins the clearing from the deck");
     expect(describe(event(9, { type: "clear", cards: [oak, birch] }), base)).toBe("The clearing is full, so its 2 cards leave the game");
+  });
+
+  it("gives no hint while a card may be the last winter, and takes its time", () => {
+    const tense = (cards: number, more: object = {}) => event(9, { type: "draw", cause: "turn", tense: true, cards: Array.from({ length: cards }, () => ({ cardId: null, from: "deck" as const })), ...more });
+    const twoCards = `${name} turns over 2 cards from the deck`;
+    expect(describe(tense(2), base)).toBe(twoCards);
+    expect(describe(tense(1, { waiting: 1 }), base)).toBe(twoCards);
+    expect(describe(event(9, { type: "winter", stage: 3, waiting: 1 }), base)).toBe(twoCards);
+    expect(sceneMs(tense(1), false) - sceneMs(draw(9), false)).toBe(TENSE.trembleMs + TENSE.flipMs);
+    const step = (cards: number) => sceneMs(tense(cards), false) - sceneMs(tense(cards - 1), false);
+    expect(step(4)).toBeLessThan(step(3));
   });
 
   it("gives the storm the most time, and less to whoever wants no motion", () => {

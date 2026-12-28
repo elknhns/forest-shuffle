@@ -1,5 +1,5 @@
 import { baseCards, cardFace, earnsBonus, getCard, getSpecies, sides, winterCardIds, type Ability, type Card, type Side, type Tag } from "./cards";
-import { record, type DrawnCard } from "./events";
+import { record, type DrawCause, type DrawnCard } from "./events";
 import { canOccupy, countSpecies, countTag, dwellersIn, hasTag } from "./forest";
 import { openSpots, spotsOf } from "./forest-spots";
 import {
@@ -109,10 +109,7 @@ export function runOutOfTime(previous: GameState): GameState {
   log(state, "ran out of time");
 
   if (state.steps.length === 0) {
-    const cards = [...(state.drawn ?? []), ...takeFromDeck(state, state.drawing ? 1 : 2)];
-    if (cards.length > 0 && state.status === "active") {
-      record(state, { type: "draw", cause: "time", cards });
-    }
+    takeFromDeck(state, state.drawing ? 1 : 2, "time", state.drawn);
   }
   while (state.status === "active" && state.steps.length > 0) {
     if (state.steps[0].type === "play") {
@@ -170,11 +167,10 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
     taken.push({ cardId, from: "clearing" });
     log(state, `took ${describeCard(cardId)} from the clearing`);
   }
-  taken.push(...takeFromDeck(state, action.from.length - open.length));
+  takeFromDeck(state, action.from.length - open.length, "turn", taken);
   if (state.status !== "active") {
     return;
   }
-  record(state, { type: "draw", cause: "turn", cards: taken });
   if (action.from.length < count) {
     state.drawing = true;
   } else {
@@ -182,8 +178,20 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
   }
 }
 
-/** Takes the top card. Winter cards are set aside and replaced; the third one ends the game. */
-function takeTopCard(state: GameState): string | null {
+/** From the second winter card on, any card may be the one that ends the game. */
+const tension = ({ winterCards }: GameState): { tense?: true } => (winterCards === winterCardIds.length - 1 ? { tense: true } : {});
+
+/** `wanted` cards were still to be drawn, but the deck may hold fewer. */
+const waitingFor = (state: GameState, wanted: number): { waiting?: number } => {
+  const waiting = tension(state).tense ? Math.min(wanted, state.deck.length) : 0;
+  return waiting > 0 ? { waiting } : {};
+};
+
+/**
+ * Takes the top card. Winter cards are set aside and replaced; the third one ends the game. `onWinter` runs before each of them counts,
+ * and `after` is how many cards were to be drawn after this one.
+ */
+function takeTopCard(state: GameState, onWinter?: () => void, after = 0): string | null {
   for (;;) {
     const cardId = state.deck.shift();
     if (cardId === undefined) {
@@ -194,9 +202,11 @@ function takeTopCard(state: GameState): string | null {
       return cardId;
     }
 
+    onWinter?.();
+    const waiting = waitingFor(state, after);
     state.winterCards += 1;
     log(state, `revealed winter card ${state.winterCards} of 3`);
-    record(state, { type: "winter", stage: state.winterCards });
+    record(state, { type: "winter", stage: state.winterCards, ...waiting });
     if (state.winterCards === winterCardIds.length) {
       finishGame(state);
       return null;
@@ -212,29 +222,34 @@ function finishGame(state: GameState): void {
   delete state.drawn;
 }
 
-/** An effect that draws cards. */
-function drawCards(state: GameState, count: number): void {
-  const cards = takeFromDeck(state, count);
-  if (cards.length > 0 && state.status === "active") {
-    record(state, { type: "draw", cause: "effect", cards });
-  }
-}
-
-function takeFromDeck(state: GameState, count: number): DrawnCard[] {
+/** Draws for the current player and lets everybody watch it, together with what they had `taken` before. */
+function takeFromDeck(state: GameState, count: number, cause: DrawCause, taken: DrawnCard[] = []): void {
   const player = currentPlayer(state);
-  const drawn: DrawnCard[] = [];
-  while (drawn.length < count && player.hand.length < HAND_LIMIT) {
-    const cardId = takeTopCard(state);
+  let drawn = 0;
+  let unseen = [...taken];
+  // What came before a winter card is watched before it, also when that card ends the game.
+  const show = (waiting: { waiting?: number } = {}) => {
+    if (unseen.length > 0) {
+      const isTense = waiting.waiting !== undefined || unseen.some(({ from }) => from === "deck");
+      record(state, { type: "draw", cause, cards: unseen, ...(isTense ? tension(state) : {}), ...waiting });
+      unseen = [];
+    }
+  };
+  while (drawn < count && player.hand.length < HAND_LIMIT) {
+    // The winter card itself has left the deck by now, but it is one of those everybody waits for.
+    const left = Math.min(count - drawn, HAND_LIMIT - player.hand.length);
+    const cardId = takeTopCard(state, () => show(tension(state).tense ? { waiting: 1 + (waitingFor(state, left - 1).waiting ?? 0) } : {}), left - 1);
     if (cardId === null) {
       break;
     }
     player.hand.push(cardId);
-    drawn.push({ cardId, from: "deck" });
+    unseen.push({ cardId, from: "deck" });
+    drawn += 1;
   }
-  if (drawn.length > 0) {
-    log(state, `drew ${drawn.length} card${drawn.length === 1 ? "" : "s"} from the deck`);
+  show();
+  if (drawn > 0) {
+    log(state, `drew ${drawn} card${drawn === 1 ? "" : "s"} from the deck`);
   }
-  return drawn;
 }
 
 // --- Playing cards -----------------------------------------------------------
@@ -392,7 +407,7 @@ function resolveSteps(state: GameState): void {
       const cardId = takeTopCard(state);
       if (cardId !== null) {
         state.clearing.push(cardId);
-        record(state, { type: "reveal", cardId });
+        record(state, { type: "reveal", cardId, ...tension(state) });
       }
     } else if (step.type === "play") {
       state.steps.unshift(...step.deferred);
@@ -409,10 +424,10 @@ function resolveAbility(state: GameState, ability: Ability): Step | null {
   const player = currentPlayer(state);
   switch (ability.type) {
     case "draw":
-      drawCards(state, ability.count);
+      takeFromDeck(state, ability.count, "effect");
       return null;
     case "draw-per":
-      drawCards(state, ability.per === "deer" ? countTag(player.forest, "deer") : countSpecies(player.forest, ability.per));
+      takeFromDeck(state, ability.per === "deer" ? countTag(player.forest, "deer") : countSpecies(player.forest, ability.per), "effect");
       return null;
     case "extra-turn":
       state.extraTurns += 1;

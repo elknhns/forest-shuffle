@@ -12,7 +12,7 @@ import type { ForestWorld } from "./forest-3d/world";
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/games/MOSS42" }));
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { lookDown: vi.fn(), overview: vi.fn(), melt: vi.fn(), highlight: vi.fn() };
+const world = { lookDown: vi.fn(), overview: vi.fn(), bloom: vi.fn(), highlight: vi.fn() };
 const counted = vi.fn();
 const boards = vi.fn();
 beforeEach(() => {
@@ -42,7 +42,7 @@ describe("FinalCount", () => {
   it("counts every group, then shows the winner's island without snow, then the table", () => {
     render(<Count />);
     expect(world.overview).toHaveBeenLastCalledWith("all");
-    expect(world.melt).toHaveBeenLastCalledWith(null);
+    expect(world.bloom).toHaveBeenLastCalledWith(null);
     after(6);
     expect(heading()).toBe("Trees");
     expect(world.highlight).toHaveBeenLastCalledWith("trees", { "seat-0": "+5", "seat-1": "+0" });
@@ -52,7 +52,7 @@ describe("FinalCount", () => {
     expect(heading()).toBe("Ana wins");
     expect(screen.getByText("5 points, 5 ahead of Budi")).toBeTruthy();
     expect(world.overview).toHaveBeenLastCalledWith({ islandId: "seat-0" });
-    expect(world.melt).toHaveBeenLastCalledWith(["seat-0"]);
+    expect(world.bloom).toHaveBeenLastCalledWith(["seat-0"]);
     expect(counted).not.toHaveBeenCalled();
     after(4);
     expect(table()).toBeTruthy();
@@ -80,18 +80,18 @@ describe("FinalCount", () => {
     expect(table()).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
     expect(table()).toBeNull();
-    expect(world.melt).toHaveBeenLastCalledWith(null);
+    expect(world.bloom).toHaveBeenLastCalledWith(null);
     after(3);
     expect(heading()).toBe("Cave");
   });
 
-  it("draws empty bars when nobody scored, and melts the islands of everybody who shares the win", () => {
+  it("draws empty bars when nobody scored, and brings spring to everybody who shares the win", () => {
     const { container } = render(<Count view={level} />);
     after(20);
     expect(container.innerHTML).not.toContain("NaN");
     expect(heading()).toBe("Ana and Budi win");
     expect(world.overview).toHaveBeenLastCalledWith("all");
-    expect(world.melt).toHaveBeenLastCalledWith(["seat-0", "seat-1"]);
+    expect(world.bloom).toHaveBeenLastCalledWith(["seat-0", "seat-1"]);
   });
 
   it("waits for somebody who looks away", () => {

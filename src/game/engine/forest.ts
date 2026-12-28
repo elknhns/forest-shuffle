@@ -33,6 +33,12 @@ export function countTag(forest: ForestTree[], tag: Tag): number {
   return dwellersIn(forest).filter((dweller) => hasTag(dweller.face, tag)).length;
 }
 
+/** The trees and dwellers of a forest that show this tree symbol. The view hides the card of a sapling, the state marks it. */
+export function countSymbol(forest: Array<Pick<ForestTree, "slots"> & { cardId: string | null; sapling?: boolean }>, symbol: TreeSpecies): number {
+  const shows = (cardId: string, as: "tree" | Side) => cardFace(getCard(cardId), as)?.symbol === symbol;
+  return forest.reduce((sum, { cardId, sapling, slots }) => sum + (cardId && !sapling && shows(cardId, "tree") ? 1 : 0) + sides.flatMap((side) => slots[side].filter((dweller) => shows(dweller, side))).length, 0);
+}
+
 export function canOccupy(tree: Pick<ForestTree, "slots">, side: Side, incoming: SpeciesId): boolean {
   const occupants = tree.slots[side];
   if (occupants.length === 0) {

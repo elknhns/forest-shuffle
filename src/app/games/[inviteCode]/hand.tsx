@@ -14,6 +14,8 @@ type HandProps = {
   /** Cards that lie on the table for now, but still belong to the player. */
   laidOut: string[];
   roleOf: (cardId: string) => HandRole;
+  /** While an effect allows only some cards, the parts of this one that it allows. */
+  allowed?: (cardId: string) => string[];
   enabled: boolean;
   onSelect: (cardId: string) => void;
   /** The card that is in the air at the moment. */
@@ -28,7 +30,7 @@ type HandProps = {
 const PULL_PX = 8;
 
 /** The player's cards, fanned out at the bottom wherever the camera is. */
-export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loose, onDrag }: HandProps) {
+export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulledId, loose, onDrag }: HandProps) {
   const held = cards.filter((cardId) => !laidOut.includes(cardId));
   const section = useRef<HTMLElement>(null);
   const pull = useRef<{ cardId: string; x: number; y: number; mouse: boolean; pulled: boolean } | null>(null);
@@ -81,10 +83,11 @@ export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loos
       <HandCount count={cards.length} limit={HAND_LIMIT} />
       {held.map((cardId, index) => {
         const role = roleOf(cardId);
+        const parts = allowed?.(cardId);
         return (
           <button
             aria-disabled={!enabled}
-            aria-label={`${cardName(cardId)}${role ? `, ${role}` : ""}`}
+            aria-label={`${cardName(cardId)}${role ? `, ${role}` : ""}${parts?.length === 0 ? ", not allowed now" : ""}`}
             aria-pressed={role !== null}
             className={styles.card}
             data-card={cardId}
@@ -108,7 +111,7 @@ export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loos
             title={cardName(cardId)}
             type="button"
           >
-            <CardArt cardId={cardId} />
+            <CardArt cardId={cardId} playable={parts} />
             {role ? <span className={styles.role}>{role}</span> : null}
           </button>
         );

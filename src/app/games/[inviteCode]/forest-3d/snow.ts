@@ -61,3 +61,32 @@ export function createCover() {
     }
   };
 }
+
+/** How much of the leaves on the ground is left after so many winter cards, and how high the hills of snow are. */
+const litterLeft = [1, 0.4, 0, 0] as const;
+const driftsAt = [0, 0, 0, 1] as const;
+
+/** Everything a season does to one island; all of it spreads like the snow. */
+export function createSeason() {
+  const covers = { snow: createCover(), litter: createCover(), drifts: createCover(), spring: createCover() };
+  const all = Object.values(covers);
+  return {
+    snow: covers.snow.snow,
+    litter: covers.litter.snow,
+    drifts: covers.drifts.snow,
+    /** 1 when the forest of a winner is in bloom. */
+    spring: covers.spring.snow,
+    /** `stage` is the number of winter cards; `blooms` ends every winter. */
+    turn(stage: number, blooms: boolean, far: number, calm: boolean) {
+      covers.snow.turn(blooms ? 0 : snowDepth[stage], far, calm);
+      covers.litter.turn(blooms ? 0 : litterLeft[stage], far, calm);
+      covers.drifts.turn(blooms ? 0 : driftsAt[stage], far, calm);
+      covers.spring.turn(blooms ? 1 : 0, far, calm);
+    },
+    isTurning: () => all.some((cover) => cover.isTurning()),
+    update(now: number) {
+      all.forEach((cover) => cover.update(now));
+    }
+  };
+}
+export type Season = ReturnType<typeof createSeason>;

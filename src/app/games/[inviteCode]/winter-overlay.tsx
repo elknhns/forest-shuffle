@@ -1,6 +1,7 @@
 import React from "react";
 
 import { winterTexts } from "./moments";
+import { blizzardAfterMs } from "../../../game/scene-time";
 import styles from "./winter-overlay.module.css";
 
 const STREAKS = 44;
@@ -23,7 +24,7 @@ export function WinterOverlay({ stage, still }: WinterOverlayProps) {
   }
   const blizzard = stage === 3;
   return (
-    <div className={blizzard ? styles.blizzard : styles.announcement} data-still={still} key={stage} role="status">
+    <div className={blizzard ? styles.blizzard : styles.announcement} data-still={still} key={stage} role="status" style={{ "--after": `${blizzard ? blizzardAfterMs(still) : 0}ms` } as React.CSSProperties}>
       {blizzard && !still
         ? Array.from({ length: STREAKS }, (_, index) => (
             <i

@@ -1,3 +1,4 @@
+import { birdBodies } from "./bird-bodies";
 import type { BufferGeometry } from "three";
 
 import { bird, type Bird } from "./bird";
@@ -10,10 +11,7 @@ const band = (value: number, low: number, high: number, soft: number) => smooths
 const bars = (along: number, times: number, share = 0) => smoothstep(share, share + 0.35, Math.sin(along * times * Math.PI * 2));
 
 const woodpecker: Bird = {
-  scale: 1.22,
-  rump: [-0.11, 0.27, 0.1],
-  chest: [0.02, 0.42, 0.135],
-  head: [0.1, 0.63, 0.098],
+  ...birdBodies["great-spotted-woodpecker"],
   color: "#efe6d6",
   headColor: "#1b1a1c",
   paint: (color, [x, y, z], [nx, ny]) => {
@@ -45,10 +43,7 @@ const woodpecker: Bird = {
 };
 
 const chaffinch: Bird = {
-  scale: 0.98,
-  rump: [-0.16, 0.27, 0.095],
-  chest: [0.03, 0.34, 0.14],
-  head: [0.13, 0.53, 0.094],
+  ...birdBodies["chaffinch"],
   color: "#cf8468",
   headColor: "#6f8798",
   paint: (color, [x, y], [nx, ny]) => {
@@ -80,10 +75,7 @@ const chaffinch: Bird = {
 };
 
 const bullfinch: Bird = {
-  scale: 1.02,
-  rump: [-0.16, 0.27, 0.1],
-  chest: [0.03, 0.34, 0.165],
-  head: [0.12, 0.53, 0.108],
+  ...birdBodies["bullfinch"],
   neck: 0.95,
   color: "#d9513e",
   headColor: "#d9513e",
@@ -109,10 +101,7 @@ const bullfinch: Bird = {
 };
 
 const tawnyOwl: Bird = {
-  scale: 1.38,
-  rump: [-0.07, 0.24, 0.14],
-  chest: [0.02, 0.39, 0.175],
-  head: [0.05, 0.64, 0.15],
+  ...birdBodies["tawny-owl"],
   neck: 1,
   color: "#a87f55",
   headColor: "#97704a",
@@ -153,10 +142,7 @@ const tawnyOwl: Bird = {
 };
 
 const jay: Bird = {
-  scale: 1.32,
-  rump: [-0.16, 0.27, 0.1],
-  chest: [0.04, 0.35, 0.138],
-  head: [0.15, 0.55, 0.096],
+  ...birdBodies["eurasian-jay"],
   color: "#bd8d78",
   headColor: "#bd8d78",
   paint: (color, [x, y, z], [nx, ny]) => {
@@ -189,10 +175,7 @@ const jay: Bird = {
 };
 
 const goshawk: Bird = {
-  scale: 1.5,
-  rump: [-0.12, 0.29, 0.115],
-  chest: [0.03, 0.42, 0.155],
-  head: [0.11, 0.64, 0.094],
+  ...birdBodies["goshawk"],
   neck: 0.9,
   color: "#e9e6df",
   headColor: "#4b5661",
