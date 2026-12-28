@@ -172,6 +172,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const middle = showcase ? null : createMiddleIsland(scene, centreSnow.snow, requestRender);
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let focusId: string | null = null;
+  /** The forest behind the clearing, from which the camera backed away. */
+  let behindMiddle: string | null = null;
   let above = false;
   let ownId = "";
   let marked: number[] | null = null;
@@ -343,7 +345,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       const radius = visited?.radius() ?? MIDDLE_RADIUS;
       const { position } = (visited ?? middle!).group;
       sun.target.position.copy(position);
-      sun.position.copy(position).add(new Vector3(-radius, radius * 1.4 + 6, radius));
+      sun.position.copy(position).add(new Vector3(-radius, radius * 1.4 + 6, radius).applyAxisAngle(new Vector3(0, 1, 0), berths.get(ownId)?.berth.rotation ?? 0));
       Object.assign(sun.shadow.camera, { left: -radius - 2, right: radius + 2, top: radius + 4, bottom: -radius - 2, near: 0.1, far: radius * 5 + 20 });
       sun.shadow.camera.updateProjectionMatrix();
       shadowsAt = -Infinity;
@@ -367,6 +369,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     weather(now);
     flying.update(now, camera);
     sway(now);
+    middle?.showSign(seesMiddle());
     for (const [id, { island }] of berths) {
       const eye = island.group.worldToLocal(camera.position.clone());
       island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
@@ -404,6 +407,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   function show(forests: ShownForest[], visitedId: string, homeId = visitedId) {
     const isFirst = berths.size === 0;
     const flies = !isFirst && focusId !== visitedId;
+    const cameFrom = focusId;
     focusId = visitedId;
     for (const [id, { name, island }] of berths) {
       // A new name needs a new banner.
@@ -443,14 +447,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       berths.set(id, { name, points: forests[seat].points ?? null, island, cover: covers[seat], berth, drift: moves ? { x: group.position.x, z: group.position.z, since: null } : null });
       group.updateMatrixWorld();
     });
+    ownId = berths.has(homeId) ? homeId : forests[0].id;
     lightUp();
     if (showcase) {
       requestRender();
       return;
     }
 
-    ownId = berths.has(homeId) ? homeId : forests[0].id;
-    middle?.turn(berths.get(ownId)?.berth.rotation ?? 0);
+    if (visitedId === MIDDLE && cameFrom !== MIDDLE && !seesMiddle()) {
+      behindMiddle = cameFrom;
+    }
+    turnMiddle();
     rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
     const goal = viewOf(visitedId);
     if (isFirst) {
@@ -463,6 +470,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     // The ground may have moved to make room for what was planted.
     hold();
     requestRender();
+  }
+
+  const seesMiddle = () => Math.hypot(controls.target.x, controls.target.z) < MIDDLE_RADIUS;
+
+  /** The cards face whoever backs away from a forest; they never turn before the eyes of a player. */
+  function turnMiddle() {
+    middle?.turn((berths.get(behindMiddle ?? "") ?? berths.get(ownId))?.berth.rotation ?? 0);
   }
 
   /** Keeps the camera with what everybody watches, wherever that is by now. */
@@ -478,7 +492,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   function viewOfAll(): View {
     const { fov, aspect } = opening();
     const slopeUp = Math.tan((fov * Math.PI) / 360);
-    const turned = (x: number, y: number, z: number) => new Vector3(x, y, z).normalize().applyAxisAngle(new Vector3(0, 1, 0), berths.get(ownId)?.berth.rotation ?? 0);
+    const turned = (x: number, y: number, z: number) => new Vector3(x, y, z).normalize().applyAxisAngle(new Vector3(0, 1, 0), (berths.get(ownId)?.berth.rotation ?? 0) + Math.PI);
     const [back, right] = [turned(0, 0.8, 1), turned(1, 0, 0)];
     const up = back.clone().cross(right);
     const corners = [...berths.values()].flatMap(({ berth, island }) =>
@@ -807,6 +821,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       if (!above) {
         staged = next;
         middle?.settle();
+        if (isInMiddle(next.event) && focusId !== MIDDLE && !seesMiddle()) {
+          behindMiddle = next.islandId;
+          turnMiddle();
+        }
         rig.lock(goalOf(next));
         if (!still) {
           sendCards(next);

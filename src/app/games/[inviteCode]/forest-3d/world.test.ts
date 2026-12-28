@@ -299,13 +299,14 @@ describe("the islands of all players", () => {
   /** Where the camera is as the owner of this tree's island sees it. */
   const cameraFrom = (tree: string) => islandOf(tree).worldToLocal((drawn.camera as PerspectiveCamera).position.clone());
 
-  it("shows everyone at once, facing outwards, and starts before the visited one", () => {
+  it("shows everyone at once, facing the clearing, and starts before the visited one", () => {
     start();
     world.show(table(), "ana");
     draw(2000);
     expect(islandOf("a0").position.distanceTo(islandOf("b0").position)).toBeGreaterThan(25);
     expect(cameraFrom("a0").z).toBeGreaterThan(5);
-    expect(cameraFrom("b0").z).toBeLessThan(-20);
+    // Over the clearing, so every other forest is seen from its front as well.
+    expect(cameraFrom("b0").z).toBeGreaterThan(5);
   });
 
   it("lets only the visited forest grow when the view opens", () => {
@@ -316,7 +317,7 @@ describe("the islands of all players", () => {
     expect(find("b0")!.scale.y).toBe(1);
   });
 
-  it("flies around the canyon to another island, also after the player moved the camera", () => {
+  it("turns to another island, also after the player moved the camera", () => {
     start();
     world.show(table(), "ana");
     draw(100);
@@ -325,7 +326,7 @@ describe("the islands of all players", () => {
     world.show(table(), "budi");
     draw(1100);
     const halfway = (drawn.camera as PerspectiveCamera).position;
-    expect(Math.hypot(halfway.x, halfway.z)).toBeGreaterThan(20);
+    expect(Math.hypot(halfway.x, halfway.z)).toBeLessThan(islandOf("a0").position.length());
     draw(2000);
     expect(cameraFrom("b0").distanceTo(before)).toBeLessThan(0.01);
   });
@@ -440,12 +441,8 @@ describe("the middle island", () => {
     }
   };
 
-  it("is reached by clicking it, and then gives its cards", () => {
+  it("gives its cards", () => {
     open();
-    click(seen(`clearing-${oak}`));
-    expect(onVisit).toHaveBeenCalledWith(MIDDLE);
-    expect(onTake).not.toHaveBeenCalled();
-
     world.show(forests, MIDDLE);
     draw(3000);
     click(seen(`clearing-${beech}`));
@@ -470,18 +467,36 @@ describe("the middle island", () => {
     expect(position.distanceTo(before)).toBeLessThan(0.01);
   });
 
-  it("turns its cards towards the player's own island", () => {
+  /** How straight the camera stands behind the cards, seen from the forest behind them: 1 is exactly. */
+  const behind = (x: number, z: number) => {
+    const { position } = drawn.camera as PerspectiveCamera;
+    const card = find(`clearing-${oak}`)!;
+    const top = new Vector3(0, 1, 0).transformDirection(card.matrixWorld).setY(0).normalize();
+    const forest = new Vector3(x, 0, z).normalize();
+    return Math.min(top.dot(forest), -position.clone().setY(0).normalize().dot(forest));
+  };
+
+  it("lies before whichever forest the camera backs away from", () => {
     open();
-    const facing = (home: string) => {
-      world.show(forests, "ana", home);
-      draw(2000);
-      const [middle, island] = [find(MIDDLE)!, find(`clearing-${oak}`)!];
-      const front = new Vector3(0, 0, 1).transformDirection(island.matrixWorld).setY(0).normalize();
-      const berth = home === "ana" ? find("t0")!.parent!.position : find("t0")!.parent!.position.clone().negate();
-      return front.dot(berth.clone().sub(middle.position).setY(0).normalize());
-    };
-    expect(facing("ana")).toBeGreaterThan(0.9);
-    expect(facing("budi")).toBeGreaterThan(0.9);
+    const { x, z } = find("t0")!.parent!.position;
+    world.show(forests, MIDDLE, "ana");
+    draw(3000);
+    expect(behind(x, z)).toBeGreaterThan(0.99);
+    world.show(forests, "budi", "ana");
+    draw(3000);
+    world.show(forests, MIDDLE, "ana");
+    draw(3000);
+    expect(behind(-x, -z)).toBeGreaterThan(0.99);
+  });
+
+  it("does not turn while the player looks at it", () => {
+    open();
+    const { x, z } = find("t0")!.parent!.position;
+    world.show(forests, MIDDLE, "ana");
+    draw(3000);
+    void world.watch({ event: { type: "clear", id: 1, version: 1, playerId: "budi", cards: [oak] }, islandId: "budi", spot: null }, 10);
+    draw(2000);
+    expect(behind(x, z)).toBeGreaterThan(0.99);
   });
 
   it("finds the open spot nearest to the pointer, and none beyond the ground", () => {

@@ -20,7 +20,8 @@ import { GraphicsButton } from "./graphics-panel";
 import { Hand, type DragPhase, type DragPoint, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
 import { describe } from "./moments";
-import { bonusNote, nextDecision, PlayOptions } from "./play-panel";
+import { isOverPayment, PaymentZone } from "./payment-zone";
+import { missesBonus, nextDecision, PlayOptions } from "./play-panel";
 import { ShownCards } from "./shown-cards";
 import { TopBar } from "./top-bar";
 import { TurnClock } from "./turn-clock";
@@ -28,8 +29,8 @@ import type { Game } from "./use-game";
 import { useInsets } from "./use-insets";
 
 type Draft = { cardId: string; turn: number; option: PlayOption | null; treeId: string | null; spot: number | null; payment: string[] };
-/** A card on its way from the hand to the ground. */
-type Dragged = { cardId: string; x: number; y: number; spot: number | null };
+/** A card on its way from the hand to the ground, or to the cards that pay. */
+type Dragged = { cardId: string; x: number; y: number; spot: number | null; paying: boolean };
 
 /** What the 3D world tells whoever plays in it. */
 export type SceneHandlers = { onInspect?: (faces: CardFace[]) => void; onTake?: (card: "deck" | string) => void; onSpot?: (spot: number) => void };
@@ -117,7 +118,9 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   }, [canPlay, chosen, view]);
   const caveCards = choosingCave ? chosenForCave.filter((cardId) => view.hand.includes(cardId)) : [];
   const decision = draft && nextDecision(draft);
-  const bonus = draft && bonusNote(draft);
+  /** The card can be paid as soon as it is clear where it goes. */
+  const bill = !watching && draft?.option && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId) ? draft.option : null;
+  const owes = bill !== null && draft !== null && draft.payment.length < bill.cost;
   const besideTree = Boolean(draft?.option?.treeIds);
   const showingCards = !hasPicture || (wantsCards ?? besideTree);
   useEffect(() => {
@@ -132,20 +135,22 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
       setPulled(null);
     }
   }, [dragged, pulled]);
+  /** Only a card that is to be planted looks for a place in the forest. */
+  const planting = dragged?.paying ? null : dragged;
   /** Where a tree may go right now: for the card in the air, or for the one being prepared. */
   const plantable = useMemo(() => {
-    const cardId = dragged?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
+    const cardId = planting?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
     return cardId === null ? null : (playOptions(view, cardId).find(({ spots, blocked }) => spots && !blocked)?.spots ?? null);
-  }, [dragged?.cardId, draft, view]);
+  }, [planting?.cardId, draft, view]);
   /** The trees beside which the card in the air may be dropped, by the spot on which they stand. */
   const welcoming = useMemo(() => {
     const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
-    const open = dragged ? playOptions(view, dragged.cardId).filter(({ blocked }) => !blocked) : [];
+    const open = planting ? playOptions(view, planting.cardId).filter(({ blocked }) => !blocked) : [];
     return new Map(spotsOf(forest).flatMap((place, index) => (open.some(({ treeIds }) => treeIds?.includes(forest[index].id)) ? [[place, forest[index].id] as const] : [])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragged?.cardId, ownId, view]);
+  }, [planting?.cardId, ownId, view]);
   const marks = useMemo(() => (plantable || welcoming.size > 0 ? [...(plantable ?? []), ...welcoming.keys()] : null), [plantable, welcoming]);
-  const spot = dragged ? dragged.spot : (draft?.spot ?? null);
+  const spot = planting ? planting.spot : (draft?.spot ?? null);
   useEffect(() => world.current?.markSpots(marks, spot), [marks, spot, world]);
   useEffect(() => () => clearSpots(world), [world]);
   useEffect(() => world.current?.pick(picks), [picks, world]);
@@ -199,10 +204,17 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   function selectHandCard(cardId: string) {
     if (choosingCave) {
       setCaveCards(toggle(caveCards, cardId));
-    } else if (draft?.option && draft.option.cost > 0 && cardId !== draft.cardId) {
-      setDraft({ ...draft, payment: toggle(draft.payment, cardId) });
+    } else if (bill) {
+      pay(cardId);
     } else {
       setDraft(cardId === draft?.cardId ? null : { cardId, turn: view.turn, option: null, treeId: null, spot: null, payment: [] });
+    }
+  }
+
+  /** Puts a card down as payment, or takes it back. */
+  function pay(cardId: string) {
+    if (draft && (owes || draft.payment.includes(cardId))) {
+      setDraft({ ...draft, payment: toggle(draft.payment, cardId) });
     }
   }
 
@@ -212,14 +224,22 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     }
   }
 
-  function dragHandCard(cardId: string, { x, y, home }: DragPoint, phase: DragPhase) {
+  function dragHandCard(cardId: string, at: DragPoint, phase: DragPhase) {
+    const { x, y, home } = at;
+    if (pulled ? pulled.paying : bill) {
+      setPulled(phase === "move" ? { cardId, x, y, spot: null, paying: true } : null);
+      if (phase === "drop" && dragged && isOverPayment(x, y)) {
+        pay(cardId);
+      }
+      return;
+    }
     const over = home ? null : showingCards ? plotAt(x, y) : (world.current?.spotAt(x, y) ?? null);
     if (phase === "move") {
       if (!pulled) {
         setDraft(null);
         onVisit(ownId);
       }
-      setPulled({ cardId, x, y, spot: over });
+      setPulled({ cardId, x, y, spot: over, paying: false });
       return;
     }
     setPulled(null);
@@ -282,15 +302,12 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     if (draft?.cardId === cardId) {
       return "playing";
     }
-    if (draft?.payment.includes(cardId)) {
-      return "payment";
-    }
     return caveCards.includes(cardId) ? "cave" : null;
   }
 
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
-  const hint = watching ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw ? { picks, toDraw } : null);
+  const hint = watching || (bill && !(decision?.ready && draft?.option?.spots && draft.option.spots.length > 1)) ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw ? { picks, toDraw } : null);
   const oneFits = !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
@@ -311,6 +328,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
 
       {watching && showingCards ? <ShownCards event={watching} /> : null}
 
+      {bill && draft ? <PaymentZone cardId={draft.cardId} onTakeBack={pay} option={bill} over={Boolean(dragged?.paying && isOverPayment(dragged.x, dragged.y))} payment={draft.payment} /> : null}
+
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
@@ -326,7 +345,6 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
             {hint}
             {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
             {!draft && inMiddle && canDraw && toDraw === 2 && picks.length === 0 ? <span>Press the deck twice to take both from it</span> : null}
-            {bonus ? <span data-earned={bonus.earned}>{bonus.text}</span> : null}
           </p>
         </div>
         <div className={styles.moves}>
@@ -334,7 +352,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
           {draft ? (
             <>
               <button className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</button>
-              {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || busy} onClick={() => void confirmPlay()} type="button">{draft.option.as === "sapling" ? "Plant sapling" : "Play card"}</button> : null}
+              {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || busy} onClick={() => void confirmPlay()} type="button">{draft.option.as === "sapling" ? "Plant sapling" : missesBonus(draft) && decision?.ready ? "Play without bonus" : "Play card"}</button> : null}
             </>
           ) : null}
           {!draft && picks.length > 0 && canDraw ? <button className={`button ${styles.small}`} onClick={() => setPicked(null)} type="button">Choose again</button> : null}
@@ -354,13 +372,13 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
             <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave)} loose={canPlay && !watching && !draft?.option} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={bill && draft ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
         </div>
       </div>
 
-      {dragged ? <div className={styles.dragged} data-over={dragged.spot !== null} style={{ left: dragged.x, top: dragged.y }}><CardArt cardId={dragged.cardId} /></div> : null}
+      {dragged ? <div className={styles.dragged} data-over={dragged.paying ? isOverPayment(dragged.x, dragged.y) : dragged.spot !== null} style={{ left: dragged.x, top: dragged.y }}><CardArt cardId={dragged.cardId} /></div> : null}
 
       <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
         {inspected.map((face) => (

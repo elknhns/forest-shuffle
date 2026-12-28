@@ -68,7 +68,6 @@
 .prompt[hidden] { display: none; }
 .prompt span { display: block; color: var(--muted); font-weight: 400; }
 .prompt span[data-warning] { color: var(--danger); font-weight: 700; }
-.prompt span[data-earned="true"] { color: var(--moss-dark); font-weight: 700; }
 
 :where(.card, .deck, .place, .option, .trunk, .slot) { font: inherit; color: inherit; cursor: pointer; }
 :where(.card, .deck, .option, .trunk, .slot):disabled { cursor: default; }
@@ -87,6 +86,7 @@
 }
 
 .art { display: grid; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; }
+.art img[data-faded] { opacity: .3; filter: grayscale(1); }
 .art[data-axis="horizontal"] { grid-template-columns: 1fr 1fr; }
 .art[data-axis="vertical"] { grid-template-rows: 1fr 1fr; }
 .art img, .tree img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
@@ -178,7 +178,8 @@
   .facts { font-size: .8rem; }
   .panel { inset: auto 0 0; width: auto; max-height: 55dvh; border-radius: 16px 12px 0 0; }
   .bottom { grid-template: "moves views" auto "hand hand" auto / 1fr auto; gap: 6px 10px; padding: 0 10px max(8px, env(safe-area-inset-bottom)); }
-  .moves { grid-area: moves; }
+  /* A longer label pushes the clock up, not the buttons. */
+  .moves { grid-area: moves; flex-wrap: wrap-reverse; }
   .bottom > .views { grid-area: views; }
   .hand { grid-area: hand; justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
   .hand .card, .hand .card[data-role] { margin: 0 2px; }

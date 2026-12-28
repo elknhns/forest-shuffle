@@ -108,6 +108,29 @@ describe("the camera", () => {
     expect(widest).toBeLessThan(0.1);
   });
 
+  it.each([
+    ["to the clearing", { position: new Vector3(0, 8, -12), target: new Vector3(0, 0.6, 3.2) }],
+    ["from a close look at one tree to the whole forest", { position: new Vector3(0, 30, -20), target: new Vector3(0, 2, 24) }]
+  ])("moves in a straight line %s", (_, goal) => {
+    rig.jump({ position: new Vector3(0, 9, 10), target: new Vector3(0, 1, 24) });
+    rig.fly(goal);
+    for (let step = 0; step < 120; step += 1) {
+      run(20);
+      expect(Math.max(Math.abs(camera.position.x), Math.abs(controls.target.x))).toBeLessThan(0.1);
+    }
+    expect(camera.position.z).toBeCloseTo(goal.position.z);
+  });
+
+  it("turns on the spot between two forests that lie opposite each other", () => {
+    rig.jump({ position: new Vector3(0, 20, -15), target: new Vector3(0, 0, 20) });
+    rig.fly({ position: new Vector3(0, 20, 15), target: new Vector3(0, 0, -20) });
+    for (let step = 0; step < 120; step += 1) {
+      run(20);
+      expect(Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z)).toBeGreaterThan(30);
+    }
+    expect(controls.target.z).toBeCloseTo(-20);
+  });
+
   it("jumps when the player prefers reduced motion", () => {
     setUp(true);
     rig.lock(view(-30, 8, 5));

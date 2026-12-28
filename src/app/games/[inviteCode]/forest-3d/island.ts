@@ -335,7 +335,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     const distance = extent * 0.4 + Math.max(extent / (slopeUp * aspect), (extent * 0.45 + 2.6) / slopeUp);
     // The near half looks larger, so aim a little in front of the middle.
     center.z += extent * 0.18;
-    return { target: center, position: center.clone().add(new Vector3(0.3, 0.5, 1).normalize().multiplyScalar(distance)) };
+    return { target: center, position: center.clone().add(new Vector3(0, 0.5, 1).normalize().multiplyScalar(distance)) };
   }
 
   /** Shows the name above the island, lower when something at the top would cover it, and not at all where the whole island is covered. */

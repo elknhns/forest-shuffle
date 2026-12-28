@@ -16,21 +16,22 @@ export function cardFaces(cardId: string): CardFace[] {
   return card.kind === "tree" ? [card.face] : sides.flatMap((side) => cardFace(card, side) ?? []);
 }
 
-/** A whole card as it looks in a hand or in the clearing. */
-export function CardArt({ cardId }: { cardId: string }) {
+/** A whole card as it looks in a hand or in the clearing. With a half in `side`, the other one is faded. */
+export function CardArt({ cardId, side }: { cardId: string; side?: "tree" | Side }) {
   const card = getCard(cardId);
   const axis = card.kind === "split" ? card.axis : "single";
+  const played = side && cardFace(card, side)?.image;
   return (
     <span className={styles.art} data-axis={axis}>
-      {cardFaces(cardId).map((face, index) => <Art key={index} src={face.image} />)}
+      {cardFaces(cardId).map((face, index) => <Art faded={played !== undefined && played !== face.image} key={index} src={face.image} />)}
     </span>
   );
 }
 
 // The sliced artwork is already small, so it is served as is.
-function Art({ src }: { src: string }) {
+function Art({ src, faded = false }: { src: string; faded?: boolean }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img alt="" draggable={false} src={src} />;
+  return <img alt="" data-faded={faded || undefined} draggable={false} src={src} />;
 }
 
 type ForestTreeProps = {

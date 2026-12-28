@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3, type Camera, type Object3D, type Raycaster, type Scene } from "three";
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Raycaster, type Scene } from "three";
 
 import type { Biome } from "./biomes";
 import { CARD, createCard, createRim } from "./card-picture";
@@ -68,6 +68,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
 
   type Laid = ReturnType<typeof createCard> & { rim: Mesh };
   const laid = new Map<string, Laid>();
+  let counted = false;
   let deckHeight = 0;
   let chosen: string[] = [];
 
@@ -108,7 +109,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       deck.visible = deckCount !== 0;
       deckRim.visible = open;
       sign.write(deckCount);
-      sign.tag.visible = deckCount !== null;
+      counted = deckCount !== null;
       for (const [cardId, { card, dispose }] of laid) {
         if (!clearing.includes(cardId)) {
           group.remove(card);
@@ -148,11 +149,13 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       group.rotation.y = rotation;
       group.updateMatrixWorld();
     },
+    /** Straight back from the forest it faces away from, which stays in sight behind the cards. */
     view(fov: number, aspect: number): View {
       const slopeUp = Math.tan(((fov / 2) * Math.PI) / 180);
-      const distance = Math.max(6.7 / (slopeUp * aspect), 4.2 / slopeUp) + 1;
-      const target = new Vector3(-0.1, 0.4, 0);
-      const position = new Vector3(0, 1.05, 0.9).normalize().multiplyScalar(distance).add(target);
+      const upright = aspect < 1;
+      const distance = Math.max(7.2 / (slopeUp * aspect), 5.6 / slopeUp) + 1;
+      const target = new Vector3(0, 0.6, upright ? -3 : -3.2);
+      const position = new Vector3(0, 0.7, 1).normalize().multiplyScalar(distance).add(target);
       return { position: group.localToWorld(position), target: group.localToWorld(target) };
     },
     /** What the ray hits: the deck, a card of the clearing, or only the ground. */
@@ -179,9 +182,9 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       const local = group.worldToLocal(place.clone());
       return group.localToWorld(new Vector3(MIDDLE_RADIUS * 2.1, -9, local.z * 1.6));
     },
-    /** Hides the sign when the island is seen from afar. */
-    showSign(camera: Camera, shown: boolean) {
-      sign.tag.visible = shown && camera.position.distanceTo(group.position) < 60;
+    /** The sign is only there for whoever looks this way, not behind the hand of somebody in a forest. */
+    showSign(shown: boolean) {
+      sign.tag.visible = shown && counted;
     },
     dispose() {
       scene.remove(group);

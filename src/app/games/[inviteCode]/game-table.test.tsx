@@ -163,6 +163,74 @@ describe("game table", () => {
     expect(within(screen.getByRole("region", { name: "Your hand" })).getByTitle("2 cards in hand").textContent).toBe("2/10");
   });
 
+  describe("paying for a card", () => {
+    /** Ana prepares an oak, which costs two and gives its bonus for two brown leaves. */
+    const prepare = () => {
+      const pick = cardPicker();
+      const [oak, other, birch] = [pick.tree("oak"), pick.tree("oak"), pick.tree("birch")];
+      const state = testGame({}, [oak, other, birch, pick.tree("beech")]);
+      const server = serve(state);
+      show(viewGame(state, "ana"));
+      fireEvent.click(screen.getAllByRole("button", { name: "Oak" })[0]);
+      click(/^Oak.*Tree/);
+      return { server, oak, other, birch };
+    };
+    const zone = () => screen.getByRole("region", { name: "Pay for a card" });
+    const hand = () => within(screen.getByRole("region", { name: "Your hand" }));
+
+    it("lights a leaf for each card with the right symbol, and promises nothing before the last", () => {
+      prepare();
+      expect(within(zone()).getByText("Take another turn")).toBeTruthy();
+      expect(within(zone()).getByRole("img", { name: "0 of 2 brown leaves" })).toBeTruthy();
+      expect(within(zone()).getByText("Drop 2 cards here to pay")).toBeTruthy();
+      click("Oak");
+      expect(within(zone()).getByRole("img", { name: "1 of 2 brown leaves" })).toBeTruthy();
+      expect(within(zone()).queryByText("You get the bonus")).toBeNull();
+      expect(button("Play card").disabled).toBe(true);
+    });
+
+    it("says before it is played that other cards give no bonus, and lets the player take them back", async () => {
+      const { server, oak, other, birch } = prepare();
+      click("Oak");
+      click("Birch");
+      expect(within(zone()).getByText("No bonus with these cards")).toBeTruthy();
+      expect(hand().queryByRole("button", { name: "Birch" })).toBeNull();
+      click("Take back Birch");
+      expect(hand().getByRole("button", { name: "Birch" })).toBeTruthy();
+      click("Birch");
+      expect(hand().getByRole("button", { name: "Beech" }).getAttribute("aria-disabled")).toBe("true");
+      click("Beech");
+      click("Play without bonus");
+      await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: oak, payment: [other, birch] } }));
+    });
+
+    it("takes a card that is dropped on it, and no other", () => {
+      prepare();
+      Element.prototype.setPointerCapture = vi.fn();
+      vi.spyOn(zone(), "getBoundingClientRect").mockReturnValue({ left: 100, right: 700, top: 80, bottom: 360 } as DOMRect);
+      const drop = (name: string, y: number) => {
+        const card = hand().getByRole("button", { name });
+        for (const [type, at] of [["pointerdown", 700], ["pointermove", 680], ["pointermove", y], ["pointerup", y]] as const) {
+          fireEvent(card, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: at }));
+        }
+      };
+      drop("Birch", 500);
+      expect(within(zone()).queryByRole("button")).toBeNull();
+      drop("Birch", 200);
+      expect(within(zone()).getByRole("button", { name: "Take back Birch" })).toBeTruthy();
+      expect(world.markSpots.mock.lastCall![0]).not.toBeNull();
+      expect(button("Cancel")).toBeTruthy();
+    });
+
+    it("gives everything back with Cancel", () => {
+      prepare();
+      click("Birch");
+      click("Cancel");
+      expect(screen.queryByRole("region", { name: "Pay for a card" })).toBeNull();
+      expect(hand().getAllByRole("button")).toHaveLength(4);
+    });
+  });
+
   it("shows the cards of a scene in the cards view, and the clearing when something happens there", () => {
     const view = viewGame(testGame({ clearing: ["oak-1"] }), "ana");
     const scene = (event: object) => show(view, false, false, { id: 1, version: 1, playerId: "budi", ...event } as EventView);

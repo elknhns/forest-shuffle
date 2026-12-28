@@ -53,11 +53,19 @@ export function nextDecision({ option, treeId, payment }: Draft): { ready: boole
   return { ready: true, text: option.spots && option.spots.length > 1 ? "Ready to play. You can still choose another place." : "Ready to play" };
 }
 
-/** Whether the payment earns the bonus, in words; null for a card without one. */
-export function bonusNote({ option, payment }: Draft): { earned: boolean; text: string } | null {
-  if (!option?.hasBonus || !option.face) {
-    return null;
-  }
-  const earned = payment.length === option.cost && earnsBonus(option.face.symbol, payment);
-  return { earned, text: earned ? "Bonus earned" : `For the bonus, pay with ${getSpecies(option.face.symbol).name} symbols` };
+/** What the bonus of this card gives, in words; null for a card without one. */
+export function bonusOf({ hasBonus, face }: PlayOption): string | null {
+  const text = hasBonus && face ? getSpecies(face.species).text.split("Bonus: ")[1] : undefined;
+  return text ? text[0].toUpperCase() + text.slice(1).replace(/\.$/, "") : null;
+}
+
+/** One leaf for every card to be paid: lit by a card with the right symbol, missed by any other. */
+export function leavesOf({ cost, face }: PlayOption, payment: string[]): Array<"lit" | "missed" | "empty"> {
+  const paid = payment.map((cardId) => (face && earnsBonus(face.symbol, [cardId]) ? ("lit" as const) : ("missed" as const)));
+  return [...paid.sort(), ...Array.from({ length: Math.max(0, cost - payment.length) }, () => "empty" as const)];
+}
+
+/** Whether the card will be played without the bonus it could have earned. */
+export function missesBonus({ option, payment }: Draft): boolean {
+  return option !== null && option.cost > 0 && bonusOf(option) !== null && leavesOf(option, payment).includes("missed");
 }

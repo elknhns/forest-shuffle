@@ -5,12 +5,14 @@ import { CardArt, cardName } from "./card-art";
 import styles from "./game-table.module.css";
 import { HandCount } from "./hand-count";
 
-export type HandRole = "playing" | "payment" | "cave" | null;
+export type HandRole = "playing" | "cave" | null;
 export type DragPhase = "move" | "drop" | "cancel";
 /** `home` is true above the hand itself. */
 export type DragPoint = { x: number; y: number; home: boolean };
 type HandProps = {
   cards: string[];
+  /** Cards that lie on the table for now, but still belong to the player. */
+  laidOut: string[];
   roleOf: (cardId: string) => HandRole;
   enabled: boolean;
   onSelect: (cardId: string) => void;
@@ -26,7 +28,8 @@ type HandProps = {
 const PULL_PX = 8;
 
 /** The player's cards, fanned out at the bottom wherever the camera is. */
-export function Hand({ cards, roleOf, enabled, onSelect, pulledId, loose, onDrag }: HandProps) {
+export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loose, onDrag }: HandProps) {
+  const held = cards.filter((cardId) => !laidOut.includes(cardId));
   const section = useRef<HTMLElement>(null);
   const pull = useRef<{ cardId: string; x: number; y: number; mouse: boolean; pulled: boolean } | null>(null);
   /** The browser still reports a click after a pull, which must not choose the card as well. */
@@ -37,35 +40,35 @@ export function Hand({ cards, roleOf, enabled, onSelect, pulledId, loose, onDrag
     return { x, y, home: x >= left && x <= right && y >= top && y <= bottom };
   }
   function move(event: React.PointerEvent<HTMLButtonElement>) {
-    const held = pull.current;
-    if (!held || !loose) {
+    const grip = pull.current;
+    if (!grip || !loose) {
       return;
     }
-    const [aside, up] = [Math.abs(event.clientX - held.x), held.y - event.clientY];
-    if (!held.pulled && (held.mouse ? Math.hypot(aside, up) > PULL_PX : up > Math.max(PULL_PX, aside))) {
-      held.pulled = true;
+    const [aside, up] = [Math.abs(event.clientX - grip.x), grip.y - event.clientY];
+    if (!grip.pulled && (grip.mouse ? Math.hypot(aside, up) > PULL_PX : up > Math.max(PULL_PX, aside))) {
+      grip.pulled = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    if (held.pulled) {
-      onDrag(held.cardId, pointOf(event), "move");
+    if (grip.pulled) {
+      onDrag(grip.cardId, pointOf(event), "move");
     }
   }
   function end(event: React.PointerEvent<HTMLButtonElement>, phase: "drop" | "cancel") {
-    const held = pull.current;
+    const grip = pull.current;
     pull.current = null;
-    if (held?.pulled) {
+    if (grip?.pulled) {
       justPulled.current = true;
       setTimeout(() => {
         justPulled.current = false;
       });
-      onDrag(held.cardId, pointOf(event), phase);
+      onDrag(grip.cardId, pointOf(event), phase);
     }
   }
 
   return (
     <section aria-label="Your hand" className={styles.hand} ref={section}>
       <HandCount count={cards.length} limit={HAND_LIMIT} />
-      {cards.map((cardId, index) => {
+      {held.map((cardId, index) => {
         const role = roleOf(cardId);
         return (
           <button
@@ -89,7 +92,7 @@ export function Hand({ cards, roleOf, enabled, onSelect, pulledId, loose, onDrag
             }}
             onPointerMove={move}
             onPointerUp={(event) => end(event, "drop")}
-            style={{ "--fan": index - (cards.length - 1) / 2 } as React.CSSProperties}
+            style={{ "--fan": index - (held.length - 1) / 2 } as React.CSSProperties}
             title={cardName(cardId)}
             type="button"
           >
