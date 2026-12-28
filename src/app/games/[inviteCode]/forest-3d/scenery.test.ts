@@ -5,6 +5,7 @@ import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { antAt, gnatAt } from "./crowd";
 import { hillHeight } from "./detailed/ant-hill";
+import { leafColors } from "./leaf-colors";
 import { piecesOf } from "./litter";
 import { huntAt } from "./motion";
 import { outlineOf } from "./outline";
@@ -50,6 +51,15 @@ describe("leaves in autumn", () => {
     expect(piecesOf(fir, "cones").length).toBeGreaterThan(0);
     // Its card is secret, and it has no leaves to spare.
     expect(piecesOf(sapling, "leaves")).toHaveLength(0);
+  });
+});
+
+describe("the leaves below a beech", () => {
+  it("are those of its own green crown, not of a horse chestnut", () => {
+    const [beech, chestnut] = layoutForest([testTree("e", pick.tree("beech")), testTree("f", pick.tree("horse-chestnut"))]);
+    const colors = (tree: typeof beech) => new Set(piecesOf(tree, "leaves").map(({ color }) => color));
+    expect([...colors(beech)].every((color) => (Object.values(leafColors.beech) as string[]).includes(color))).toBe(true);
+    colors(chestnut).forEach((color) => expect(colors(beech).has(color)).toBe(false));
   });
 });
 

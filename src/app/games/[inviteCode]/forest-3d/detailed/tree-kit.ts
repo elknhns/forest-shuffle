@@ -1,5 +1,6 @@
 import { BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from "three";
 
+import { SECOND_BRANCH } from "../tree-turn";
 import type { Detail } from "./catalog";
 import { finish, noise, smoothstep } from "./sculpt";
 
@@ -16,8 +17,14 @@ export function randomizer(seed: number): () => number {
   };
 }
 
-/** Where a bird or butterfly sits in front of every tree; leaves keep out of it. */
-export const inPerchSpace = ({ x, y, z }: Vector3): boolean => y < 2.85 && z > 0.35 && Math.abs(x) < 0.85;
+/** The directions of the two bare branches, as turns around the trunk. */
+const branches = [0, SECOND_BRANCH].map((turn) => ({ cos: Math.cos(turn), sin: Math.sin(turn) }));
+
+/** Whether this is above or around one of the bare branches, `wide` to each side of it. */
+export const isAtBranch = ({ x, z }: Vector3, wide: number, from: number): boolean => branches.some(({ cos, sin }) => x * sin + z * cos > from && Math.abs(x * cos - z * sin) < wide);
+
+/** Where a bird or butterfly may sit; leaves keep out of it. */
+export const inPerchSpace = (point: Vector3): boolean => point.y < 2.85 && isAtBranch(point, 0.85, 0.35);
 
 // --- Wood --------------------------------------------------------------------
 
@@ -78,16 +85,18 @@ export function smoothBark(light: string, dark: string): Bark {
   };
 }
 
-/** The trunk, with roots that spread at the foot, and the bare branch that dwellers perch on. */
+/** The trunk, with roots that spread at the foot, and the two bare branches that dwellers perch on. */
 export function trunkAndPerch(points: Vector3[], thickness: number, bark: Bark, detail: Detail, tip = 0.12): BufferGeometry[] {
   const near = detail === "near";
   const radius = (along: number, angle: number) =>
     thickness * (1 - along * (1 - tip)) + thickness * (0.55 + 0.4 * Math.cos(angle * 5 + 0.6)) * smoothstep(0.09, 0, along);
   const from = new CatmullRomCurve3(points).getPoint(0.3);
+  // Where somebody sits they are equally high; their ends differ.
   const perch = [from.setY(1.58), new Vector3(from.x * 0.6, 1.76, 0.5), new Vector3(0.02, 1.9, 0.95), new Vector3(0.1, 2.02, 1.4)];
+  const second = [[0, 1.5, 0], [0.05, 1.72, 0.48], [0, 1.9, 0.96], [-0.16, 2.14, 1.28]].map(([x, y, z]) => new Vector3(x, y, z).applyAxisAngle(UP, SECOND_BRANCH));
   return [
     limb(points, radius, near ? 170 : 44, near ? 24 : 9, bark),
-    limb(perch, (along) => 0.075 * (1 - along * 0.68), near ? 24 : 6, near ? 9 : 5, bark)
+    ...[perch, second].map((branch) => limb(branch, (along) => 0.075 * (1 - along * 0.68), near ? 24 : 6, near ? 9 : 5, bark))
   ];
 }
 
@@ -191,7 +200,7 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
     const flat = Math.sqrt(1 - Math.min(1, level * level)) * (0.9 + random() * 0.2);
     const size = crown.clumpSize * (0.82 + random() * 0.36);
     const center = new Vector3(Math.cos(angle) * flat * crown.width, crown.middle + level * crown.height, Math.sin(angle) * flat * crown.width);
-    center.y = Math.max(center.y, (center.z > 0 && Math.abs(center.x) < 1.3 ? 2.85 : 2.45) + size * 0.7);
+    center.y = Math.max(center.y, (isAtBranch(center, 1.3, 0) ? 2.85 : 2.45) + size * 0.7);
 
     const startY = Math.min(top * 0.93, Math.max(1.75, center.y - 0.5 - flat * 0.9));
     const start = stem.getPoint(startY / top);

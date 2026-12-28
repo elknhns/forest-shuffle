@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3, type Camera } from "three";
+import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Sphere, Vector3, type Camera, type Frustum } from "three";
 
 import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
@@ -20,7 +20,9 @@ import { outlineOf } from "./outline";
 import { encircles } from "./plant-ring";
 import { createRocks } from "./rocks";
 import { createSeasonGround } from "./season-ground";
+import { isInTheWay, saplingShape, treeShape, type Sight } from "./sight";
 import { snowOn, type Season } from "./snow";
+import { perchOf, turnOf } from "./tree-turn";
 
 const bats: ReadonlySet<SpeciesId> = new Set(["greater-horseshoe-bat", "brown-long-eared-bat", "barbastelle-bat", "bechsteins-bat"]);
 const UP = new Vector3(0, 1, 0);
@@ -40,6 +42,13 @@ const BANNER: Position = [-0.4, 0, 5.4];
 const TAG_HEIGHT = 9.5;
 /** An island nobody looks at closely moves this seldom, in milliseconds. */
 const IDLE_PACE = 100;
+/** What stands before a scene becomes this faint, within so many milliseconds. */
+const [FAINT, VEIL_MS] = [0.1, 420];
+/** Around every tree and animal, with room for where it goes and for its shadow. */
+const AROUND = { tree: { up: 3, radius: 5 }, dweller: { up: 0.8, radius: 3.5 } };
+/** The banner and the cave as they may stand in the way. */
+const bannerShape = { stem: 1.3, crown: 1.3, from: 0, height: 2.7 };
+const caveShape = { stem: 1.8, crown: 1.8, from: 0, height: 2.6 };
 /** What is being counted glows and jumps a few times; everything else steps back. */
 const [GLOW, SHADE] = ["#ffb52e", 0.5];
 const [HOPS, HOP_MS, HOP_HEIGHT] = [3, 520, 0.42];
@@ -49,6 +58,8 @@ export type Item = {
   mesh: Mesh;
   moving: MovingMaterial;
   key: string;
+  /** The tree itself, or the one it lives in. */
+  tree: string;
   face: CardFace | null;
   /** With which group it is counted at the end. */
   counted: ScoreGroup;
@@ -66,6 +77,10 @@ export type Item = {
   grass: { mesh: Mesh; patch: Patch; countAt(grown: number): number; from: number | null } | null;
   /** After its place changed, it moves there from where it was. */
   shift: { from: Vector3; turn: number; since: number } | "due" | null;
+  /** How much of it can be seen while it stands before a scene. */
+  shown: number;
+  /** Whether it was in the picture. */
+  inPicture: boolean;
 };
 
 /** A place for the camera and the point it looks at. */
@@ -132,6 +147,12 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   let updatedAt = -Infinity;
   /** How much of the models can be seen; the ground and its grass always stay. */
   let presence = 1;
+  /** What everybody looks at, and which trees stand before it. */
+  let sight: Sight | null = null;
+  let inTheWay: ReadonlySet<string> = new Set();
+  let veiledAt: number | null = null;
+  const signs = { banner: 1, cave: 1 };
+  const around = new Sphere();
   let lit: { group: ScoreGroup; since: number | null } | null = null;
 
   /** How far up something jumps that is being counted. */
@@ -150,12 +171,54 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     material.emissiveIntensity = 0.38;
   }
 
-  function fadeItem({ mesh, moving, crowd }: Pick<Item, "mesh" | "moving" | "crowd">) {
+  function fadeItem({ mesh, moving, crowd, shown }: Pick<Item, "mesh" | "moving" | "crowd" | "shown">) {
     mesh.visible = presence > 0;
-    fadeMaterial(moving.picture, presence, true);
+    fadeMaterial(moving.picture, presence * shown, true);
     if (crowd) {
-      fadeMaterial(crowd.moving.picture, presence, true);
+      fadeMaterial(crowd.moving.picture, presence * shown, true);
     }
+  }
+
+  function findObstacles() {
+    const seen = sight;
+    const hides = (x: number, z: number, shape: typeof treeShape) => seen !== null && isInTheWay({ x, z, ...shape }, seen);
+    inTheWay = new Set([
+      ...trees.filter(({ position: [x, , z], face }) => hides(x, z, face ? treeShape : saplingShape)).map(({ id }) => id),
+      ...(hides(BANNER[0], BANNER[2], bannerShape) ? ["banner"] : []),
+      ...(hides(CAVE.position[0], CAVE.position[2], caveShape) ? ["cave"] : [])
+    ]);
+  }
+
+  /** Lets whatever stands before a scene become faint, together with who lives there, and brings it back afterwards. */
+  function veil(now: number) {
+    const step = still ? 1 : (now - (veiledAt ?? now)) / VEIL_MS;
+    const next = (shown: number, name: string) => (inTheWay.has(name) ? Math.max(FAINT, shown - step) : Math.min(1, shown + step));
+    let isChanging = false;
+    for (const item of items.values()) {
+      const shown = next(item.shown, item.tree);
+      if (shown !== item.shown) {
+        item.shown = shown;
+        fadeItem(item);
+      }
+      isChanging ||= shown !== (inTheWay.has(item.tree) ? FAINT : 1);
+    }
+    for (const [name, sign] of [["banner", banner], ["cave", cave]] as const) {
+      const shown = next(signs[name], name);
+      if (shown !== signs[name]) {
+        signs[name] = shown;
+        fadeTo(sign, presence * shown);
+      }
+      isChanging ||= shown !== (inTheWay.has(name) ? FAINT : 1);
+    }
+    veiledAt = isChanging ? now : null;
+  }
+
+  /** Whether any of it, or of its shadow, may be in the picture. */
+  function isSeen({ home, counted }: Item, picture: Frustum): boolean {
+    const { up, radius } = counted === "trees" ? AROUND.tree : AROUND.dweller;
+    around.center.set(home[0], home[1] + up, home[2]);
+    around.radius = radius;
+    return picture.intersectsSphere(around);
   }
 
   function lightItem({ moving, crowd, counted }: Pick<Item, "moving" | "crowd" | "counted">) {
@@ -195,7 +258,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
-    const look = lookOf(item.face?.species ?? null, item.key, eye.distanceTo(mesh.position) < closeUp(), onLoaded, item.airborne);
+    const look = lookOf(item.face?.species ?? null, item.key, item.inPicture && item.shown > FAINT && eye.distanceTo(mesh.position) < closeUp(), onLoaded, item.airborne);
     if (!look) {
       return false;
     }
@@ -230,12 +293,13 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     }
     mesh.position.copy(target);
     mesh.rotation.set(0, heading, current.tilt);
+    moving.turn(heading);
     mesh.scale.set(look.scale * across, look.scale * high, look.scale * across);
     moving.pose(current, look.spread);
     item.airborne = current.airborne;
     if (item.crowd) {
       const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : look.geometry;
-      item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended);
+      item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended && item.inPicture);
     }
     return true;
   }
@@ -301,7 +365,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     }
   }
 
-  function add(key: string, face: CardFace | null, counted: ScoreGroup, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
+  function add(key: string, tree: string, face: CardFace | null, counted: ScoreGroup, motion: Motion, place: Place, home: Position, plantHeight: number, delay: number): Item {
     // A gust passes over the forest, so what stands further along bends a little later.
     const moving = createMovingMaterial(motion, plantHeight, -home[0] * 0.3 - home[2] * 0.15 + place.seed * 0.6, season, face?.species, counted === "trees" && face ? "tree" : "none");
     const mesh = new Mesh(waiting, moving.picture);
@@ -314,8 +378,8 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     group.add(mesh);
     const crowd = face && createCrowd(face.species, mesh);
     lightItem({ moving, crowd, counted });
-    fadeItem({ mesh, moving, crowd });
-    return { mesh, moving, crowd, key, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
+    fadeItem({ mesh, moving, crowd, shown: 1 });
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true };
   }
 
   function remove(item: Item) {
@@ -331,7 +395,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   /** `patches` are those of this tree and of all trees before it. */
   function placeTree(tree: PlacedTree, patches: Patch[]): Item {
     const motion = tree.face ? motions[tree.face.species] : saplingMotion;
-    const item = items.get(tree.id) ?? add(tree.id, tree.face, "trees", motion, { room: { out: 0, aside: 0 }, height: 0, seed: seedOf(tree.id) }, tree.position, tree.face ? 6 : 1.7, 0);
+    const item = items.get(tree.id) ?? add(tree.id, tree.id, tree.face, "trees", motion, { room: { out: 0, aside: 0 }, height: 0, seed: seedOf(tree.id) }, tree.position, tree.face ? 6 : 1.7, 0);
     if (!item.grass) {
       const { geometry, countAt } = bladesOf(patches, biome.grass);
       const mesh = new Mesh(geometry, blades.picture);
@@ -342,15 +406,20 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
       item.grass = { mesh, patch: { ...patches[patches.length - 1], grown: 0 }, countAt, from: settled ? -Infinity : null };
       group.add(mesh);
     }
+    item.rotation = turnOf(tree.id, tree.position, tree.face === null);
     return item;
   }
 
-  function placeDweller(tree: PlacedTree, { key, side, face, position, rotation, room }: PlacedDweller, isNewTree: boolean): Item {
+  function placeDweller(tree: PlacedTree, { key, side, face, position: placed, rotation: placedTurn, room }: PlacedDweller, isNewTree: boolean): Item {
+    // Whoever sits in the tree goes where its branch is; all others stay on the side that their card is on.
+    const turn = side === "top" ? perchOf(turnOf(tree.id, tree.position, tree.face === null), tree.face === null) : 0;
+    const position = new Vector3(...placed).applyAxisAngle(UP, turn).toArray();
+    const rotation = placedTurn + turn;
     const place = { room, height: position[1], seed: seedOf(key) };
     // What grows all around the trunk stands where the tree does.
     const [x, z] = encircles(face.species) ? [0, 0] : [position[0], position[2]];
     const home: Position = [tree.position[0] + x, position[1], tree.position[2] + z];
-    const item = items.get(key) ?? add(key, face, groupOfSide[side], motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
+    const item = items.get(key) ?? add(key, tree.id, face, groupOfSide[side], motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
     // A newcomer on the same side makes the others move up.
     const moved = item.home.some((value, axis) => value !== home[axis]) || item.place.room.out !== room.out || item.place.room.aside !== room.aside;
     if (moved && item.bornAt !== "waiting" && !still) {
@@ -381,6 +450,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     items.clear();
     wanted.forEach((item, key) => items.set(key, item));
     caveCards = caveCount;
+    findObstacles();
     paintMeadow();
     layNests();
     litter.show(trees, calm);
@@ -392,8 +462,8 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     bounds.updateMatrixWorld();
   }
 
-  /** `eye` is where the camera is on the island's own map; an island that is not `tended` is only seen from afar. */
-  function update(now: number, eye: Vector3, isTended: boolean) {
+  /** `eye` and `picture` are where the camera is and what it sees, on the island's own map; an island that is not `tended` is only seen from afar. */
+  function update(now: number, eye: Vector3, isTended: boolean, picture: Frustum) {
     if (isTended !== tended) {
       tended = isTended;
       updatedAt = -Infinity;
@@ -406,6 +476,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     // The season reaches an island whether or not anybody is near it.
     litter.tend(tended);
     seasonGround.update();
+    veil(now);
     if (!tended && !lit && now - updatedAt < IDLE_PACE && [...items.values()].every(({ arrived }) => arrived)) {
       return;
     }
@@ -414,6 +485,12 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     let spreading = false;
     for (const item of items.values()) {
       const isNew = item.bornAt === "waiting";
+      const wasInPicture = item.inPicture;
+      item.inPicture = isSeen(item, picture);
+      // Who is out of the picture and has nothing to do rests, in a simple shape that is quick to draw a shadow for.
+      if (!item.inPicture && !wasInPicture && item.arrived && !item.shift && !lit && (!item.grass || item.grass.patch.grown === 1)) {
+        continue;
+      }
       if (animate(item, now, started, eye) && isNew) {
         started += 1;
       }
@@ -473,6 +550,11 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
         return [x, 0, z];
       });
     },
+    /** Clears the view of what everybody looks at, on the island's own map; null brings everything back. */
+    clearView(next: Sight | null) {
+      sight = next;
+      findObstacles();
+    },
     /** Points out what is being counted; null for nothing. */
     highlight(group: ScoreGroup | null) {
       lit = group && { group, since: null };
@@ -491,8 +573,8 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     fade(share: number) {
       presence = share;
       items.forEach(fadeItem);
-      fadeTo(banner, share);
-      fadeTo(cave, share);
+      fadeTo(banner, share * signs.banner);
+      fadeTo(cave, share * signs.cave);
       nests.forEach(({ mesh }) => (mesh.visible = share > 0));
       fadeMaterial(cobble, share);
       litter.fade(share);

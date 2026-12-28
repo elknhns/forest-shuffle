@@ -1,5 +1,6 @@
 import { BufferGeometry, CatmullRomCurve3, Color, Vector3 } from "three";
 
+import { leafColors } from "../leaf-colors";
 import type { Detail } from "./catalog";
 import { finish, noise, smoothstep } from "./sculpt";
 import { foliage, inPerchSpace, leafShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
@@ -39,7 +40,7 @@ export function birch(detail: Detail): BufferGeometry {
   const pieces = trunkAndPerch(trunkPoints, 0.165, bark, detail, 0.14);
   const leaves = foliage();
   const crownCenter = new Vector3(0, 3.7, 0);
-  const [dark, light, gold] = ["#477f2b", "#a3d158", "#dccf4e"].map((color) => new Color(color));
+  const [dark, light, gold] = [leafColors.birch.dark, leafColors.birch.light, leafColors.birch.accent].map((color) => new Color(color));
   const [twigCount, leafCount] = near ? [12, 13] : [9, 6];
 
   branches.forEach(({ points }, index) => {

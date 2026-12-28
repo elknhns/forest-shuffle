@@ -6,6 +6,7 @@ import { baseCards } from "../../../../game/engine/cards";
 import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { placeOf } from "../../../../game/engine/forest-spots";
 import { landingMs } from "../../../../game/scene-time";
 import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
@@ -843,6 +844,24 @@ describe("a scene that everybody watches", () => {
       canvas.dispatchEvent(new MouseEvent(type, { clientX: 400, clientY: 300 }));
     }
     expect(onVisit).not.toHaveBeenCalled();
+  });
+
+  it("clears the view of what is planted, and brings the trees back afterwards", () => {
+    const row = Array.from({ length: 9 }, (_, spot) => ({ id: `t${spot}`, face: null, position: [placeOf(spot)[0], 0, placeOf(spot)[1]] as const, dwellers: [] }));
+    const oak = layoutForest([testTree("oak", cardPicker().tree("oak"))])[0].face;
+    start();
+    world.show([{ id: "budi", name: "budi", trees: row.map((tree) => ({ ...tree, face: oak })), caveCount: 0 }], "budi");
+    draw(5000);
+    const faint = () => row.filter(({ id }) => ((find(id) as Mesh).material as Material).opacity < 0.5).map(({ id }) => id);
+    expect(faint()).toEqual([]);
+    const behind = row.reduce((best, tree) => (tree.position[2] < best.position[2] ? tree : best));
+    void world.watch({ event: event({ type: "plant", cardId: null, as: "dweller", treeId: behind.id }), islandId: "budi", spot: Number(behind.id.slice(1)) }, 4000);
+    draw(2000);
+    expect(faint().length).toBeGreaterThan(0);
+    expect(faint()).not.toContain(behind.id);
+    world.linger();
+    draw(1000);
+    expect(faint()).toEqual([]);
   });
 
   it("lets the card sink before its tree is due", () => {

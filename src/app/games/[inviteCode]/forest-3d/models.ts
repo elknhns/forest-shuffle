@@ -2,6 +2,7 @@ import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Eul
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { SpeciesId, TreeSpecies } from "../../../../game/engine/cards";
+import { SECOND_BRANCH } from "./tree-turn";
 
 /**
  * Low-poly models built from a few primitive shapes. They stand on y = 0 and look along +x.
@@ -47,10 +48,11 @@ function build(parts: Part[]): BufferGeometry {
 
 // --- Trees -------------------------------------------------------------------
 
-/** The branch at the front carries the card played on top of the tree. */
+/** Two bare branches; the card played on top of the tree sits on the one nearer to the front. */
 const trunk = (color: string, width: number): Part[] => [
   part("tube", color, [0, 1.6, 0], [width, 3.2, width]),
-  part("tube", color, [0, 2.42, 0.65], [0.16, 1.4, 0.16], [Math.PI / 2 - 0.12, 0, 0])
+  part("tube", color, [0, 2.42, 0.65], [0.16, 1.4, 0.16], [Math.PI / 2 - 0.12, 0, 0]),
+  part("tube", color, [Math.sin(SECOND_BRANCH) * 0.65, 2.42, Math.cos(SECOND_BRANCH) * 0.65], [0.16, 1.4, 0.16], [0.12 - Math.PI / 2, 0, SECOND_BRANCH - Math.PI])
 ];
 const crown = (color: string, light: string, blobs: Array<readonly [number, number, number, number]>): Part[] =>
   blobs.map(([x, y, z, size], index) => part("ball", index % 2 ? light : color, [x, y, z], [size, size * 0.85, size]));

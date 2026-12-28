@@ -650,12 +650,58 @@ describe("game table", () => {
     it("lets a mouse pull a card in any direction, but a finger only upwards", () => {
       Element.prototype.setPointerCapture = vi.fn();
       show(viewGame(state, "ana"));
-      const mouse = (type: string, x: number, y: number) => fireEvent(button("Birch"), Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }), { pointerType: "mouse" }));
+      const mouse = (type: string, x: number, y: number) => fireEvent(button("Birch"), Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: x, clientY: y }), { pointerType: "mouse" }));
       mouse("pointerdown", 400, 700);
       expect(Element.prototype.setPointerCapture).toHaveBeenCalled();
       mouse("pointermove", 340, 690);
       expect(document.querySelectorAll("[data-over]")).toHaveLength(1);
       mouse("pointercancel", 340, 690);
+    });
+
+    it("lets go of a card with the finger that holds it, whatever other fingers do and wherever the hand went", () => {
+      world.spotAt.mockReturnValue(null);
+      show(viewGame(state, "ana"));
+      const touch = (at: Element | Window, type: string, pointerId: number, y: number) => fireEvent(at, Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: y }), { pointerId, isPrimary: pointerId === 1 }));
+      const inTheAir = () => document.querySelectorAll("[data-carried]").length;
+      touch(button("Birch"), "pointerdown", 1, 700);
+      touch(button("Birch"), "pointermove", 1, 400);
+      expect(inTheAir()).toBe(1);
+      touch(button("Beech"), "pointerdown", 2, 700);
+      touch(button("Beech"), "pointerup", 2, 700);
+      expect(inTheAir()).toBe(1);
+      // The button that was pressed may be gone by now, so only the window hears of this.
+      touch(window, "pointerup", 1, 400);
+      expect(inTheAir()).toBe(0);
+    });
+
+    it("lets go of a card when the player leaves the window", () => {
+      show(viewGame(state, "ana"));
+      pull();
+      fireEvent(window, new Event("blur"));
+      expect(document.querySelectorAll("[data-carried]")).toHaveLength(0);
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    });
+
+    it("hides the hand while a card lies in the middle, except to pay for it", () => {
+      show(viewGame(state, "ana"));
+      const isHidden = () => screen.getByRole("region", { name: "Your hand" }).hasAttribute("data-hidden");
+      world.spotAt.mockReturnValue(3);
+      expect(isHidden()).toBe(false);
+      click("Birch");
+      click("Flip to sapling");
+      expect(isHidden()).toBe(true);
+      click("Cancel");
+      expect(isHidden()).toBe(false);
+    });
+
+    it("hides the hand from whoever waits, until they ask for it", () => {
+      show(viewGame({ ...state, currentPlayer: 1 }, "ana"));
+      const isHidden = () => screen.getByRole("region", { name: "Your hand" }).hasAttribute("data-hidden");
+      expect(isHidden()).toBe(true);
+      click("Show hand");
+      expect(isHidden()).toBe(false);
+      click("Hide hand");
+      expect(isHidden()).toBe(true);
     });
 
     it("leaves a sideways movement to the hand itself", () => {
