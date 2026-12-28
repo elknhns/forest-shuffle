@@ -1,0 +1,82 @@
+import { cardFace, getCard, sides, type CardFace, type Side, type SpeciesId } from "./cards";
+import { CAVE_CORNER, cornerAt, placeOf, spotsOf } from "./forest-spots";
+import type { TreeView } from "./view";
+
+export type Position = readonly [x: number, y: number, z: number];
+export type PlacedDweller = {
+  key: string;
+  side: Side;
+  face: CardFace;
+  position: Position;
+  rotation: number;
+  /** How far it may roam from its place: away from the trunk, and to either side. */
+  room: { out: number; aside: number };
+};
+export type PlacedTree = {
+  id: string;
+  /** Null for a sapling, whose card stays hidden. */
+  face: CardFace | null;
+  position: Position;
+  dwellers: PlacedDweller[];
+};
+
+/** The least distance between two trees; the dwellers of a tree stand within half of it. */
+export const TREE_SPACING = 5.5;
+
+/** The top of the bare branch that every tree has, and of the twig of a sapling. */
+const PERCH = { tree: { height: 1.96, radius: 1 }, sapling: { height: 1.02, radius: 0.5 } };
+const FLYING_HEIGHT = 1.4;
+const ROW_SIZE = 4;
+const ROW_ARC = Math.PI * 0.7;
+/** The furthest a dweller goes from its trunk; beyond it the next tree begins. */
+const REACH = TREE_SPACING / 2 - 0.25;
+const sideAngles: Record<Side, number> = { top: Math.PI / 2, bottom: Math.PI / 2, left: Math.PI, right: 0 };
+/** Species that hover beside a tree, so their models do not touch the ground. */
+export const flying: ReadonlySet<SpeciesId> = new Set([
+  "greater-horseshoe-bat",
+  "brown-long-eared-bat",
+  "barbastelle-bat",
+  "bechsteins-bat",
+  "gnat",
+  "violet-carpenter-bee",
+  "fireflies"
+]);
+
+/** The cave has a spot of its own behind the first tree and looks at the player. */
+export const CAVE: { position: Position; rotation: number } = {
+  position: [cornerAt(CAVE_CORNER)[0], 0, cornerAt(CAVE_CORNER)[1]],
+  rotation: -Math.PI / 2 - 0.35
+};
+
+/** Turns a forest into 3D positions. A tree keeps its spot, so existing ones never move. */
+export function layoutForest(forest: TreeView[]): PlacedTree[] {
+  const spots = spotsOf(forest);
+  return forest.map((tree, index) => {
+    const [x, z] = placeOf(spots[index]);
+    return {
+      id: tree.id,
+      face: tree.cardId ? (cardFace(getCard(tree.cardId), "tree") ?? null) : null,
+      position: [x, 0, z],
+      dwellers: sides.flatMap((side) => placeSide(tree.slots[side], side, tree.cardId ? PERCH.tree : PERCH.sapling))
+    };
+  });
+}
+
+/** Fans the cards of one side out around the trunk, in rows that move outwards. */
+function placeSide(cardIds: string[], side: Side, perch: { height: number; radius: number }): PlacedDweller[] {
+  return cardIds.flatMap((cardId, index) => {
+    const face = cardFace(getCard(cardId), side);
+    if (!face) {
+      return [];
+    }
+    const row = Math.floor(index / ROW_SIZE);
+    const inRow = Math.min(ROW_SIZE, cardIds.length - row * ROW_SIZE);
+    const offset = inRow === 1 ? 0 : ((index % ROW_SIZE) / (inRow - 1) - 0.5) * ROW_ARC;
+    const angle = sideAngles[side] + offset;
+    const radius = side === "top" ? perch.radius : 1.3 + row * 0.65;
+    const height = side === "top" ? perch.height : flying.has(face.species) ? FLYING_HEIGHT : 0;
+    // Somebody in the next row, or on either side, leaves less room to roam.
+    const room = { out: cardIds.length > ROW_SIZE ? 0.2 : REACH - radius, aside: inRow > 1 ? 0.25 : 0.8 };
+    return [{ key: cardId, side, face, position: [Math.cos(angle) * radius, height, Math.sin(angle) * radius], rotation: -angle, room }];
+  });
+}

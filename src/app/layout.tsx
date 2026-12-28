@@ -1,6 +1,7 @@
 import { ColorSchemeScript, createTheme, MantineProvider } from "@mantine/core";
 import type { Metadata } from "next";
 import { Amatic_SC, Roboto_Condensed } from "next/font/google";
+import { MistProvider } from "./components/mist";
 import "@mantine/core/styles.css";
 import "./globals.css";
 
@@ -25,18 +26,18 @@ const theme = createTheme({
 });
 
 export const metadata: Metadata = {
-  title: "Forest Shuffle · Play async",
-  description: "A calm, asynchronous way to play Forest Shuffle with friends."
+  title: "Forest Shuffle",
+  description: "Play Forest Shuffle online with 2 to 5 players and watch your forest grow in 3D."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className={`${displayFont.variable} ${bodyFont.variable}`} lang="en" suppressHydrationWarning>
       <head>
         <ColorSchemeScript defaultColorScheme="light" />
       </head>
-      <body className={`${displayFont.variable} ${bodyFont.variable}`} suppressHydrationWarning>
-        <MantineProvider defaultColorScheme="light" theme={theme}>{children}</MantineProvider>
+      <body suppressHydrationWarning>
+        <MantineProvider defaultColorScheme="light" theme={theme}><MistProvider>{children}</MistProvider></MantineProvider>
       </body>
     </html>
   );

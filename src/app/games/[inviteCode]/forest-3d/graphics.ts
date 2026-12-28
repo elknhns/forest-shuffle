@@ -1,0 +1,36 @@
+export type Level = "low" | "medium" | "high";
+/** How this device draws the world. It belongs to the device and not to the room. */
+export type Graphics = { quality: "auto" | Level; frameRate: 30 | 60 | null; showRate: boolean };
+
+/** What may be spared. Trees, animals, names and cards never are: they are part of the game. */
+export const levels: Record<Level, { pixels: number; shadowMap: number; shadowMs: number; closeUp: number; flakes: readonly [number, number] }> = {
+  low: { pixels: 1, shadowMap: 1024, shadowMs: 250, closeUp: 6, flakes: [250, 600] },
+  medium: { pixels: 1.5, shadowMap: 1024, shadowMs: 90, closeUp: 10, flakes: [500, 1200] },
+  high: { pixels: 2, shadowMap: 2048, shadowMs: 30, closeUp: 18, flakes: [900, 2200] }
+};
+
+const KEY = "forest-shuffle:graphics";
+
+/** Phones (`coarse`) start with fewer pictures a second, to stay cool. */
+export function readGraphics(coarse: boolean): Graphics {
+  let saved: Partial<Record<keyof Graphics, unknown>> | null = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
+  } catch {
+    // Blocked or broken storage only means that nothing was chosen yet.
+  }
+  const { quality, frameRate, showRate } = saved ?? {};
+  return {
+    quality: quality === "low" || quality === "medium" || quality === "high" ? quality : "auto",
+    frameRate: frameRate === 30 || frameRate === 60 || frameRate === null ? frameRate : coarse ? 30 : 60,
+    showRate: showRate === true
+  };
+}
+
+export function saveGraphics(graphics: Graphics): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(graphics));
+  } catch {
+    // The choice still counts until the page is closed.
+  }
+}

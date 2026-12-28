@@ -1,70 +1,38 @@
-import { Badge, Button, Card, Container, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import React from "react";
 
-import { getTableStore } from "../../../game/server";
+import { getCurrentUser } from "../../../auth/server";
+import { getMatchStore, getTableStore } from "../../../game/server";
+import { SiteHeader } from "../../components/site-header";
+import { Room } from "./room";
 
-type TablePageProps = {
+type RoomPageProps = {
   params: Promise<{ inviteCode: string }>;
 };
 
-export default async function TablePage({ params }: TablePageProps) {
+export default async function RoomPage({ params }: RoomPageProps) {
   const { inviteCode } = await params;
-  const table = await getTableStore().findByInviteCode(inviteCode);
-  if (!table) {
+  const user = await getCurrentUser();
+  const [table, match] = await Promise.all([
+    getTableStore().findByInviteCode(inviteCode),
+    getMatchStore().find(inviteCode, user?.id ?? null)
+  ]);
+  if (!table || !match) {
     notFound();
   }
-
-  const expansions = ["Base game", ...table.settings.expansions.map(expansionLabel)].join(" · ");
-  const visibility = table.settings.visibility === "private" ? "Private link" : "Public lobby";
-
-  return (
-    <main className="table-setup-page">
-      <Container py={{ base: 32, sm: 64 }} size="sm">
-        <Stack gap="xl">
-          <Group justify="space-between">
-            <Text c="forest.8" component={Link} fw={800} href="/" size="lg">Forest Shuffle</Text>
-            <Badge color="forest" variant="light">Waiting for players</Badge>
-          </Group>
-          <Paper p={{ base: "lg", sm: "xl" }} radius="lg" shadow="sm" withBorder>
-            <Stack align="center" gap="lg">
-              <div>
-                <Title order={1} ta="center">Your table is ready</Title>
-                <Text c="dimmed" mt="xs" ta="center">Share this code or the page link with your fellow forest keepers.</Text>
-              </div>
-              <Text className="invite-code" component="code">{table.inviteCode}</Text>
-              <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="sm" w="100%">
-                <Card padding="md" radius="md" withBorder>
-                  <Text c="dimmed" size="xs" tt="uppercase">Visibility</Text>
-                  <Text fw={700}>{visibility}</Text>
-                </Card>
-                <Card padding="md" radius="md" withBorder>
-                  <Text c="dimmed" size="xs" tt="uppercase">In the lobby</Text>
-                  <Text fw={700}>{table.playerDisplayNames.join(" · ")}</Text>
-                  <Text c="dimmed" size="sm">{table.playerCount} of {table.settings.maxPlayers} seats</Text>
-                </Card>
-                <Card padding="md" radius="md" withBorder>
-                  <Text c="dimmed" size="xs" tt="uppercase">Cards</Text>
-                  <Text fw={700}>{expansions}</Text>
-                </Card>
-              </SimpleGrid>
-              <Button component="a" href="/games/new" variant="light">Browse more tables</Button>
-            </Stack>
-          </Paper>
-        </Stack>
-      </Container>
-    </main>
-  );
-}
-
-function expansionLabel(expansion: "alpine" | "woodland-edge" | "exploration"): string {
-  switch (expansion) {
-    case "alpine":
-      return "Alpine";
-    case "woodland-edge":
-      return "Woodland Edge";
-    case "exploration":
-      return "Exploration";
+  if (match.view || match.status === "waiting") {
+    // The same component for waiting and playing, so the 3D world lives on when the game starts.
+    return <Room header={<SiteHeader user={user} />} key={table.inviteCode} table={table} user={user} view={match.view} />;
   }
+  return (
+    <>
+      <SiteHeader user={user} />
+      <main className="page">
+        <h1 className="display">{match.status === "abandoned" ? "This room is closed" : "This game has begun without you"}</h1>
+        <p>{match.status === "abandoned" ? `${table.hostDisplayName} closed it before the game started.` : "Players can only join before the host starts the game."}</p>
+        <Link className="button" href="/games">See other rooms</Link>
+      </main>
+    </>
+  );
 }

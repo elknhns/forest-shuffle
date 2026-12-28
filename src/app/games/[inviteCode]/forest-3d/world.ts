@@ -1,0 +1,903 @@
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  PCFShadowMap,
+  PerspectiveCamera,
+  Plane,
+  Raycaster,
+  Scene,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+  type Camera
+} from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+import type { CardFace } from "../../../../game/engine/cards";
+import type { ScoreGroup } from "../../../../game/engine/scoring";
+import type { EventView } from "../../../../game/engine/events";
+import { placeOf } from "../../../../game/engine/forest-spots";
+import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
+import { MOST_CARDS, NEXT_CARD_MS } from "../../../../game/scene-time";
+import { berthsFor, type Berth } from "./archipelago";
+import { createCameraRig, smooth } from "./camera";
+import { createStacks } from "./cliffs";
+import { createFlakes } from "./flakes";
+import { createFlyingCards, type Place } from "./flying-cards";
+import { CARD } from "./card-picture";
+import { levels, readGraphics, type Graphics, type Level } from "./graphics";
+import { createIsland, type Island, type Item, type View } from "./island";
+import { MIDDLE } from "./middle";
+import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
+import { createMist } from "./mist";
+import { clock } from "./moving-material";
+import { WIDEST } from "./outline";
+import { createAutoLevel, createPacer } from "./pacer";
+import { createCover, snowDepth } from "./snow";
+import { createSpotMarks } from "./spot-marks";
+
+/** Ground around the place of a next tree. */
+const SPOT_MARGIN = 1.8;
+/** How near the camera comes to what is planted. */
+const CLOSE = { tree: 17, dweller: 11 };
+/** By then the camera is nearly there. */
+const FIRST_FLIGHT_MS = 900;
+/** Shown cards need no camera to arrive first. */
+const SHOW_AFTER_MS = 200;
+/** How much of the free height a shown card takes, and the room each one gets beside the others. */
+const SHOWN_SIZE = { height: 0.42, width: 1.7 };
+/** The full clearing is seen for a moment before it is swept over the edge. */
+const [SWEEP_AFTER_MS, SWEEP_NEXT_MS] = [1000, 40];
+const [WARM, COLD] = [new Color("#fff1d6"), new Color("#dbe7ff")];
+/** Beyond this the mist would swallow the islands. */
+const FURTHEST = 330;
+const SIGN_HEIGHT = 10;
+const DRIFT_MS = 900;
+const APPROACH_MS = 5200;
+/** How far away a showcase begins and ends, compared with the view of the whole island. */
+const APPROACH = { from: 3.4, to: 0.78 };
+/** A showcase looks from lower down and above the trees, which leaves room for a title in the sky. */
+const SHOWCASE = { height: 0.62, lift: 2.2 };
+/** Whatever stands this near to the middle of a spot belongs to its tree; half the way to the next one. */
+const TREE_REACH = 3.6;
+const CLICK_TOLERANCE_PX = 6;
+/** After a longer silence than this, nobody was looking and there is nothing to judge. */
+const SILENCE_MS = 3000;
+/** Tiny animals react to clicks this many pixels around them. */
+const TINY_REACH_PX = { fine: 16, coarse: 26 };
+const TINY = 0.75;
+/** An island this near to the camera is fully alive, also when it is not the one being visited. */
+const NEARBY = 22;
+
+/** One player's forest. The order of the islands is that of the seats. */
+export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number; /** Null while points are hidden. */ points?: number | null; /** Where the next tree may stand. */ spots?: number[] };
+/** How much of the picture is covered at each side, in pixels. */
+export type Insets = { top: number; right: number; bottom: number; left: number };
+/** Pictures a second, the level in use, and whether even the lowest one is slow. */
+export type Pace = { rate: number; level: Level; struggling: boolean };
+/** Something everybody watches: on whose island, and at which spot of it. */
+export type Watched = { event: EventView; islandId: string; spot: number | null };
+/** Whether everybody looks at the deck and the clearing for this. */
+const isInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || event.type === "winter" || (event.type === "cave" && event.from === "clearing");
+/** An island and where it lies; it drifts when a growing neighbour needs room. */
+type Moored = { name: string; points: number | null; island: Island; cover: ReturnType<typeof createCover>; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
+
+export type ForestWorld = {
+  /**
+   * Shows every player's island and visits one of them, or `MIDDLE`. The cards in the middle face `homeId`; only what is new arrives. Visiting another one flies there.
+   * The camera backs away as the visited forest grows, unless the player moved the camera.
+   */
+  show(forests: ShownForest[], visitedId: string, homeId?: string): void;
+  /** What lies in the middle. `deckCount` is null before the game; with `open`, golden rims show what may be taken. */
+  table(clearing: string[], deckCount: number | null, open: boolean): void;
+  /** Marks what the player picked so far, "deck" for every card from there. */
+  pick(cards: string[]): void;
+  /** Centres every view in the part of the picture that nothing covers. */
+  frame(insets: Insets): void;
+  /** Shows where the player may plant a tree on their own island; null for nowhere. */
+  markSpots(spots: number[] | null, chosen: number | null): void;
+  /** The marked spot nearest to this point of the window, or null beyond the ground of the own island. */
+  spotAt(clientX: number, clientY: number): number | null;
+  /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
+  watch(watched: Watched, ms: number): Promise<void>;
+  /** After the last scene the player gets the camera back, where it was. */
+  endWatch(): void;
+  /** Holds the camera above every island, or on one of them, while points are counted. Null gives it back. */
+  overview(at: "all" | { islandId: string } | null): void;
+  /** Points out what is being counted, with what each island gets for it. */
+  highlight(group: ScoreGroup | null, gains?: Record<string, string>): void;
+  /** Lets winter come, from the middle outwards; with `calm` it is simply there. */
+  winter(stage: number, options?: { calm?: boolean }): void;
+  /** Takes the snow off some islands, or off everything. Null brings it back. */
+  melt(islandIds: string[] | "all" | null): void;
+  /** Changes how the world is drawn, without building anything again. */
+  graphics(settings: Graphics): void;
+  /** Rises above the island and rests there, for as long as the cards lie on top of the picture. */
+  lookDown(on: boolean): void;
+  dispose(): void;
+};
+/** A forest to look at only: the camera comes out of the mist and then sways in front of it. */
+export type Showcase = { onReady: () => void };
+type Handlers = {
+  onPick: (face: CardFace) => void;
+  onVisit: (playerId: string) => void;
+  /** After the first picture that has every model of the visited island. */
+  onReady?: () => void;
+  /** The deck or a card of the clearing. */
+  onTake?: (card: "deck" | string) => void;
+  /** A place on the ground, while spots are marked. */
+  onSpot?: (spot: number) => void;
+  /** About once a second, while the world is moving. */
+  onPace?: (pace: Pace) => void;
+  /** The device took the 3D picture away. */
+  onLost?: () => void;
+};
+
+/** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
+export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onSpot, onPace, onLost }: Handlers, showcase?: Showcase): ForestWorld {
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  // Shadows are redrawn at their own, slower pace.
+  renderer.shadowMap.autoUpdate = false;
+  container.append(renderer.domElement);
+
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(40, 1, 0.1, 500);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI * 0.48;
+  controls.minDistance = 4;
+  controls.maxDistance = 110;
+  controls.enabled = !showcase;
+  controls.screenSpacePanning = false;
+
+  const sun = new DirectionalLight("#fff1d6", 2.6);
+  sun.castShadow = true;
+  sun.shadow.normalBias = 0.05;
+  const sky = new HemisphereLight("#eaf4ff", "#8a9a5b", 1.6);
+  scene.add(sun, sun.target, sky, new AmbientLight("#ffffff", 0.3));
+
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const device = coarse ? "coarse" : "fine";
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mist = createMist(scene);
+  /** Snow on the rocks in the canyon, on the island in the middle, and how cold the light is. */
+  const [rocks, centreSnow, cold] = [createCover(), createCover(), createCover()];
+  const flakes = createFlakes(scene);
+  const stacks = createStacks(scene, rocks.snow);
+  const berths = new Map<string, Moored>();
+  const rig = createCameraRig(camera, controls, { still, onMove: requestRender });
+  const middle = showcase ? null : createMiddleIsland(scene, centreSnow.snow, requestRender);
+  let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  let focusId: string | null = null;
+  /** The forest behind the clearing, from which the camera backed away. */
+  let behindMiddle: string | null = null;
+  let above = false;
+  let ownId = "";
+  let marked: number[] | null = null;
+  const marks = createSpotMarks();
+  const flying = createFlyingCards(scene, requestRender);
+  let staged: Watched | null = null;
+  /** While points are counted; no sign tells the total before its time. */
+  let survey: { islandId: string | null; gains: Record<string, string> | null } | null = null;
+  let stage = 0;
+  let melted: string[] | "all" | null = null;
+  let frame = 0;
+  let disposed = false;
+  let ready = false;
+  let visible = true;
+  const pacer = createPacer();
+  const auto = createAutoLevel(coarse ? "medium" : "high");
+  const lowest = createAutoLevel("low");
+  let settings = readGraphics(coarse);
+  let level: Level = "high";
+  let pacedAt: number | null = null;
+  /** A canvas that changed its size is empty, so the next picture cannot wait for its turn. */
+  let owed = true;
+  let shadowsAt = -Infinity;
+  let tour: { view: View; since: number | null; at: number } | null = null;
+
+  function requestRender() {
+    if (!disposed) {
+      frame ||= requestAnimationFrame(render);
+    }
+  }
+
+  function setLevel(next: Level) {
+    level = next;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, levels[level].pixels));
+    sun.shadow.mapSize.setScalar(levels[level].shadowMap);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    shadowsAt = -Infinity;
+    owed = true;
+    fall();
+  }
+
+  /** Once a second: tells how it goes, and lets Auto find another level. */
+  function judge(now: number) {
+    pacedAt ??= now;
+    const silence = now - pacedAt;
+    if (silence < 1000) {
+      return;
+    }
+    pacedAt = now;
+    const calm = ready && !still && !above && !rig.isLocked() && silence < SILENCE_MS && [...berths.values()].every(({ island }) => island.isLoaded());
+    const judged = settings.quality === "auto" ? auto : lowest;
+    const best = judged.measure(pacer.rate(), settings.frameRate ?? 60, now, calm);
+    if (settings.quality === "auto" && best !== level) {
+      setLevel(best);
+    }
+    onPace?.({ rate: Math.round(pacer.rate()), level, struggling: level === "low" && judged.isStruggling() });
+  }
+
+  const depthOf = (id: string) => (melted === "all" || melted?.includes(id) ? 0 : snowDepth[stage]);
+
+  function letItSnow(calm: boolean) {
+    const everywhere = melted === "all" ? 0 : snowDepth[stage];
+    const furthest = Math.max(1, ...[...berths.values()].map(({ berth }) => Math.hypot(berth.x, berth.z)));
+    const now = calm || still;
+    centreSnow.turn(everywhere, 0, now);
+    rocks.turn(everywhere, 0.5, now);
+    cold.turn(everywhere, 0, now);
+    berths.forEach(({ berth, cover }, id) => cover.turn(depthOf(id), Math.hypot(berth.x, berth.z) / furthest, now));
+    container.dataset.winter = String(melted === "all" ? 0 : stage);
+    fall();
+    requestRender();
+  }
+
+  function fall() {
+    const heavy = stage > 1 ? 1 : 0;
+    flakes.fall(still || melted === "all" || stage === 0 ? 0 : levels[level].flakes[heavy], stage, renderer.domElement.height);
+  }
+
+  function weather(now: number) {
+    [rocks, centreSnow, cold, ...[...berths.values()].map(({ cover }) => cover)].forEach((cover) => cover.update(now));
+    const share = cold.snow.value;
+    sun.color.copy(WARM).lerp(COLD, share);
+    sun.intensity = 2.6 - 0.8 * share;
+    sky.intensity = 1.6 - 0.15 * share;
+  }
+
+  /** The part of the picture that nothing covers, as the opening of a smaller camera. */
+  function opening(): { fov: number; aspect: number } {
+    const { clientWidth: width, clientHeight: height } = container;
+    const [free, high] = [Math.max(80, width - insets.left - insets.right), Math.max(80, height - insets.top - insets.bottom)];
+    if (width <= 0 || height <= 0) {
+      return { fov: camera.fov, aspect: camera.aspect };
+    }
+    const slope = Math.tan((camera.fov * Math.PI) / 360) * Math.min(1, high / height);
+    return { fov: (Math.atan(slope) * 360) / Math.PI, aspect: Math.min(free, width) / Math.min(high, height) };
+  }
+
+  /** Moves the middle of the picture to the middle of what can be seen of it. */
+  function centre() {
+    const { clientWidth: width, clientHeight: height } = container;
+    if (width > 0 && height > 0) {
+      camera.setViewOffset(width, height, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, width, height);
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  /** After the picture changed its shape, the whole island should still fit. */
+  function settle() {
+    if (focusId && !showcase) {
+      rig.follow(viewOf(focusId));
+    }
+  }
+
+  /** The showcase's camera: it follows the growing forest without ever jumping. */
+  function sway(now: number) {
+    const visited = berths.get(focusId ?? "");
+    if (!showcase || !visited) {
+      return;
+    }
+    const goal = viewOf(focusId!);
+    goal.position.y = goal.target.y + (goal.position.y - goal.target.y) * SHOWCASE.height + SHOWCASE.lift;
+    goal.target.y += SHOWCASE.lift;
+    tour ??= { view: goal, since: null, at: now };
+    const share = 1 - Math.exp((tour.at - now) / 1500);
+    tour.view.position.lerp(goal.position, share);
+    tour.view.target.lerp(goal.target, share);
+    tour.at = now;
+    if (tour.since === null && visited.island.isLoaded()) {
+      tour.since = now;
+      showcase.onReady();
+    }
+    const age = tour.since === null ? 0 : now - tour.since;
+    const left = still ? 0 : (1 - Math.min(1, age / APPROACH_MS)) ** 3;
+    const offset = tour.view.position.clone().sub(tour.view.target);
+    offset.applyAxisAngle(new Vector3(0, 1, 0), still ? 0 : Math.sin(age / 14_000) * 0.55 - left * 0.5);
+    offset.multiplyScalar(APPROACH.to + (APPROACH.from - APPROACH.to) * left);
+    rig.jump({ position: tour.view.target.clone().add(offset), target: tour.view.target });
+  }
+
+  /** Moves islands towards their berths; the camera stays with the one it visits. */
+  function drift(now: number) {
+    let moved = false;
+    for (const [id, moored] of berths) {
+      if (!moored.drift) {
+        continue;
+      }
+      const { island: { group }, berth, drift: { x, z } } = moored;
+      moored.drift.since ??= now;
+      const progress = still ? 1 : Math.min(1, (now - moored.drift.since) / DRIFT_MS);
+      const before = group.position.clone();
+      group.position.set(x + (berth.x - x) * smooth(progress), 0, z + (berth.z - z) * smooth(progress));
+      group.updateMatrixWorld();
+      moored.drift = progress < 1 ? moored.drift : null;
+      moved = true;
+      if (id === focusId) {
+        rig.shift(group.position.clone().sub(before));
+      }
+    }
+    if (moved) {
+      lightUp();
+    }
+  }
+
+  /** Lets the sun follow the island that is visited or watched, the only one with shadows. */
+  function lightUp() {
+    const visited = berths.get((staged ? (isInMiddle(staged.event) ? MIDDLE : staged.islandId) : survey?.islandId ?? focusId) ?? "")?.island;
+    if (visited || middle) {
+      const radius = visited?.radius() ?? MIDDLE_RADIUS;
+      const { position } = (visited ?? middle!).group;
+      sun.target.position.copy(position);
+      sun.position.copy(position).add(new Vector3(-radius, radius * 1.4 + 6, radius).applyAxisAngle(new Vector3(0, 1, 0), berths.get(ownId)?.berth.rotation ?? 0));
+      Object.assign(sun.shadow.camera, { left: -radius - 2, right: radius + 2, top: radius + 4, bottom: -radius - 2, near: 0.1, far: radius * 5 + 20 });
+      sun.shadow.camera.updateProjectionMatrix();
+      shadowsAt = -Infinity;
+    }
+  }
+
+  function render(now: number) {
+    frame = 0;
+    if (!pacer.isDue(now) && !owed) {
+      requestRender();
+      return;
+    }
+    owed = false;
+    judge(now);
+    clock.value = still ? 0 : (now / 1000) % 10_000;
+    drift(now);
+    const travelling = rig.update(now);
+    if (travelling) {
+      requestRender();
+    }
+    weather(now);
+    flying.update(now, camera);
+    sway(now);
+    middle?.showSign(seesMiddle());
+    for (const [id, { island }] of berths) {
+      const eye = island.group.worldToLocal(camera.position.clone());
+      island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
+      island.showTag(camera, !showcase && (!staged || staged.event.type === "draw") && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
+    }
+    if (now - shadowsAt >= levels[level].shadowMs) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowsAt = now;
+    }
+    renderer.render(scene, camera);
+    if (!ready && berths.get(focusId ?? "")?.island.isLoaded()) {
+      ready = true;
+      onReady?.();
+    }
+    // The forest is alive, so it goes on for as long as somebody can see it.
+    if (!still && visible && (!above || travelling || !ready)) {
+      requestRender();
+    }
+  }
+
+  function resize() {
+    const { clientWidth: width, clientHeight: height } = container;
+    if (width > 0 && height > 0) {
+      camera.aspect = width / height;
+      centre();
+      renderer.setSize(width, height);
+      fall();
+      owed = true;
+      // Turning a phone changes how far away the camera has to be to see the whole island.
+      settle();
+      requestRender();
+    }
+  }
+
+  function show(forests: ShownForest[], visitedId: string, homeId = visitedId) {
+    const isFirst = berths.size === 0;
+    const flies = !isFirst && focusId !== visitedId;
+    const cameFrom = focusId;
+    focusId = visitedId;
+    for (const [id, { name, island }] of berths) {
+      // A new name needs a new banner.
+      if (!forests.some((forest) => forest.id === id && forest.name === name)) {
+        scene.remove(island.group);
+        island.dispose();
+        berths.delete(id);
+      }
+    }
+    const covers: Array<ReturnType<typeof createCover>> = [];
+    const islands = forests.map(({ id, name, trees, caveCount, points = null, spots = [] }, seat) => {
+      const known = berths.get(id)?.island;
+      const cover = berths.get(id)?.cover ?? createCover();
+      if (!known) {
+        cover.turn(depthOf(id), 0, true);
+      }
+      const island = known ?? createIsland({ name, seat, snow: cover.snow, still, closeUp: () => levels[level].closeUp, onLoaded: requestRender });
+      // On opening the view, only the visited forest grows before the player's eyes.
+      island.show(trees, caveCount, !known && (id !== visitedId || showcase !== undefined), Math.max(0, ...spots.map((spot) => Math.hypot(...placeOf(spot)))) + SPOT_MARGIN);
+      island.writePoints(survey ? (survey.gains?.[id] ?? null) : points);
+      if (showcase) {
+        island.hideBanner();
+      }
+      covers.push(cover);
+      return island;
+    });
+    berthsFor(islands.map((island) => island.radius()), middle ? MIDDLE_RADIUS : 0).forEach((berth, seat) => {
+      const [{ id, name }, island] = [forests[seat], islands[seat]];
+      const known = berths.get(id);
+      const { group } = island;
+      if (!known) {
+        group.position.set(berth.x, 0, berth.z);
+        group.rotation.y = berth.rotation;
+        scene.add(group);
+      }
+      const moves = Math.hypot(group.position.x - berth.x, group.position.z - berth.z) > 0.001;
+      berths.set(id, { name, points: forests[seat].points ?? null, island, cover: covers[seat], berth, drift: moves ? { x: group.position.x, z: group.position.z, since: null } : null });
+      group.updateMatrixWorld();
+    });
+    ownId = berths.has(homeId) ? homeId : forests[0].id;
+    lightUp();
+    if (showcase) {
+      requestRender();
+      return;
+    }
+
+    if (visitedId === MIDDLE && cameFrom !== MIDDLE && !seesMiddle()) {
+      behindMiddle = cameFrom;
+    }
+    turnMiddle();
+    rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
+    const goal = viewOf(visitedId);
+    if (isFirst) {
+      rig.jump(goal);
+    } else if (flies) {
+      rig.fly(goal);
+    } else {
+      rig.follow(goal);
+    }
+    // The ground may have moved to make room for what was planted.
+    hold();
+    requestRender();
+  }
+
+  const seesMiddle = () => Math.hypot(controls.target.x, controls.target.z) < MIDDLE_RADIUS;
+
+  /** The cards face whoever backs away from a forest; they never turn before the eyes of a player. */
+  function turnMiddle() {
+    middle?.turn((berths.get(behindMiddle ?? "") ?? berths.get(ownId))?.berth.rotation ?? 0);
+  }
+
+  /** Keeps the camera with what everybody watches, wherever that is by now. */
+  function hold() {
+    if (staged) {
+      rig.lock(goalOf(staged));
+    } else if (survey) {
+      rig.lock(survey.islandId === null || !berths.has(survey.islandId) ? viewOfAll() : groundViewOf(survey.islandId));
+    }
+  }
+
+  /** As near as every forest, with its sign above it, still fits; the player's own island is in front. */
+  function viewOfAll(): View {
+    const { fov, aspect } = opening();
+    const slopeUp = Math.tan((fov * Math.PI) / 360);
+    const turned = (x: number, y: number, z: number) => new Vector3(x, y, z).normalize().applyAxisAngle(new Vector3(0, 1, 0), (berths.get(ownId)?.berth.rotation ?? 0) + Math.PI);
+    const [back, right] = [turned(0, 0.8, 1), turned(1, 0, 0)];
+    const up = back.clone().cross(right);
+    const corners = [...berths.values()].flatMap(({ berth, island }) =>
+      Array.from({ length: 8 }, (_, index) => {
+        const angle = (index / 8) * Math.PI * 2;
+        return new Vector3(berth.x + Math.cos(angle) * island.forestRadius(), index % 2 ? 0 : SIGN_HEIGHT, berth.z + Math.sin(angle) * island.forestRadius());
+      })
+    );
+    const target = new Vector3();
+    let distance = 0;
+    // What is nearer looks larger, so the best aim is found step by step.
+    for (let step = 0; step < 8; step += 1) {
+      const seen = corners.map((corner) => {
+        const from = corner.clone().sub(target);
+        return { across: from.dot(right), high: from.dot(up), nearer: from.dot(back) };
+      });
+      distance = Math.min(FURTHEST, Math.max(...seen.map(({ across, high, nearer }) => nearer + Math.max(Math.abs(across) / (slopeUp * aspect), Math.abs(high) / slopeUp))));
+      const middleOf = (values: number[]) => ((Math.min(...values) + Math.max(...values)) / 2) * distance;
+      target.addScaledVector(right, middleOf(seen.map(({ across, nearer }) => across / (distance - nearer))));
+      target.addScaledVector(up, middleOf(seen.map(({ high, nearer }) => high / (distance - nearer))));
+    }
+    return { target, position: target.clone().addScaledVector(back, distance * (aspect < 1 ? 1.4 : 1.06)) };
+  }
+
+  function writePoints() {
+    berths.forEach(({ island, points }, id) => island.writePoints(survey ? (survey.gains?.[id] ?? null) : points));
+  }
+
+  function inCanyon({ x, z, rotation }: Berth, point: Vector3): Vector3 {
+    return point.applyAxisAngle(new Vector3(0, 1, 0), rotation).add(new Vector3(x, 0, z));
+  }
+
+  /** Where the camera watches from. */
+  function goalOf({ event, islandId, spot }: Watched): View {
+    if (isInMiddle(event) || !berths.has(islandId)) {
+      return groundViewOf(MIDDLE);
+    }
+    if (event.type !== "plant" || spot === null) {
+      return groundViewOf(islandId);
+    }
+    const [x, z] = placeOf(spot);
+    const isTree = event.as === "tree" || event.as === "sapling";
+    const distance = (isTree ? CLOSE.tree : CLOSE.dweller) * Math.max(1, 0.9 / opening().aspect);
+    const target = new Vector3(x, isTree ? 2.4 : 1.8, z + 0.4);
+    const { berth } = berths.get(islandId)!;
+    return { position: inCanyon(berth, target.clone().add(new Vector3(0.3, 0.42, 1).normalize().multiplyScalar(distance))), target: inCanyon(berth, target.clone()) };
+  }
+
+  /** A point before the camera, wherever that is by then. */
+  function inFront(eye: Camera, right: number, up: number, distance: number): Vector3 {
+    return new Vector3(right, up, -distance).applyQuaternion(eye.quaternion).add(eye.position);
+  }
+
+  /** Where one of several cards is shown, so that all of them fit into the free part of the picture. */
+  function showAt(index: number, count: number): Place {
+    const shown = Math.min(count, MOST_CARDS);
+    return (eye) => {
+      const { fov, aspect } = opening();
+      const slope = 2 * Math.tan((fov * Math.PI) / 360);
+      const distance = Math.max(CARD.height / (SHOWN_SIZE.height * slope), (shown * SHOWN_SIZE.width) / (0.92 * slope * aspect));
+      return inFront(eye, (index - (shown - 1) / 2) * SHOWN_SIZE.width, 0, distance);
+    };
+  }
+
+  /** Sends the cards of an event on their way. Where they come from and go to is what tells the story. */
+  function sendCards({ event, islandId, spot }: Watched) {
+    const moored = berths.get(islandId);
+    if (!moored || !middle) {
+      return;
+    }
+    const at = (x: number, y: number, z: number) => inCanyon(moored.berth, new Vector3(x, y, z));
+    const hand = at(0, 7, moored.island.radius() + 2);
+    const cave = at(CAVE.position[0], 0.9, CAVE.position[2]);
+    /** The cards of somebody else go to their island, one's own to the hand at the bottom of the picture. */
+    const receiver: Place = islandId === ownId ? (eye) => inFront(eye, 0, -4, 7) : hand;
+    const several = (count: number, first = FIRST_FLIGHT_MS) => Array.from({ length: Math.min(count, MOST_CARDS) }, (_, index) => first + index * NEXT_CARD_MS);
+    switch (event.type) {
+      case "plant": {
+        const [x, z] = placeOf(spot ?? 0);
+        flying.fly(event.cardId, at(x, 6, z + 6), at(x, 0, z + 0.9), { sink: true, delay: FIRST_FLIGHT_MS });
+        break;
+      }
+      case "pay": {
+        const places = middle.nextPlaces(event.cards.length);
+        several(event.cards.length, SHOW_AFTER_MS).forEach((delay, index) => {
+          flying.fly(event.cards[index], receiver, places[index], { via: showAt(index, event.cards.length), delay });
+        });
+        break;
+      }
+      case "reveal":
+        flying.fly(event.cardId, middle.placeOf("deck"), middle.nextPlaces(1)[0], { via: showAt(0, 1), flips: true, delay: SHOW_AFTER_MS });
+        break;
+      case "draw":
+        several(event.cards.length, SHOW_AFTER_MS).forEach((delay, index) => {
+          const { cardId, from } = event.cards[index];
+          const taken = from === "clearing" ? cardId : null;
+          flying.fly(cardId, middle.placeOf(taken ?? "deck"), receiver, { via: showAt(index, event.cards.length), flips: taken === null && cardId !== null, delay, onStart: () => taken && middle.lift(taken) });
+        });
+        break;
+      case "clear":
+        event.cards.forEach((cardId, index) => {
+          const place = middle.placeOf(cardId);
+          flying.fly(cardId, place, middle.edgeBeside(place), { delay: SWEEP_AFTER_MS + index * SWEEP_NEXT_MS, onStart: () => middle.lift(cardId) });
+        });
+        break;
+      case "cave":
+        several(event.count).forEach((delay, index) => {
+          const open = event.cards?.[index];
+          flying.fly(open ?? null, open ? middle.placeOf(open) : event.from === "hand" ? hand : middle.placeOf("deck"), cave, { delay });
+        });
+        // More cards than are shown may go at once, but none of them stays behind.
+        event.cards?.forEach(middle.lift);
+        break;
+      case "winter": {
+        const deck = middle.placeOf("deck");
+        flying.fly(`winter-${event.stage}`, deck, deck.clone().setY(deck.y + 2.6), { stays: true, delay: FIRST_FLIGHT_MS });
+      }
+    }
+  }
+
+  /** The view of a whole island once it has reached its berth. */
+  function viewOf(id: string): View {
+    const view = groundViewOf(id);
+    if (!above) {
+      return view;
+    }
+    const height = view.position.distanceTo(view.target) * 1.1;
+    // Not exactly from above, so the front of the island stays at the bottom of the picture.
+    const back = view.position.clone().sub(view.target).setY(0).setLength(height * 0.02);
+    return { target: view.target, position: view.target.clone().add(back).add(new Vector3(0, height, 0)) };
+  }
+
+  function groundViewOf(id: string): View {
+    const { fov, aspect } = opening();
+    if (id === MIDDLE && middle) {
+      return middle.view(fov, aspect);
+    }
+    const { island, berth } = berths.get(id)!;
+    const { position, target } = island.view(fov, aspect);
+    return { position: inCanyon(berth, position), target: inCanyon(berth, target) };
+  }
+
+  /** Where a point of the window lies in the picture, from -1 to 1. */
+  function pointerAt(clientX: number, clientY: number): Vector2 {
+    const bounds = renderer.domElement.getBoundingClientRect();
+    return new Vector2(((clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((clientY - bounds.top) / bounds.height) * 2);
+  }
+
+  function spotAt(clientX: number, clientY: number): number | null {
+    const island = berths.get(ownId)?.island;
+    if (!island || !marked || marked.length === 0) {
+      return null;
+    }
+    raycaster.setFromCamera(pointerAt(clientX, clientY), camera);
+    const awayFrom = (from: Vector3) => (spot: number) => {
+      const [x, z] = placeOf(spot);
+      return Math.hypot(x - from.x, z - from.z);
+    };
+    // Whoever points at the crown of a tree means that tree, not the ground far behind it.
+    const [hit] = raycaster.intersectObjects([...island.items.values()].map(({ mesh }) => mesh), false);
+    const stands = hit && island.group.worldToLocal(hit.object.getWorldPosition(new Vector3()));
+    const tree = stands && marked.find((spot) => awayFrom(stands)(spot) < TREE_REACH);
+    if (tree !== undefined) {
+      return tree;
+    }
+    const at = raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), 0), new Vector3());
+    if (!at) {
+      return null;
+    }
+    const away = awayFrom(island.group.worldToLocal(at));
+    return island.contains(at.x, at.z) ? marked.reduce((best, spot) => (away(spot) < away(best) ? spot : best)) : null;
+  }
+
+  // --- Picking a card; a drag that turns the camera is not a click ---
+  const raycaster = new Raycaster();
+  let pressedAt: Vector2 | null = null;
+
+  /** The card under the pointer, or the island it is on. */
+  function pickAt(event: PointerEvent): { face: CardFace } | { visit: string } | { take: string } | null {
+    const bounds = renderer.domElement.getBoundingClientRect();
+    const pointer = pointerAt(event.clientX, event.clientY);
+    raycaster.setFromCamera(pointer, camera);
+    const all = [...(berths.get(focusId ?? "")?.island.items.values() ?? [])];
+    const [hit] = raycaster.intersectObjects(all.map(({ mesh }) => mesh), false);
+    const inMiddle = middle?.hit(raycaster);
+    for (const [id, { island }] of berths) {
+      const [reached] = id === focusId ? [] : raycaster.intersectObjects([island.bounds, island.tag], false);
+      // A name lies on top of everything, an island only in front of what is behind it.
+      if (reached && (reached.object === island.tag || ((!hit || reached.distance < hit.distance) && (!inMiddle || reached.distance < inMiddle.distance)))) {
+        return { visit: id };
+      }
+    }
+    if (inMiddle && (!hit || inMiddle.distance < hit.distance)) {
+      if (focusId !== MIDDLE) {
+        return { visit: MIDDLE };
+      }
+      return inMiddle.take ? { take: inMiddle.take } : null;
+    }
+    const touched = all.find(({ mesh }) => mesh === hit?.object);
+    if (touched && touched.motion.kind !== "sway") {
+      return touched.face && { face: touched.face };
+    }
+    // An ant or a butterfly is hard to hit, so being near it counts, unless something stands in front of it.
+    let nearest: Item | null = null;
+    let least = TINY_REACH_PX[device];
+    for (const item of all) {
+      if (item.motion.kind === "sway" || !item.mesh.geometry.boundingBox) {
+        continue;
+      }
+      const middle = item.mesh.geometry.boundingBox.getCenter(new Vector3());
+      const length = item.mesh.geometry.boundingBox.getSize(new Vector3()).multiply(item.mesh.scale).length();
+      item.mesh.localToWorld(middle);
+      if (length > TINY || (hit && hit.distance < camera.position.distanceTo(middle) - 1)) {
+        continue;
+      }
+      const seen = middle.project(camera);
+      const distance = Math.hypot(((seen.x - pointer.x) * bounds.width) / 2, ((seen.y - pointer.y) * bounds.height) / 2);
+      if (distance < least) {
+        [nearest, least] = [item, distance];
+      }
+    }
+    const face = (nearest ?? touched)?.face;
+    return face ? { face } : null;
+  }
+  const onPointerDown = (event: PointerEvent) => {
+    pressedAt = new Vector2(event.clientX, event.clientY);
+  };
+  const onPointerUp = (event: PointerEvent) => {
+    if (rig.isLocked()) {
+      pressedAt = null;
+      return;
+    }
+    const clicked = pressedAt !== null && pressedAt.distanceTo(new Vector2(event.clientX, event.clientY)) < CLICK_TOLERANCE_PX;
+    pressedAt = null;
+    // While a place is being chosen, the ground matters and not what stands on it.
+    const spot = clicked ? spotAt(event.clientX, event.clientY) : null;
+    if (spot !== null) {
+      onSpot?.(spot);
+      return;
+    }
+    const picked = clicked ? pickAt(event) : null;
+    if (picked && "face" in picked) {
+      onPick(picked.face);
+    } else if (picked && "take" in picked) {
+      onTake?.(picked.take);
+    } else if (picked) {
+      onVisit(picked.visit);
+    }
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    if (event.buttons === 0) {
+      renderer.domElement.style.cursor = marked?.length || pickAt(event) ? "pointer" : "grab";
+    }
+  };
+
+  if (!showcase) {
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+  }
+  const onContextLost = () => onLost?.();
+  renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  const watcher = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    requestRender();
+  });
+  watcher.observe(container);
+  function applySettings(next: Graphics) {
+    settings = next;
+    pacer.limit(next.frameRate);
+    const wanted = next.quality === "auto" ? auto.level() : next.quality;
+    if (wanted !== level) {
+      setLevel(wanted);
+    }
+    requestRender();
+  }
+  setLevel(level);
+  applySettings(settings);
+  resize();
+
+  function endWatch() {
+    if (staged) {
+      staged = null;
+      flying.clear();
+      middle?.settle();
+      if (survey) {
+        hold();
+      } else {
+        rig.release();
+      }
+      lightUp();
+      requestRender();
+    }
+  }
+
+  return {
+    show,
+    table(clearing, deckCount, open) {
+      middle?.show(clearing, deckCount, open);
+      requestRender();
+    },
+    pick(cards) {
+      middle?.pick(cards);
+      requestRender();
+    },
+    markSpots(spots, chosen) {
+      const island = berths.get(ownId)?.island;
+      if (!island) {
+        return;
+      }
+      const changed = (marked ?? []).join() !== (spots ?? []).join();
+      marked = spots;
+      marks.show(spots ?? [], chosen);
+      island.group.add(marks.group);
+      if (changed) {
+        island.mark(spots ?? []);
+        settle();
+      }
+      requestRender();
+    },
+    spotAt,
+    graphics: applySettings,
+    watch(next, ms) {
+      if (!above) {
+        staged = next;
+        middle?.settle();
+        if (isInMiddle(next.event) && focusId !== MIDDLE && !seesMiddle()) {
+          behindMiddle = next.islandId;
+          turnMiddle();
+        }
+        rig.lock(goalOf(next));
+        if (!still) {
+          sendCards(next);
+        }
+        lightUp();
+        requestRender();
+      }
+      // Not counted in pictures: a hidden tab draws none.
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    },
+    endWatch,
+    overview(at) {
+      if (at) {
+        survey = { islandId: at === "all" ? null : at.islandId, gains: null };
+        hold();
+      } else if (survey) {
+        survey = null;
+        rig.release();
+      }
+      writePoints();
+      lightUp();
+      requestRender();
+    },
+    highlight(group, gains) {
+      berths.forEach(({ island }) => island.highlight(group));
+      if (survey) {
+        survey.gains = gains ?? null;
+        writePoints();
+      }
+      requestRender();
+    },
+    winter(next, { calm = false } = {}) {
+      stage = Math.min(next, snowDepth.length - 1);
+      letItSnow(calm);
+    },
+    melt(islandIds) {
+      melted = islandIds;
+      letItSnow(false);
+    },
+    lookDown(on) {
+      if (above !== on) {
+        endWatch();
+        above = on;
+        if (focusId) {
+          rig.fly(viewOf(focusId));
+        }
+        requestRender();
+      }
+    },
+    frame(next) {
+      insets = next;
+      centre();
+      settle();
+      hold();
+      requestRender();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      watcher.disconnect();
+      controls.dispose();
+      berths.forEach(({ island }) => island.dispose());
+      mist.dispose();
+      middle?.dispose();
+      marks.dispose();
+      flying.clear();
+      stacks.dispose();
+      flakes.dispose();
+      sun.shadow.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    }
+  };
+}
+

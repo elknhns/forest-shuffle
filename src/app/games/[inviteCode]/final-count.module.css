@@ -1,0 +1,65 @@
+/* Without a panel, so the islands stay the stage. */
+.count { position: fixed; z-index: 3; inset: 0; pointer-events: none; }
+.count button, .count form, .results { pointer-events: auto; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+.head { position: absolute; inset: 0 0 auto; display: grid; align-content: start; justify-items: center; gap: 8px; min-height: 104px; padding: 14px 84px 0; text-align: center; }
+.head h2 { margin: 0; font-size: clamp(2.2rem, 7vmin, 3.4rem); line-height: 1.05; text-shadow: 0 0 14px #fff, 0 0 5px #fff; animation: named .45s ease-out; }
+.count[data-phase="winner"] .head h2 { font-size: clamp(2.8rem, 10vmin, 5rem); }
+.head p { margin: 0; padding: 3px 12px; border-radius: 9px 7px 10px 6px; background: rgb(248 251 250 / .88); font-size: 1.1rem; }
+@keyframes named { from { opacity: 0; transform: translateY(-6px); } }
+.dots { display: flex; gap: 9px; }
+.dots[hidden] { display: none; }
+.dots i { width: 13px; height: 13px; border: 2px solid var(--white); border-radius: 50%; background: rgb(255 255 255 / .75); transition: background .3s; }
+.dots i[data-lit="true"] { background: var(--color); }
+.skip { position: absolute; top: 14px; right: 18px; min-height: 38px; padding: 0 16px; }
+
+/* As wide as the screen, so the camera takes it for what covers the bottom. */
+.foot { position: absolute; inset: auto 0 0; display: grid; justify-items: center; padding: 0 12px max(18px, env(safe-area-inset-bottom)); }
+.bars { display: grid; gap: 10px; width: min(44rem, 100%); margin: 0; padding: 16px 20px; border-radius: 16px 12px 18px 11px; background: rgb(248 251 250 / .97); list-style: none; }
+.bars li { display: grid; grid-template-columns: minmax(5rem, 9.5rem) 1fr 3ch; align-items: center; gap: 12px; }
+.bars b { font-size: 1.25rem; font-variant-numeric: tabular-nums; text-align: right; }
+.name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.name i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; }
+.bar { display: flex; height: 18px; overflow: hidden; border-radius: 5px; background: #e1e9e6; }
+.bar i { flex: 0 0 auto; box-shadow: inset -1px 0 rgb(255 255 255 / .7); }
+.bar i[data-now="true"] { filter: brightness(1.12); }
+.count[data-phase="table"] .foot { visibility: hidden; }
+
+.results { position: absolute; top: 50%; left: 50%; box-sizing: border-box; display: grid; gap: 14px; width: max-content; max-width: calc(100vw - 20px); max-height: calc(100dvh - 20px); padding: 20px 26px 22px; overflow-y: auto; border-radius: 18px 13px 20px 12px; background: #f8fbfa; transform: translate(-50%, -50%); animation: rise .5s ease-out; }
+.results h2 { margin: 0; font-size: clamp(2.2rem, 7vmin, 3rem); line-height: 1.05; }
+.results h2:focus { outline: none; }
+@keyframes rise { from { opacity: 0; } }
+.scroll { overflow-x: auto; }
+.results table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.results :is(th, td) { padding: 6px 12px; text-align: right; }
+.results th[scope="row"] { position: sticky; left: 0; padding-left: 10px; background: #f8fbfa; font-weight: 400; text-align: left; white-space: nowrap; }
+.results th i { display: inline-block; width: 11px; height: 11px; margin-right: 8px; border-radius: 3px; }
+.results th[scope="col"] i { margin: 0 6px 0 0; border-radius: 50%; }
+.results th[scope="col"] span { display: inline-block; max-width: 11ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
+.results tfoot :is(th, td), .results tfoot th[scope="row"] { background: #fbeecb; font-size: 1.15rem; font-weight: 700; }
+.next { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 700px) {
+  .head { min-height: 92px; padding: 14px 76px 0; }
+  .skip { right: 10px; }
+  .foot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .bars { gap: 7px; padding: 12px 14px; }
+  .bars li { grid-template-columns: 6.2rem 1fr 3ch; gap: 9px; }
+  .bar { height: 14px; }
+  .results { padding: 16px 14px; }
+  .results :is(th, td) { padding: 6px; }
+  .results th[scope="row"] { padding-left: 4px; }
+  .results th[scope="col"] { font-size: .82rem; }
+  .results th[scope="col"] i { display: block; margin: 0 0 4px auto; }
+  .results th[scope="col"] span { max-width: 8.5ch; }
+  /* Four or five players fit without scrolling. */
+  .results table[data-many="true"] :is(th, td) { padding: 6px 3px; }
+  .results table[data-many="true"] th[scope="row"] { font-size: .85rem; }
+  .results table[data-many="true"] th[scope="row"] i { margin-right: 5px; }
+  .results table[data-many="true"] th[scope="col"] { font-size: .72rem; }
+  .results table[data-many="true"] th[scope="col"] span { max-width: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .head h2, .results { animation: none; }
+}

@@ -8,8 +8,8 @@ describe("safeNextPath", () => {
   });
 
   it("rejects external and protocol-relative return paths", () => {
-    expect(safeNextPath("https://not-our-app.example")).toBe("/games/new");
-    expect(safeNextPath("//not-our-app.example")).toBe("/games/new");
-    expect(safeNextPath("/\\not-our-app.example")).toBe("/games/new");
+    expect(safeNextPath("https://not-our-app.example")).toBe("/games");
+    expect(safeNextPath("//not-our-app.example")).toBe("/games");
+    expect(safeNextPath("/\\not-our-app.example")).toBe("/games");
   });
 });

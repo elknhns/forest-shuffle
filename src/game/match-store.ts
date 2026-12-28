@@ -1,0 +1,245 @@
+import { randomInt } from "node:crypto";
+
+import type { Sql, TransactionSql } from "postgres";
+
+import { applyAction, createGame, runOutOfTime } from "./engine/engine";
+import { RuleError, type GameAction, type GameState } from "./engine/state";
+import { viewGame, type GameView } from "./engine/view";
+import { sceneMs } from "./scene-time";
+import { parseStoredExpansions } from "./table-store";
+
+export type TableStatus = "waiting" | "active" | "finished" | "abandoned";
+
+export type Match = {
+  status: TableStatus;
+  isHost: boolean;
+  isMember: boolean;
+  /** Only present for members of a started game. */
+  view: GameView | null;
+};
+
+export type PlayerTable = {
+  inviteCode: string;
+  status: "waiting" | "active";
+  playerDisplayNames: string[];
+  yourTurn: boolean;
+};
+
+/** The game moved on since the player's browser last loaded it. */
+export class StaleGameError extends Error {}
+
+export interface MatchStore {
+  find(inviteCode: string, userId: string | null): Promise<Match | null>;
+  /** Tables the player still has something to do at, so they can return without the link. */
+  listUnfinished(userId: string): Promise<PlayerTable[]>;
+  start(inviteCode: string, userId: string): Promise<void>;
+  act(input: { inviteCode: string; userId: string; expectedVersion: number; action: GameAction }): Promise<GameView>;
+}
+
+type GameRow = {
+  id: string;
+  host_user_id: string;
+  status: TableStatus;
+  expansions: unknown;
+  state: GameState | null;
+  turn_seconds: number | null;
+  show_points: boolean;
+  /** Measured by the clock of the database, which also set the end of the turn. */
+  seconds_left: number | null;
+};
+type SeatRow = { id: string; user_id: string | null; display_name: string };
+
+export class PostgresMatchStore implements MatchStore {
+  constructor(private readonly sql: Sql) {}
+
+  async find(inviteCode: string, userId: string | null): Promise<Match | null> {
+    let game = await this.read(inviteCode);
+    if (game && isOverdue(game)) {
+      await this.endOverdueTurn(inviteCode);
+      game = await this.read(inviteCode);
+    }
+    if (!game) {
+      return null;
+    }
+
+    const seat = userId ? (await findSeats(this.sql, game.id)).find(({ user_id }) => user_id === userId) : undefined;
+    return {
+      status: game.status,
+      isHost: userId !== null && game.host_user_id === userId,
+      isMember: seat !== undefined,
+      view: seat && game.state ? viewGame(game.state, seat.id, { turnSecondsLeft: game.seconds_left, showPoints: game.show_points }) : null
+    };
+  }
+
+  private async read(inviteCode: string): Promise<GameRow | undefined> {
+    const [game] = await selectGame(this.sql, inviteCode);
+    return game;
+  }
+
+  /** Nothing runs in the background: whoever looks at a game first notices that a turn is over. */
+  private async endOverdueTurn(inviteCode: string): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockGame(transaction, inviteCode);
+      // Somebody else may have been faster.
+      if (game.state && isOverdue(game)) {
+        const actorId = game.state.players[game.state.currentPlayer].id;
+        await saveGame(transaction, game, actorId, runOutOfTime(game.state), "timed-out", {});
+      }
+    });
+  }
+
+  async listUnfinished(userId: string): Promise<PlayerTable[]> {
+    const rows = await this.sql<
+      Array<{ invite_code: string; status: PlayerTable["status"]; player_display_names: string[]; your_turn: boolean }>
+    >`
+      SELECT
+        games.invite_code,
+        games.status,
+        ARRAY(
+          SELECT display_name FROM game_players WHERE game_id = games.id ORDER BY seat
+        ) AS player_display_names,
+        (games.status = 'active' AND games.current_player_id = mine.id) AS your_turn
+      FROM game_players AS mine
+      INNER JOIN games ON games.id = mine.game_id
+      WHERE mine.user_id = ${userId} AND games.status IN ('waiting', 'active')
+      ORDER BY your_turn DESC, games.updated_at DESC
+      LIMIT 24
+    `;
+    return rows.map((row) => ({
+      inviteCode: row.invite_code,
+      status: row.status,
+      playerDisplayNames: row.player_display_names,
+      yourTurn: row.your_turn
+    }));
+  }
+
+  async start(inviteCode: string, userId: string): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockGame(transaction, inviteCode);
+      if (game.host_user_id !== userId) {
+        throw new RuleError("Only the host can start this game");
+      }
+      if (game.status !== "waiting") {
+        throw new RuleError("This game has already started");
+      }
+      if (parseStoredExpansions(game.expansions).length > 0) {
+        throw new RuleError("Only base-game tables can be played for now");
+      }
+
+      const seats = await findSeats(transaction, game.id);
+      const state = createGame(seats.map(({ id, display_name }) => ({ id, name: display_name })), randomInt);
+      const host = seats.find(({ user_id }) => user_id === userId);
+      if (!host) {
+        throw new RuleError("The host must have a seat");
+      }
+      // The initial state makes the later actions replayable.
+      await saveGame(transaction, game, host.id, state, "started", state);
+    });
+  }
+
+  async act(input: { inviteCode: string; userId: string; expectedVersion: number; action: GameAction }): Promise<GameView> {
+    const known = await this.read(input.inviteCode);
+    if (known && isOverdue(known)) {
+      await this.endOverdueTurn(input.inviteCode);
+    }
+
+    return this.sql.begin(async (transaction) => {
+      const game = await lockGame(transaction, input.inviteCode);
+      const seat = (await findSeats(transaction, game.id)).find(({ user_id }) => user_id === input.userId);
+      if (!seat) {
+        throw new RuleError("You are not playing at this table");
+      }
+      if (!game.state) {
+        throw new RuleError("This game has not started yet");
+      }
+      if (game.state.version !== input.expectedVersion) {
+        throw new StaleGameError("The game moved on. Look at the table again and retry.");
+      }
+
+      const state = applyAction(game.state, seat.id, input.action);
+      const secondsLeft = await saveGame(transaction, game, seat.id, state, input.action.type, input.action);
+      return viewGame(state, seat.id, { turnSecondsLeft: secondsLeft, showPoints: game.show_points });
+    });
+  }
+}
+
+function isOverdue(game: GameRow): boolean {
+  return game.status === "active" && game.seconds_left !== null && game.seconds_left <= 0;
+}
+
+function selectGame(sql: Sql | TransactionSql, inviteCode: string, lock = false): Promise<GameRow[]> {
+  // clock_timestamp() moves on while a transaction waits for its lock; now() does not.
+  return sql<GameRow[]>`
+    SELECT
+      id, host_user_id, status, expansions, state, turn_seconds, show_points,
+      EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left
+    FROM games
+    WHERE invite_code = ${inviteCode.toUpperCase()}
+    ${lock ? sql`FOR UPDATE` : sql``}
+  `;
+}
+
+async function lockGame(transaction: TransactionSql, inviteCode: string): Promise<GameRow> {
+  const [game] = await selectGame(transaction, inviteCode, true);
+  if (!game) {
+    throw new RuleError("This table does not exist");
+  }
+  return game;
+}
+
+function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]> {
+  return sql<SeatRow[]>`
+    SELECT id, user_id, display_name
+    FROM game_players
+    WHERE game_id = ${gameId}
+    ORDER BY seat
+  `;
+}
+
+/** It takes a moment until every browser has heard of a move. */
+const NEWS_SECONDS = 1;
+
+/** Nobody can play while everybody watches what just happened, so that time is not theirs. */
+export function sceneSeconds(state: GameState): number {
+  const news = (state.events ?? []).filter(({ version }) => version === state.version);
+  return news.length === 0 ? 0 : NEWS_SECONDS + news.reduce((sum, event) => sum + sceneMs(event, false), 0) / 1000;
+}
+
+type TurnTime = { limit: number | null; left: number | null; active: boolean; turn: "first" | "same" | "next"; /** What there is to watch first. */ scenes: number };
+
+/** The clock starts again with every turn, not with every move. */
+export function secondsForTurn({ limit, left, active, turn, scenes }: TurnTime): number | null {
+  if (limit === null || !active) {
+    return null;
+  }
+  return (turn === "same" ? (left ?? limit) : limit) + scenes;
+}
+
+/** Returns the seconds left for the current turn, or null without a limit. */
+async function saveGame(
+  transaction: TransactionSql,
+  game: GameRow,
+  actorId: string,
+  state: GameState,
+  eventType: string,
+  payload: GameState | GameAction | Record<string, never>
+): Promise<number | null> {
+  const turn = game.state === null ? "first" : game.state.turn === state.turn ? "same" : "next";
+  const secondsLeft = secondsForTurn({ limit: game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
+  await transaction`
+    UPDATE games
+    SET state = ${transaction.json(state)},
+        status = ${state.status},
+        version = ${state.version},
+        turn = ${state.turn},
+        current_player_id = ${state.players[state.currentPlayer].id},
+        turn_ends_at = clock_timestamp() + ${secondsLeft}::float8 * interval '1 second',
+        updated_at = now()
+    WHERE id = ${game.id}
+  `;
+  await transaction`
+    INSERT INTO game_events (game_id, version, actor_player_id, event_type, payload)
+    VALUES (${game.id}, ${state.version}, ${actorId}, ${eventType}, ${transaction.json(payload)})
+  `;
+  return secondsLeft;
+}

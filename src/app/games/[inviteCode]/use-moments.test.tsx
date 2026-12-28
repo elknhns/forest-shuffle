@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { EventView } from "../../../game/engine/events";
+import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
+import { viewGame, type GameView } from "../../../game/engine/view";
+import { useMoments } from "./use-moments";
+
+const pick = cardPicker();
+const trees = [1, 2, 3, 4, 5].map((index) => testTree(`t${index}`, pick.tree("oak")));
+const start = viewGame(testGame(), "budi");
+/** After this many trees, each planted in a version of its own. */
+const after = (count: number, more: Partial<GameView> = {}): GameView => ({
+  ...viewGame(testGame({ version: count }, [], trees.slice(0, count)), "budi"),
+  events: trees.slice(0, count).map(({ id, cardId }, index): EventView => ({ id: index + 1, version: index + 1, playerId: "ana", type: "plant", cardId, as: "tree", treeId: id })),
+  ...more
+});
+
+const play = vi.fn<(event: EventView, ms: number) => Promise<void>>();
+const done = vi.fn();
+let finish: () => void;
+let hidden = false;
+beforeEach(() => {
+  vi.useFakeTimers();
+  hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  play.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  vi.useRealTimers();
+});
+
+const watch = (view: GameView, ready = true, strict = false) =>
+  renderHook((props: { view: GameView; ready: boolean }) => useMoments(props.view, { ready: props.ready, still: false, play, done }), { initialProps: { view, ready }, wrapper: strict ? StrictMode : undefined });
+const forest = ({ current }: { current: ReturnType<typeof useMoments> }) => current.shown!.players[0].forest.length;
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const end = () => act(async () => finish());
+
+describe("watching moments", () => {
+  it("shows the tree once its card has landed, and calls everybody back after the scene", async () => {
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(1), ready: true });
+    expect(result.current.watching?.id).toBe(1);
+    expect(play).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 4000);
+    expect(forest(result)).toBe(0);
+    await pass(2300);
+    expect(forest(result)).toBe(1);
+    expect(done).not.toHaveBeenCalled();
+    await end();
+    expect(result.current.watching).toBeNull();
+    expect(done).toHaveBeenCalledTimes(1);
+    await pass(9000);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps hidden points hidden until the last scene is over", async () => {
+    const { result, rerender } = watch({ ...start, version: 0, players: start.players.map((player) => ({ ...player, score: null })) });
+    rerender({ view: after(1, { status: "finished" }), ready: true });
+    const scores = () => result.current.shown!.players.map(({ score }) => score);
+    expect(scores()).toEqual([null, null]);
+    await pass(2300);
+    expect(scores()).toEqual([null, null]);
+    await end();
+    expect(scores()).not.toContain(null);
+  });
+
+  it("plays one after another, also what arrives meanwhile", async () => {
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(1), ready: true });
+    rerender({ view: after(3), ready: true });
+    expect(play).toHaveBeenCalledTimes(1);
+    for (const id of [2, 3]) {
+      await end();
+      expect(result.current.watching?.id).toBe(id);
+      expect(forest(result)).toBe(id - 1);
+      expect(done).not.toHaveBeenCalled();
+    }
+    await end();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the points and the game going until the last scene is over", async () => {
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(1, { status: "finished" }), ready: true });
+    await pass(3000);
+    expect(result.current.shown.status).toBe("active");
+    expect(result.current.shown.players[0].score?.total).toBe(start.players[0].score?.total);
+    await end();
+    expect(result.current.shown).toEqual(after(1, { status: "finished" }));
+  });
+
+  it("continues when a scene never ends", async () => {
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(1), ready: true });
+    await pass(4900);
+    expect(result.current.watching).not.toBeNull();
+    await pass(200);
+    expect(result.current.watching).toBeNull();
+  });
+
+  it("continues when a scene fails", async () => {
+    play.mockRejectedValue(new Error("lost"));
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(2), ready: true });
+    await pass(10);
+    expect(result.current.watching).toBeNull();
+    expect(forest(result)).toBe(2);
+  });
+
+  it("shows the present at once after the tab was hidden", async () => {
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: after(3), ready: true });
+    hidden = true;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(result.current.watching).toBeNull();
+    expect(forest(result)).toBe(3);
+    expect(done).toHaveBeenCalled();
+    rerender({ view: after(4), ready: true });
+    expect(forest(result)).toBe(4);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits with the first scene until the world can be seen", async () => {
+    const { result, rerender } = watch(after(2), false);
+    expect(play).not.toHaveBeenCalled();
+    expect(forest(result)).toBe(1);
+    rerender({ view: after(2), ready: true });
+    expect(play).toHaveBeenCalledTimes(1);
+    await end();
+    expect(forest(result)).toBe(2);
+  });
+
+  it("also works when effects run twice", async () => {
+    const { result } = watch(after(1), true, true);
+    await end();
+    expect(result.current.watching).toBeNull();
+    expect(done).toHaveBeenCalled();
+  });
+});

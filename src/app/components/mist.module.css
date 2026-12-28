@@ -1,0 +1,33 @@
+/* The same three banks of mist as on the home page, thick enough to hide everything. */
+.mist { position: fixed; z-index: 500; inset: 0; overflow: hidden; background: #dee9ea; transition: background 1.2s ease; }
+.mist i {
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(closest-side, rgb(246 250 249 / .98), transparent) 8% 20% / 62% 60%,
+    radial-gradient(closest-side, rgb(214 227 229 / .98), transparent) 92% 34% / 66% 66%,
+    radial-gradient(closest-side, rgb(238 244 243 / .98), transparent) 30% 92% / 74% 62%,
+    radial-gradient(closest-side, rgb(226 236 237 / .98), transparent) 74% 88% / 70% 58%;
+  background-repeat: no-repeat;
+  transition: transform 1.8s cubic-bezier(.5, 0, .7, 1), opacity 1.5s ease-in;
+  animation: drift 16s ease-in-out infinite alternate;
+}
+.mist i:nth-child(2) { transform: scaleX(-1); animation-duration: 22s; }
+.mist i:nth-child(3) { transform: rotate(180deg); animation-duration: 27s; }
+.mist[data-closing="true"] { animation: close .5s ease both; }
+.mist[data-parted="true"] { background: transparent; pointer-events: none; }
+.mist[data-parted="true"] i { opacity: 0; transform: scale(2.8); }
+.mist[data-parted="true"] i:nth-child(2) { transform: scale(-2.5, 2.5); }
+.mist[data-parted="true"] i:nth-child(3) { transform: rotate(180deg) scale(2.2); }
+
+.words { position: relative; display: grid; place-content: center; height: 100%; padding: 24px; text-align: center; transition: opacity .4s ease; }
+.words p { margin: 0; }
+.words :global(.display) { font-size: clamp(3rem, 11vmin, 5rem); }
+.mist[data-parted="true"] .words { opacity: 0; }
+
+@keyframes drift { from { margin-left: -3%; } to { margin-left: 3%; } }
+@keyframes close { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mist[data-parted="true"] { display: none; }
+}

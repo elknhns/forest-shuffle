@@ -1,0 +1,82 @@
+import type { Ability, Side, SpeciesId, Tag } from "./cards";
+import type { DrawnCard, GameEvent } from "./events";
+
+export const HAND_LIMIT = 10;
+export const CLEARING_LIMIT = 10;
+export const STARTING_HAND = 6;
+
+/** A tree or sapling in a forest. `id` is opaque so that it never reveals a sapling's hidden card. */
+export type ForestTree = {
+  id: string;
+  cardId: string;
+  sapling: boolean;
+  /** Where it stands; games from before players could choose have none and follow the order of planting. */
+  spot?: number;
+  slots: Record<Side, string[]>;
+};
+
+export type GamePlayer = {
+  id: string;
+  name: string;
+  hand: string[];
+  forest: ForestTree[];
+  cave: string[];
+};
+
+/** Work still to be resolved in the current turn, front first. */
+export type Step =
+  | { type: "reveal" }
+  | { type: "ability"; ability: Ability }
+  | { type: "raccoon" }
+  | {
+      /** Playing additional cards. Their own steps wait in `deferred` until the player is done. */
+      type: "play";
+      reason: "mole" | "free";
+      tag?: Tag;
+      remaining: number | null;
+      deferred: Step[];
+    };
+
+export type LogEntry = { version: number; playerId: string; text: string };
+
+export type GameState = {
+  rules: "base";
+  status: "active" | "finished";
+  version: number;
+  turn: number;
+  players: GamePlayer[];
+  currentPlayer: number;
+  deck: string[];
+  clearing: string[];
+  winterCards: number;
+  extraTurns: number;
+  /** A game from when two cards were taken one by one: the second one is still to come. */
+  drawing: boolean;
+  steps: Step[];
+  /** Mushrooms that were already in the forest when this turn began, with their number. */
+  activeMushrooms: Partial<Record<SpeciesId, number>>;
+  nextTreeId: number;
+  log: LogEntry[];
+  /** Missing in games from before events were kept. */
+  events?: GameEvent[];
+  nextEventId?: number;
+  /** The first card of a turn, until the second one completes the event. */
+  drawn?: DrawnCard[];
+};
+
+export type PlayAs = "tree" | "sapling" | Side;
+
+export type GameAction =
+  /** Everything the player takes this turn: "deck", or a card of the clearing. */
+  | { type: "draw"; from: string[] }
+  | { type: "play"; cardId: string; as: PlayAs; treeId?: string; spot?: number; payment: string[] }
+  | { type: "raccoon"; cardIds: string[] }
+  | { type: "done" };
+
+/** How many cards a player takes when they draw: two, unless there is less room or less to take. */
+export function drawCount({ held, open, drawing }: { held: number; /** In the deck and the clearing together. */ open: number; drawing: boolean }): number {
+  return Math.min(drawing ? 1 : 2, HAND_LIMIT - held, Math.max(1, open));
+}
+
+/** A rule violation whose message is safe to show to the player. */
+export class RuleError extends Error {}

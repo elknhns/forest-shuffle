@@ -1,0 +1,148 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { SignedInUser } from "../../../auth/service";
+import type { CardFace } from "../../../game/engine/cards";
+import type { EventView } from "../../../game/engine/events";
+import type { GameView } from "../../../game/engine/view";
+import type { TableSummary } from "../../../game/table-store";
+import { Mist } from "../../components/mist";
+import { rememberCount, wasCounted } from "./count-timeline";
+import { FinalCount } from "./final-count";
+import { islandOf, MIDDLE } from "./forest-3d/middle";
+import type { ForestWorld, Insets } from "./forest-3d/world";
+import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
+import { GraphicsButton, GraphicsPanel } from "./graphics-panel";
+import { ForestScene } from "./load-forest-scene";
+import { RoomPanel } from "./room-panel";
+import styles from "./room.module.css";
+import { useGame } from "./use-game";
+import { useGraphics } from "./use-graphics";
+import { useMoments } from "./use-moments";
+import { WinterOverlay } from "./winter-overlay";
+
+const REFRESH_MS = 4000;
+/** After this long the mist lifts anyway, and the cards take over from the 3D picture. */
+const PATIENCE_MS = 10_000;
+/** The links above the waiting room, in pixels. */
+const HEADER = 60;
+const noTrees: never[] = [];
+
+type RoomProps = {
+  table: TableSummary;
+  user: SignedInUser | null;
+  /** Null until the host starts the game. */
+  view: GameView | null;
+  header: React.ReactNode;
+};
+
+/** One 3D world for as long as somebody is in the room. Waiting and playing both happen on top of it. */
+export function Room({ table, user, view: firstView, header }: RoomProps) {
+  const { view: present, ...game } = useGame(table.inviteCode, firstView);
+  const world = useRef<ForestWorld | null>(null);
+  const scene = useRef<SceneHandlers>({});
+  /** After "late" the picture may still come; after "missing" it will not. */
+  const [picture, setPicture] = useState<"growing" | "ready" | "late" | "missing">("growing");
+  const [visitedId, setVisitedId] = useState<string | null>(null);
+  const [insets, setInsets] = useState<Insets>();
+  const cover = useCallback((panel: Insets) => setInsets({ ...panel, top: Math.max(panel.top, HEADER) }), []);
+  const showWorld = useCallback(() => setPicture("ready"), []);
+  const showCards = useCallback(() => setPicture("missing"), []);
+  const inspect = useCallback((faces: CardFace[]) => scene.current.onInspect?.(faces), []);
+  const choose = useCallback((spot: number) => scene.current.onSpot?.(spot), []);
+  const take = useCallback((card: string) => scene.current.onTake?.(card), []);
+  useEffect(() => {
+    const timer = setTimeout(() => setPicture((current) => (current === "growing" ? "late" : current)), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  /** Null until the browser was asked, just like `counted`. */
+  const stillness = useStillness();
+  const still = stillness ?? false;
+  const play = (event: EventView, ms: number) => {
+    const seat = present?.players.findIndex(({ id }) => id === event.playerId) ?? 0;
+    const spot = event.type === "plant" ? (present?.players[seat]?.forest.find(({ id }) => id === event.treeId)?.spot ?? null) : null;
+    return world.current?.watch({ event, islandId: islandOf(seat), spot }, ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms));
+  };
+  const goHome = () => world.current?.endWatch();
+  const [counted, setCounted] = useState<boolean | null>(null);
+  const [showingBoards, setShowingBoards] = useState(false);
+  useEffect(() => setCounted(wasCounted(table.inviteCode)), [table.inviteCode]);
+  const finishCount = useCallback(() => {
+    rememberCount(table.inviteCode);
+    setCounted(true);
+  }, [table.inviteCode]);
+  // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
+  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, done: goHome });
+  const { graphics, pace, change, onPace } = useGraphics(world);
+  const [showingGraphics, setShowingGraphics] = useState(false);
+  useRefreshWhile(view === null);
+
+  const { players: seated } = table;
+  const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
+  const ownId = view ? view.viewerId : user?.id;
+  const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
+  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
+
+  function openBoards() {
+    setShowingBoards(true);
+    setVisitedId(ownId ?? null);
+    world.current?.melt("all");
+  }
+
+  return (
+    <>
+      <div className={styles.world}>
+        {picture === "missing" ? null : (
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
+        )}
+      </div>
+      {view?.status === "finished" && !showingBoards ? (
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
+      ) : view ? (
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
+      ) : (
+        <>
+          <div className={styles.header}>
+            {header}
+            {picture === "missing" ? null : <GraphicsButton onClick={() => setShowingGraphics(!showingGraphics)} open={showingGraphics} />}
+          </div>
+          {picture === "missing" || picture === "late" ? (
+            <section aria-label="Cards view" className={styles.cards}>
+              <p>This browser cannot show the 3D forest. You can still play: every forest is shown as cards.</p>
+            </section>
+          ) : null}
+          <RoomPanel onCover={cover} table={table} user={user} />
+        </>
+      )}
+      {showingGraphics && graphics && picture !== "missing" ? <GraphicsPanel graphics={graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingGraphics(false)} /> : null}
+      {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
+      <WinterOverlay stage={watching?.type === "winter" ? watching.stage : null} still={still} />
+      <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
+    </>
+  );
+}
+
+/** Whether this device asks for less motion. */
+function useStillness(): boolean | null {
+  const [still, setStill] = useState<boolean | null>(null);
+  useEffect(() => setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches), []);
+  return still;
+}
+
+/** Keeps the room current, so everyone enters the game once the host starts it. */
+function useRefreshWhile(waiting: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        router.refresh();
+      }
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [router, waiting]);
+}

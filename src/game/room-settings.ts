@@ -1,7 +1,6 @@
-import type { ExpansionId, RoomSettings } from "./room";
+import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from "./room";
 
 const expansionIds = ["alpine", "woodland-edge", "exploration"] as const satisfies readonly ExpansionId[];
-const playerCounts = [2, 3, 4, 5] as const;
 
 export function parseRoomSettings(formData: FormData): RoomSettings {
   const visibility = formValue(formData, "visibility");
@@ -19,10 +18,23 @@ export function parseRoomSettings(formData: FormData): RoomSettings {
     throw new Error("Choose only supported expansions");
   }
 
+  const turnLimit = formValue(formData, "turnSeconds");
+  const turnSeconds = turnLimit ? Number(turnLimit) : null;
+  if (!turnLimits.some(({ seconds }) => seconds === turnSeconds)) {
+    throw new Error("Choose one of the listed turn limits");
+  }
+
+  const points = formValue(formData, "showPoints");
+  if (points !== "shown" && points !== "hidden") {
+    throw new Error("Choose whether points are shown or hidden");
+  }
+
   return {
     visibility,
     maxPlayers: maxPlayers as RoomSettings["maxPlayers"],
-    expansions: [...new Set(submittedExpansions)]
+    expansions: [...new Set(submittedExpansions)],
+    turnSeconds,
+    showPoints: points === "shown"
   };
 }
 
