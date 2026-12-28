@@ -1,5 +1,5 @@
-/* Both last as long as the scene they belong to: 4 seconds, and 6 for the blizzard. */
-.announcement { position: fixed; z-index: 6; right: 16px; bottom: max(190px, 27vh); left: 16px; text-align: center; pointer-events: none; animation: passing 4s ease-in-out both; }
+/* Both last as long as the scene they belong to: 3.4 seconds, and 6 for the blizzard. */
+.announcement { position: fixed; z-index: 6; right: 16px; bottom: max(190px, 27vh); left: 16px; text-align: center; pointer-events: none; animation: passing 3.4s ease-in-out both; }
 .announcement p { margin: 0; font-size: clamp(2.6rem, 8vmin, 4.4rem); text-shadow: 0 0 18px #fff, 0 0 6px #fff, 0 0 40px #fff; }
 @keyframes passing { 0%, 22% { opacity: 0; transform: translateY(8px); } 45%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 

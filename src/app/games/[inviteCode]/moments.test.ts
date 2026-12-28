@@ -93,6 +93,24 @@ suite("the game before a moment", () => {
     expect(shown.deckCount).toBe(50);
   });
 
+  const mine = (details: Details) => event(9, details, "ana");
+  const held = { ...view, hand: [oak, birch, squirrel] };
+
+  it("keeps in the player's own hand what is played until its own scene begins", () => {
+    const [pay, planted] = [mine({ type: "pay", cards: [oak] }), mine({ type: "plant", cardId: squirrel, as: "top", treeId: "t1" })];
+    const now = { ...view, hand: [birch] };
+    expect(viewBefore(now, [pay, planted], held).hand).toEqual([oak, birch, squirrel]);
+    expect(viewBefore(now, [pay, planted], held, pay.id).hand).toEqual([birch, squirrel]);
+    expect(viewBefore(now, [planted], held, planted.id).hand).toEqual([birch]);
+  });
+
+  it("knows which card became a sapling, although nobody is told", () => {
+    const planted = mine({ type: "plant", cardId: null, as: "sapling", treeId: "t1" });
+    const now = { ...view, hand: [oak, squirrel] };
+    expect(viewBefore(now, [planted], held).hand).toEqual([oak, birch, squirrel]);
+    expect(viewBefore(now, [planted], held, planted.id).hand).toEqual([oak, squirrel]);
+  });
+
   it.each([1, 2, 3])("agrees with the game itself in a whole game (%i)", (seed) => {
     const random = seededRandom(seed);
     let game = createGame(["ana", "budi", "citra"].map((id) => ({ id, name: id })), random);

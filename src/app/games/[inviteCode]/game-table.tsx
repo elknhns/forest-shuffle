@@ -3,7 +3,7 @@
 import { Modal } from "@mantine/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import { getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
+import { getCard, getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
 import { spotsOf } from "../../../game/engine/forest-spots";
 import { playOptions, type PlayOption } from "../../../game/engine/options";
@@ -16,6 +16,8 @@ import { Clearing } from "./clearing";
 import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import styles from "./game-table.module.css";
+import { Fading } from "./fading";
+import { Gliding } from "./gliding";
 import { GraphicsButton } from "./graphics-panel";
 import { Hand, type DragPhase, type DragPoint, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
@@ -41,6 +43,10 @@ type GameTableProps = {
   onVisit: (id: string) => void;
   /** What everybody watches at the moment. Nobody can act meanwhile, but whatever was being prepared stays. */
   watching: EventView | null;
+  /** From the first scene to the end of the last one, without a break between them. */
+  playing: boolean;
+  /** Whether this device asks for less motion. */
+  still?: boolean;
   /** False when there is no 3D picture; then the cards are all there is. */
   hasPicture: boolean;
   world: React.RefObject<ForestWorld | null>;
@@ -48,7 +54,7 @@ type GameTableProps = {
   onCover: (insets: Insets) => void;
   /** From the final boards back to the results; there is no hand any more. */
   onResults: () => void;
-  graphics: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean };
+  graphics: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean; movesIn3d: boolean; /** Stays in the cards view for good, for a device that is slow. */ onLighten: () => void };
 };
 
 const tagNames: Record<Tag, string> = {
@@ -75,7 +81,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, playing, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -86,8 +92,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   /** The lighter view is offered once, to whose device cannot keep up. */
   const [offered, setOffered] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
-  /** Where the player wants to take cards from this turn, "deck" or a card of the clearing. The last one sends them all. */
-  const [picked, setPicked] = useState<{ turn: number; from: string[] } | null>(null);
+  /** What the player pressed last, "deck" or a card of the clearing. */
+  const [picked, setPicked] = useState<{ turn: number; from: string } | null>(null);
   /** The version in which the player drew. */
   const [drawingSince, setDrawingSince] = useState<number | null>(null);
 
@@ -107,7 +113,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
   const drewOne = pending?.type === "draw-second";
   const inMiddle = visitedId === MIDDLE;
   const toDraw = drawCount({ held: view.hand.length, open: view.deckCount + view.clearing.length, drawing: drewOne });
-  const picks = useMemo(() => (picked && inMiddle && mayDraw(view) && picked.turn === view.turn ? picked.from.filter((from) => from === "deck" || view.clearing.includes(from)) : []), [inMiddle, picked, view]);
+  /** What the player is about to take; it counts only once they confirm it. */
+  const toTake = picked && inMiddle && mayDraw(view) && picked.turn === view.turn && (picked.from === "deck" || view.clearing.includes(picked.from)) ? picked.from : null;
   /** The cards view has no camera, so it opens the forest where something happens. */
   const cardsOf = !watching || watching.type === "winter" ? visitedId : happensInMiddle(watching) ? MIDDLE : watching.playerId;
 
@@ -117,12 +124,15 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     return holds ? { ...chosen, payment: chosen.payment.filter((cardId) => view.hand.includes(cardId)) } : null;
   }, [canPlay, chosen, view]);
   const caveCards = choosingCave ? chosenForCave.filter((cardId) => view.hand.includes(cardId)) : [];
-  const decision = draft && nextDecision(draft);
   /** The card can be paid as soon as it is clear where it goes. */
   const bill = !watching && draft?.option && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId) ? draft.option : null;
   const owes = bill !== null && draft !== null && draft.payment.length < bill.cost;
   const besideTree = Boolean(draft?.option?.treeIds);
-  const showingCards = !hasPicture || (wantsCards ?? besideTree);
+  const prefersCards = wantsCards ?? besideTree;
+  /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
+  const borrowed = playing && graphics.movesIn3d;
+  const showingCards = !hasPicture || (prefersCards && !borrowed);
+  const decision = draft && nextDecision(draft, !showingCards);
   useEffect(() => {
     if (!besideTree) {
       setWantsCards((wanted) => (wanted === false ? null : wanted));
@@ -149,11 +159,18 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     return new Map(spotsOf(forest).flatMap((place, index) => (open.some(({ treeIds }) => treeIds?.includes(forest[index].id)) ? [[place, forest[index].id] as const] : [])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planting?.cardId, ownId, view]);
+  /** The trees that have no place for it. They can be pointed at, and say so. A card that becomes a tree looks for open ground instead. */
+  const full = useMemo(() => {
+    const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
+    const joins = planting !== null && getCard(planting.cardId).kind === "split";
+    return joins ? spotsOf(forest).filter((place) => !welcoming.has(place)) : [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planting?.cardId, ownId, view, welcoming]);
   const marks = useMemo(() => (plantable || welcoming.size > 0 ? [...(plantable ?? []), ...welcoming.keys()] : null), [plantable, welcoming]);
   const spot = planting ? planting.spot : (draft?.spot ?? null);
-  useEffect(() => world.current?.markSpots(marks, spot), [marks, spot, world]);
+  useEffect(() => world.current?.markSpots(marks, spot, full), [full, marks, spot, world]);
   useEffect(() => () => clearSpots(world), [world]);
-  useEffect(() => world.current?.pick(picks), [picks, world]);
+  useEffect(() => world.current?.pick(toTake ? [toTake] : []), [toTake, world]);
   useEffect(() => world.current?.lookDown(showingCards), [showingCards, world]);
 
   // Somebody with several games open sees from the tab where they are needed.
@@ -175,20 +192,15 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     }
   }, [drawingSince, drewOne, inMiddle, onVisit, ownId, view.version]);
 
-  function take(card: "deck" | string) {
-    if (!canDraw) {
-      return;
-    }
-    // A card of the clearing can be put back by pressing it again; from the deck one may take two.
-    const from = card !== "deck" && picks.includes(card) ? picks.filter((other) => other !== card) : [...picks, card];
-    setPicked({ turn: view.turn, from });
-    if (from.length >= toDraw) {
-      void drawFrom(from);
+  /** Pressing the same card again puts it back. */
+  function choose(card: "deck" | string) {
+    if (canDraw) {
+      setPicked(card === toTake ? null : { turn: view.turn, from: card });
     }
   }
-  async function drawFrom(from: string[]) {
+  async function takeCard(from: string) {
     setDrawingSince(view.version);
-    if ((await send({ type: "draw", from })) !== "done") {
+    if ((await send({ type: "draw", from: [from] })) !== "done") {
       setDrawingSince(null);
     }
     setPicked(null);
@@ -197,7 +209,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     scene.current.onInspect = setInspected;
   }, [scene]);
   useEffect(() => {
-    scene.current.onTake = take;
+    scene.current.onTake = choose;
     scene.current.onSpot = chooseSpot;
   });
 
@@ -233,7 +245,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
       }
       return;
     }
-    const over = home ? null : showingCards ? plotAt(x, y) : (world.current?.spotAt(x, y) ?? null);
+    const over = home ? null : showingCards ? (treeAt(x, y, [...welcoming.keys(), ...full]) ?? (y < window.innerHeight - insets.bottom ? (plantable?.[0] ?? null) : null)) : (world.current?.spotAt(x, y) ?? null);
     if (phase === "move") {
       if (!pulled) {
         setDraft(null);
@@ -243,7 +255,7 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
       return;
     }
     setPulled(null);
-    if (phase === "drop" && dragged && over !== null) {
+    if (phase === "drop" && dragged && over !== null && !full.includes(over)) {
       const treeId = welcoming.get(over) ?? null;
       const dropped: Draft = { cardId, turn: view.turn, option: null, treeId, spot: treeId ? null : over, payment: [] };
       const ways = waysToPlay(dropped);
@@ -284,8 +296,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
       return;
     }
     const answer = await send({ type: "play", cardId: draft.cardId, as: draft.option.as, treeId: draft.treeId ?? undefined, spot: draft.spot ?? undefined, payment: draft.payment });
-    // What the rules do not allow has to be chosen anew; after a lost connection the player can simply try again.
-    if (answer === "refused") {
+    // What was played is gone, and what the rules do not allow has to be chosen anew; after a lost connection the player can simply try again.
+    if (answer !== "offline") {
       setDraft(null);
     }
   }
@@ -305,17 +317,38 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
     return caveCards.includes(cardId) ? "cave" : null;
   }
 
+  /** Above a tree, the halves of the card in the air that have a place there. */
+  const heldOver = planting && planting.spot !== null && (welcoming.has(planting.spot) || full.includes(planting.spot)) ? { treeId: welcoming.get(planting.spot) } : null;
+  const playable = planting && heldOver ? playOptions(view, planting.cardId).flatMap(({ as, blocked, treeIds }) => (!blocked && heldOver.treeId && treeIds?.includes(heldOver.treeId) ? [as] : [])) : undefined;
+
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
-  const hint = watching || (bill && !(decision?.ready && draft?.option?.spots && draft.option.spots.length > 1)) ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw ? { picks, toDraw } : null);
+  const hint = watching || (bill && !(decision?.ready && !showingCards && draft?.option?.spots && draft.option.spots.length > 1)) ? null : decision?.text ?? promptFor(view, myTurn, inMiddle && canDraw ? { toTake, toDraw } : null);
   const oneFits = !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
   return (
+    <Gliding onLeave={(cardId, from) => world.current?.leave(cardId, from)} still={still}>
     <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3}>
       <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle"}</h1>
-      {showingCards && cardsOf !== MIDDLE ? <CardsView winter={finished ? 0 : view.winterCards} arriving={watching?.type === "plant" ? watching : null} onInspect={setInspected} own={visited.id === ownId} player={visited} seat={Math.max(0, seat)} plots={marks && visited.id === ownId ? { spots: plantable ?? [], trees: [...welcoming.keys()], chosen: spot, onSelect: chooseSpot } : null} target={targetFor} /> : null}
-      {(showingCards ? cardsOf === MIDDLE : inMiddle) ? <Clearing alone={showingCards} canDraw={canDraw} onTake={take} picks={picks} view={view} /> : null}
+      <Fading>
+        {!showingCards ? null : cardsOf === MIDDLE ? (
+          <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} onTake={choose} view={view} />
+        ) : (
+          <CardsView
+            arriving={watching?.type === "plant" ? watching : null}
+            grounded={hasPicture}
+            onInspect={setInspected}
+            own={visited.id === ownId}
+            player={visited}
+            plots={marks && visited.id === ownId ? { spots: plantable ?? [], trees: [...welcoming.keys()], chosen: spot, onSelect: chooseSpot } : null}
+            seat={Math.max(0, seat)}
+            target={targetFor}
+            winter={finished ? 0 : view.winterCards}
+          />
+        )}
+      </Fading>
+      {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded onTake={choose} view={view} /> : null}
 
       <TopBar
         graphics={hasPicture ? <GraphicsButton onClick={() => { graphics.onToggle(!graphics.open); setShowingLog(false); }} open={graphics.open} /> : null}
@@ -333,10 +366,10 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
-          {graphics.struggling && !offered && hasPicture && !showingCards ? (
+          {graphics.struggling && !offered && hasPicture && !prefersCards ? (
             <div className={styles.offer} role="status">
               <p>The 3D picture is slow on this device. Cards view is lighter.</p>
-              <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); }} type="button">Use cards view</button>
+              <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); graphics.onLighten(); }} type="button">Use cards view</button>
               <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
             </div>
           ) : null}
@@ -344,7 +377,6 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
           <p aria-live="polite" className={styles.prompt} hidden={!hint && !oneFits}>
             {hint}
             {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
-            {!draft && inMiddle && canDraw && toDraw === 2 && picks.length === 0 ? <span>Press the deck twice to take both from it</span> : null}
           </p>
         </div>
         <div className={styles.moves}>
@@ -355,8 +387,8 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
               {draft.option ? <button className={`button ${styles.small}`} data-main="" disabled={!decision?.ready || busy} onClick={() => void confirmPlay()} type="button">{draft.option.as === "sapling" ? "Plant sapling" : missesBonus(draft) && decision?.ready ? "Play without bonus" : "Play card"}</button> : null}
             </>
           ) : null}
-          {!draft && picks.length > 0 && canDraw ? <button className={`button ${styles.small}`} onClick={() => setPicked(null)} type="button">Choose again</button> : null}
-          {!draft && inMiddle && !drewOne && picks.length === 0 ? <button className={`button ${styles.small}`} onClick={() => onVisit(ownId)} type="button">Back</button> : null}
+          {!draft && inMiddle ? <button className={`button ${styles.small}`} onClick={() => { setPicked(null); onVisit(ownId); }} type="button">Back</button> : null}
+          {!draft && inMiddle && mayDraw(view) ? <button className={`button ${styles.small}`} data-main="" disabled={!canDraw || !toTake} onClick={() => toTake && void takeCard(toTake)} type="button">Take card</button> : null}
           {!draft && !inMiddle && mayDraw(view) ? (
             <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : toDraw === 1 ? "Draw 1 card" : "Draw cards"}</button>
           ) : null}
@@ -374,11 +406,11 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
         </div>
         {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={bill && draft ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
-          {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!showingCards)} type="button">{showingCards ? "3D view" : "Cards view"}</button> : null}
+          {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!prefersCards)} type="button">{prefersCards ? "3D view" : "Cards view"}</button> : null}
         </div>
       </div>
 
-      {dragged ? <div className={styles.dragged} data-over={dragged.paying ? isOverPayment(dragged.x, dragged.y) : dragged.spot !== null} style={{ left: dragged.x, top: dragged.y }}><CardArt cardId={dragged.cardId} /></div> : null}
+      {dragged ? <div className={styles.dragged} data-card={dragged.cardId} data-carried="" data-over={dragged.paying ? isOverPayment(dragged.x, dragged.y) : dragged.spot !== null && playable?.length !== 0} data-refused={playable?.length === 0} style={{ left: dragged.x, top: dragged.y }}><CardArt cardId={dragged.cardId} playable={playable} /></div> : null}
 
       <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
         {inspected.map((face) => (
@@ -393,19 +425,25 @@ export function GameTable({ game, visitedId, onVisit, watching, hasPicture, worl
         ))}
       </Modal>
     </main>
+    </Gliding>
   );
 }
 
+/** A card that is dropped this near to a tree is meant for it. */
+const NEAR_TREE_PX = 6;
+
 const happensInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || (event.type === "cave" && event.from === "clearing");
 
-/** The free place under or near this point of the cards view. */
-function plotAt(x: number, y: number): number | null {
-  const plots = [...document.querySelectorAll<HTMLElement>("[data-spot]")].map((plot) => {
-    const { left, top, width, height } = plot.getBoundingClientRect();
-    return { spot: Number(plot.dataset.spot), away: Math.hypot(left + width / 2 - x, top + height / 2 - y), reach: height };
+/** The spot of the tree at this point of the cards view, if it is one of these. */
+function treeAt(x: number, y: number, spots: number[]): number | null {
+  const tree = [...document.querySelectorAll<HTMLElement>("[data-tree]")].find((element) => {
+    if (!spots.includes(Number(element.dataset.spot))) {
+      return false;
+    }
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return x >= left - NEAR_TREE_PX && x <= right + NEAR_TREE_PX && y >= top - NEAR_TREE_PX && y <= bottom + NEAR_TREE_PX;
   });
-  const [nearest] = plots.sort((a, b) => a.away - b.away);
-  return nearest && nearest.away < nearest.reach ? nearest.spot : null;
+  return tree ? Number(tree.dataset.spot) : null;
 }
 
 function toggle(cards: string[], cardId: string): string[] {
@@ -417,13 +455,16 @@ function playerName(view: GameView, playerId: string): string {
 }
 
 /** What the player should do now, where the buttons do not already say it. */
-function promptFor(view: GameView, myTurn: boolean, drawing: { picks: string[]; toDraw: number } | null): string | null {
+function promptFor(view: GameView, myTurn: boolean, drawing: { toTake: string | null; toDraw: number } | null): string | null {
   if (!myTurn) {
     return null;
   }
+  if (drawing?.toTake) {
+    return `${drawing.toTake === "deck" ? "Top card of the deck" : cardName(drawing.toTake)} chosen`;
+  }
   switch (view.pending?.type) {
     case "draw-second":
-      return "Pick 1 more card from the deck or the clearing";
+      return "Pick your second card from the deck or the clearing";
     case "raccoon":
       return "Raccoon: choose any cards from your hand for the cave, then draw as many";
     case "play":
@@ -438,9 +479,6 @@ function promptFor(view: GameView, myTurn: boolean, drawing: { picks: string[]; 
       if (!drawing) {
         return null;
       }
-      if (drawing.picks.length > 0) {
-        return `${drawing.picks.map((from) => (from === "deck" ? "1 card from the deck" : cardName(from))).join(" and ")} chosen. Pick ${drawing.toDraw - drawing.picks.length} more.`;
-      }
-      return `Pick ${drawing.toDraw} card${drawing.toDraw === 1 ? "" : "s"} from the deck or the clearing`;
+      return `Pick ${drawing.toDraw === 1 ? "1" : "your first"} card from the deck or the clearing`;
   }
 }

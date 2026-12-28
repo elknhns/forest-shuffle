@@ -37,7 +37,7 @@ describe("3D forest layout", () => {
   it("leaves the cave free, however large the forest gets", () => {
     const forest = Array.from({ length: 40 }, (_, index) => ({ id: `t${index}`, cardId: null, slots }));
     for (const { position } of layoutForest(forest)) {
-      expect(distance(position, CAVE.position)).toBeGreaterThan(5.4);
+      expect(distance(position, CAVE.position)).toBeGreaterThan(TREE_SPACING - 0.001);
     }
   });
 

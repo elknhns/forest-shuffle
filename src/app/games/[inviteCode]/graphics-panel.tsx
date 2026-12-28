@@ -30,6 +30,11 @@ export function GraphicsPanel({ graphics, level, onChange, onClose }: GraphicsPa
         <Choice legend="Frame rate" onChange={(frameRate) => onChange({ ...graphics, frameRate })} options={frameRates} value={graphics.frameRate} />
         <p>A lower limit saves battery.</p>
         <label className={styles.check}>
+          <input checked={graphics.movesIn3d} onChange={({ target }) => onChange({ ...graphics, movesIn3d: target.checked })} type="checkbox" />
+          Always watch moves in 3D
+        </label>
+        <p>Turn this off to stay in Cards view while cards are played.</p>
+        <label className={styles.check}>
           <input checked={graphics.showRate} onChange={({ target }) => onChange({ ...graphics, showRate: target.checked })} type="checkbox" />
           Show frame rate
         </label>

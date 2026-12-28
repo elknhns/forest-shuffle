@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventView } from "../../../game/engine/events";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame, type GameView } from "../../../game/engine/view";
+import { landingMs, sceneMs } from "../../../game/scene-time";
 import { useMoments } from "./use-moments";
 
 const pick = cardPicker();
@@ -45,9 +46,9 @@ describe("watching moments", () => {
     const { result, rerender } = watch({ ...start, version: 0 });
     rerender({ view: after(1), ready: true });
     expect(result.current.watching?.id).toBe(1);
-    expect(play).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 4000);
+    expect(play).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), sceneMs(after(1).events[0], false));
     expect(forest(result)).toBe(0);
-    await pass(2300);
+    await pass(landingMs(after(1).events[0], false));
     expect(forest(result)).toBe(1);
     expect(done).not.toHaveBeenCalled();
     await end();
@@ -62,10 +63,24 @@ describe("watching moments", () => {
     rerender({ view: after(1, { status: "finished" }), ready: true });
     const scores = () => result.current.shown!.players.map(({ score }) => score);
     expect(scores()).toEqual([null, null]);
-    await pass(2300);
+    await pass(landingMs(after(1).events[0], false));
     expect(scores()).toEqual([null, null]);
     await end();
     expect(scores()).not.toContain(null);
+  });
+
+  it("does not end between two scenes, so nobody is sent back and forth", async () => {
+    const states: boolean[] = [];
+    const { rerender } = renderHook(({ view }: { view: GameView }) => {
+      const { playing } = useMoments(view, { ready: true, still: false, play, done });
+      states.push(playing);
+    }, { initialProps: { view: { ...start, version: 0 } } });
+    rerender({ view: after(2) });
+    await end();
+    await end();
+    // Not before, then without a break until the end.
+    expect(states.filter((playing, index) => playing !== states[index - 1])).toEqual([false, true, false]);
+    expect(play).toHaveBeenCalledTimes(2);
   });
 
   it("plays one after another, also what arrives meanwhile", async () => {
@@ -96,7 +111,7 @@ describe("watching moments", () => {
   it("continues when a scene never ends", async () => {
     const { result, rerender } = watch({ ...start, version: 0 });
     rerender({ view: after(1), ready: true });
-    await pass(4900);
+    await pass(sceneMs(after(1).events[0], false) + 900);
     expect(result.current.watching).not.toBeNull();
     await pass(200);
     expect(result.current.watching).toBeNull();

@@ -32,8 +32,8 @@ export function PlayOptions({ options, onChoose }: PlayOptionsProps) {
 
 type Draft = { option: PlayOption | null; treeId: string | null; spot: number | null; payment: string[] };
 
-/** What is still to be decided before the card can be played. */
-export function nextDecision({ option, treeId, payment }: Draft): { ready: boolean; text: string } {
+/** What is still to be decided before the card can be played. `picksPlace` is false where the place is picked for the player. */
+export function nextDecision({ option, treeId, payment }: Draft, picksPlace = true): { ready: boolean; text: string } {
   const missing = option ? option.cost - payment.length : 0;
   if (!option) {
     return { ready: false, text: "How do you want to play this card?" };
@@ -50,7 +50,7 @@ export function nextDecision({ option, treeId, payment }: Draft): { ready: boole
   if (option.as === "sapling") {
     return { ready: true, text: "Plant this card face down as a sapling?" };
   }
-  return { ready: true, text: option.spots && option.spots.length > 1 ? "Ready to play. You can still choose another place." : "Ready to play" };
+  return { ready: true, text: picksPlace && option.spots && option.spots.length > 1 ? "Ready to play. You can still choose another place." : "Ready to play" };
 }
 
 /** What the bonus of this card gives, in words; null for a card without one. */

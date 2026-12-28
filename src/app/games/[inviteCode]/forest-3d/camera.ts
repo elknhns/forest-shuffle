@@ -3,10 +3,10 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 
 import type { View } from "./island";
 
-const GLIDE_MS = 900;
-const FLIGHT_MS = 2200;
+export const GLIDE_MS = 760;
+const FLIGHT_MS = 1850;
 /** To a scene and back: there has to be time left to watch. */
-const SCENE_MS = 1400;
+const SCENE_MS = 1180;
 /** What lies this near to the middle of the canyon is the clearing, which is in no direction of its own. */
 const CENTRAL = 7;
 /** Two targets nearer to each other than this belong to the same island; it is far less than between neighbours. */
@@ -36,6 +36,7 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
   let movedByPlayer = false;
   let moving = false;
   let reach = Infinity;
+  let resting = false;
   /** Where the camera returns to after a scene. */
   let saved: View | null = null;
 
@@ -94,13 +95,18 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
       }
     },
     /** To where the player asked to go. */
-    fly(goal: View) {
+    fly(goal: View, duration?: number) {
       movedByPlayer = false;
       if (saved) {
         saved = goal;
       } else {
-        go(goal, true);
+        go(goal, true, duration);
       }
+    },
+    /** While the camera rests, the player cannot move it at all. */
+    rest(on: boolean) {
+      resting = on;
+      controls.enabled = !resting && !saved;
     },
     /** For a scene that everybody watches; the player gets the camera back with `release`. */
     lock(goal: View) {
@@ -112,7 +118,7 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
       if (saved) {
         const goal = saved;
         saved = null;
-        controls.enabled = true;
+        controls.enabled = !resting;
         go(goal, true, SCENE_MS);
       }
     },

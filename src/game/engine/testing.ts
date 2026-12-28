@@ -1,18 +1,9 @@
 import { baseCards, type Side, type SpeciesId, type TreeSpecies } from "./cards";
 import { playOptions } from "./options";
-import { drawCount, type ForestTree, type GameAction, type GameState } from "./state";
+import type { ForestTree, GameAction, GameState } from "./state";
 import { viewGame } from "./view";
 
-/** Deterministic pseudo-random numbers (mulberry32) for reproducible tests. */
-export function seededRandom(seed: number): (limit: number) => number {
-  let value = seed;
-  return (limit) => {
-    value = (value + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(value ^ (value >>> 15), 1 | value);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * limit);
-  };
-}
+export { seededRandom } from "./random";
 
 /** Hands out distinct real cards by species, so tests never reuse a card. */
 export function cardPicker() {
@@ -78,9 +69,8 @@ export function someAction(game: GameState, random: (limit: number) => number): 
   if (view.pending?.type === "play" && (plays.length === 0 || random(3) === 0)) {
     return { type: "done" };
   }
-  if (view.pending?.type !== "play" && (plays.length === 0 || (view.hand.length < 10 && random(2) === 0))) {
-    const count = drawCount({ held: view.hand.length, open: view.deckCount + view.clearing.length, drawing: false });
-    return { type: "draw", from: [view.clearing.length > 0 && random(3) === 0 ? view.clearing[random(view.clearing.length)] : "deck", "deck"].slice(0, count) };
+  if (view.pending?.type !== "play" && (view.pending?.type === "draw-second" || plays.length === 0 || (view.hand.length < 10 && random(2) === 0))) {
+    return { type: "draw", from: [view.clearing.length > 0 && random(3) === 0 ? view.clearing[random(view.clearing.length)] : "deck"] };
   }
   const { cardId, option } = plays[random(plays.length)];
   const payment = view.hand.filter((id) => id !== cardId).slice(0, option.cost);

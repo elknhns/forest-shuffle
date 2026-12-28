@@ -78,7 +78,8 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = declarations + shader.vertexShader.replace("#include <begin_vertex>", bending);
       // The shadow has no colour, so there is nothing to replace.
-      shader.fragmentShader = snowUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint);
+      // Without its opacity being fixed to 1, a model can fade at any time without another shader.
+      shader.fragmentShader = snowUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint).replace("#include <opaque_fragment>", "gl_FragColor = vec4(outgoingLight, diffuseColor.a);");
     };
     return material;
   };

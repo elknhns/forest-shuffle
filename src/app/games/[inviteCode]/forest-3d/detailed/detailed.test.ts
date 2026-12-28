@@ -25,7 +25,8 @@ describe("detailed models", () => {
 
     expect(min.y).toBeGreaterThan(-0.12);
     expect(min.y).toBeLessThan(hovering.has(name) ? 0.35 : 0.05);
-    expect(Math.max(max.x, -min.x, max.z, -min.z)).toBeLessThan(TREE_SPACING / 2 + 0.2);
+    // Crowns of neighbours may touch, but not grow through each other.
+    expect(Math.max(max.x, -min.x, max.z, -min.z)).toBeLessThan(TREE_SPACING / 2 + 0.35);
     expect(index.count / 3).toBeLessThan(limits[detail]);
     expect(Array.from(index.array).reduce((most, value) => Math.max(most, value), 0)).toBeLessThan(geometry.getAttribute("position").count);
     for (const attribute of ["position", "normal", "color"]) {

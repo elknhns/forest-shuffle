@@ -15,6 +15,8 @@ function cardsOf(event: EventView): Array<string | null> {
       return event.cards.map(({ cardId }) => cardId);
     case "reveal":
       return [event.cardId];
+    case "winter":
+      return [`winter-${event.stage}`];
     default:
       return [];
   }

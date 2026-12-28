@@ -87,6 +87,7 @@
 
 .art { display: grid; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; }
 .art img[data-faded] { opacity: .3; filter: grayscale(1); }
+.art img[data-blocked] { filter: grayscale(1) brightness(.6) contrast(.85); }
 .art[data-axis="horizontal"] { grid-template-columns: 1fr 1fr; }
 .art[data-axis="vertical"] { grid-template-rows: 1fr 1fr; }
 .art img, .tree img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
@@ -104,39 +105,52 @@
 .clearing { position: fixed; z-index: 2; display: flex; flex-wrap: wrap; place-content: center; gap: 12px; }
 .clearing[data-alone="false"]:not(:focus-within) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .clearing[data-alone="false"] { top: 64px; left: 50%; max-width: 90vw; padding: 10px; border-radius: 14px; background: rgb(248 251 250 / .94); transform: translateX(-50%); }
-.clearing[data-alone="true"] { --card-w: 112px; z-index: 1; inset: 0; padding: 72px 24px 190px; overflow-y: auto; background: radial-gradient(ellipse at center, #b9b5a6, #8d897c); animation: settle .5s ease-out; }
+.clearing[data-alone="true"] { --card-w: 112px; z-index: 1; inset: 0; padding: 72px 24px 190px; overflow-y: auto; animation: settle .5s ease-out; }
+.clearing[data-grounded="false"] { background: radial-gradient(ellipse at center, #b9b5a6, #8d897c); }
 .clearing [data-ready="true"] { box-shadow: 0 0 0 3px var(--sun); }
 .clearing [data-chosen="true"] { outline: 4px solid #1f7a4d; outline-offset: -4px; }
+.clearing > .empty { align-self: center; padding: 10px 16px; border-radius: var(--cut); background: rgb(248 251 250 / .94); }
 .deck em { font-style: normal; }
 .deck { display: grid; place-content: center; color: var(--white); background: var(--moss-dark); text-align: center; }
 .deck span { font-size: 1.3em; font-weight: 700; }
 
-.cards { --tree: 92px; position: fixed; z-index: 1; inset: 0; display: grid; padding: 72px 24px 190px; overflow: auto; background: radial-gradient(ellipse 60% 55% at center, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--grass)) 60%, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--soil))); animation: settle .5s ease-out; }
+/* The cards lie on the ground of the 3D world. Only without it they bring their own. */
+.fading { transition: opacity .25s; }
+.fading[data-leaving="true"] { opacity: 0; pointer-events: none; }
+.cards { position: fixed; z-index: 1; inset: 0; display: grid; padding: 72px 24px 190px; overflow: auto; }
+.cards[data-grounded="false"] { background: radial-gradient(ellipse 60% 55% at center, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--grass)) 60%, color-mix(in srgb, #f1f4f6 var(--snow, 0%), var(--soil))); }
 .cards[data-winter="1"] { --snow: 45%; }
 .cards:is([data-winter="2"], [data-winter="3"]) { --snow: 92%; }
 .cards > .empty { place-self: center; padding: 10px 16px; border-radius: var(--cut); background: rgb(248 251 250 / .94); }
-.cards[data-small="true"] { --tree: 118px; }
-.map { position: relative; margin: auto; }
-.planted { position: absolute; transform: translate(-50%, -50%); }
-.plot { width: var(--tree); aspect-ratio: 300 / 466; border: 2px dashed #b98207; border-radius: 6px; background: rgb(253 240 204 / .8); font: inherit; font-size: 1.5rem; font-weight: 700; cursor: pointer; }
+.rows { display: flex; flex-wrap: wrap; justify-content: center; width: 100%; margin: auto; }
+.rowEnd { flex: 0 0 100%; height: 16px; }
+.planted { flex: 0 0 auto; animation: settle .35s ease-out both; animation-delay: calc(var(--turn, 0) * 25ms); }
+.plot { width: var(--tree); height: calc(var(--tree) * 466 / 300); margin-top: calc(var(--up) * var(--tree) * 233 / 300); border: 2px dashed #b98207; border-radius: 6px; background: rgb(253 240 204 / .8); font: inherit; font-size: 1.5rem; font-weight: 700; cursor: pointer; }
 .plot[aria-pressed="true"] { border: 4px solid var(--sun); background: #fbe6cd; }
 /* A new card comes down onto the ground; a card beside a tree only makes that tree stir. */
-.planted[data-arriving] { z-index: 1; animation: land .7s cubic-bezier(.2, .8, .3, 1.2); }
-@keyframes land { from { opacity: 0; transform: translate(-50%, -90%) scale(1.5); } }
+.planted[data-arriving] { z-index: 1; }
+.planted[data-arriving] > * { animation: land .7s cubic-bezier(.2, .8, .3, 1.2); }
+@keyframes land { from { opacity: 0; transform: translateY(-40%) scale(1.5); } }
 /* A tree that has room for the card in the air. */
 .planted[data-welcome] { outline: 2px dashed #b98207; outline-offset: 2px; border-radius: 8px; }
 .planted[data-welcome="chosen"] { outline: 4px solid var(--sun); }
 /* The card on its way to the ground, below the pointer or finger. */
 .dragged { position: fixed; z-index: 6; width: 92px; aspect-ratio: 300 / 466; border-radius: 7px; box-shadow: 0 10px 24px rgb(23 48 44 / .45); pointer-events: none; transform: translate(-50%, -100%) rotate(3deg); }
+.dragged[data-refused="true"] { outline: 3px solid #8b9896; }
+/* Holds the table together, but takes no part in its layout. */
+.gliding { display: contents; }
+.ghost { position: fixed; z-index: 6; border-radius: 7px; box-shadow: 0 6px 16px rgb(23 48 44 / .4); pointer-events: none; transform-origin: 0 0; }
+.clearing .card { animation: settle .25s ease-out; }
 .dragged[data-over="true"] { outline: 3px solid var(--sun); }
 @keyframes settle { from { opacity: 0; } }
 
-/* The trunk sits in the middle and each half card sticks out by its full visible size. */
+/* The trunk sits in the middle and each half card sticks out by its full visible size. A side without one takes no room. */
 .tree {
   --h: calc(var(--tree) * 466 / 300);
   display: grid;
-  grid-template: ". top ." calc(var(--h) / 2) "left trunk right" var(--h) ". bottom ." calc(var(--h) / 2) / calc(var(--tree) / 2) var(--tree) calc(var(--tree) / 2);
+  grid-template: ". top ." calc(var(--h) / 2 * var(--up, 1)) "left trunk right" var(--h) ". bottom ." calc(var(--h) / 2 * var(--down, 1)) / auto var(--tree) auto;
 }
+.slot:is([data-side="left"], [data-side="right"]) { width: calc(var(--tree) / 2); }
 .trunk, .slot { position: relative; min-width: 0; padding: 0; border: 0; overflow: hidden; background: none; box-shadow: 0 1px 4px rgb(23 48 44 / .4); }
 .trunk { grid-area: trunk; border-radius: 6px; }
 .slot[data-side="top"] { grid-area: top; border-radius: 6px 6px 0 0; }
@@ -186,12 +200,14 @@
   .hand .card { transform: none; }
   .options { flex-direction: column; align-items: stretch; width: calc(100vw - 24px); max-height: 46dvh; overflow-y: auto; }
   .option { flex: 0 0 auto; }
-  .cards, .cards[data-small] { --tree: 66px; padding: 92px 12px 190px; }
+  .cards { padding: 92px 8px 190px; }
+  .rowEnd { height: 10px; }
   /* The cards on the island are too small to read here, so they also lie in a row above the hand. */
   .clearing[data-alone="true"] { --card-w: 82px; padding: 84px 12px 190px; }
   .clearing[data-alone="false"], .clearing[data-alone="false"]:not(:focus-within) { --card-w: 62px; top: 92px; right: 10px; left: 10px; flex-wrap: nowrap; justify-content: safe center; width: auto; max-width: none; height: auto; padding: 6px; overflow-x: auto; clip-path: none; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hand .card { transition: none; }
-  .cards, .clearing[data-alone], .planted[data-arriving], .shown { animation: none; }
+  .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .clearing .card { animation: none; }
+  .fading { transition: none; }
 }

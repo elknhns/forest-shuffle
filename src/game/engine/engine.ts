@@ -157,8 +157,9 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
   }
 
   const count = drawCount({ held: player.hand.length, open: state.deck.length + state.clearing.length, drawing: state.drawing });
-  if (action.from.length !== count) {
-    throw new RuleError(`Take exactly ${count} card${count === 1 ? "" : "s"}`);
+  // One by one, or both at once as browsers did that still have an older page open.
+  if (action.from.length < 1 || action.from.length > count) {
+    throw new RuleError(count === 1 ? "Take exactly 1 card" : `Take 1 or ${count} cards`);
   }
 
   const taken: DrawnCard[] = state.drawn ?? [];
@@ -169,9 +170,14 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
     taken.push({ cardId, from: "clearing" });
     log(state, `took ${describeCard(cardId)} from the clearing`);
   }
-  taken.push(...takeFromDeck(state, count - open.length));
-  if (state.status === "active") {
-    record(state, { type: "draw", cause: "turn", cards: taken });
+  taken.push(...takeFromDeck(state, action.from.length - open.length));
+  if (state.status !== "active") {
+    return;
+  }
+  record(state, { type: "draw", cause: "turn", cards: taken });
+  if (action.from.length < count) {
+    state.drawing = true;
+  } else {
     endTurn(state);
   }
 }

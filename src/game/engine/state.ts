@@ -50,7 +50,7 @@ export type GameState = {
   clearing: string[];
   winterCards: number;
   extraTurns: number;
-  /** A game from when two cards were taken one by one: the second one is still to come. */
+  /** The player took their first card; the second one is still to come. */
   drawing: boolean;
   steps: Step[];
   /** Mushrooms that were already in the forest when this turn began, with their number. */
@@ -60,14 +60,14 @@ export type GameState = {
   /** Missing in games from before events were kept. */
   events?: GameEvent[];
   nextEventId?: number;
-  /** The first card of a turn, until the second one completes the event. */
+  /** The first card of a turn in games from when both cards were one event. */
   drawn?: DrawnCard[];
 };
 
 export type PlayAs = "tree" | "sapling" | Side;
 
 export type GameAction =
-  /** Everything the player takes this turn: "deck", or a card of the clearing. */
+  /** What the player takes now, "deck" or a card of the clearing: one card, or both of this turn. */
   | { type: "draw"; from: string[] }
   | { type: "play"; cardId: string; as: PlayAs; treeId?: string; spot?: number; payment: string[] }
   | { type: "raccoon"; cardIds: string[] }

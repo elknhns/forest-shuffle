@@ -48,7 +48,7 @@ export function PaymentZone({ cardId, option, payment, over, onTakeBack }: Payme
   return (
     <section aria-label="Pay for a card" className={styles.panel} style={{ "--count": option.cost, "--ribbon": ribbon?.color, "--ribbon-ink": ribbon?.ink } as React.CSSProperties}>
       <div className={styles.playing}>
-        <div className={styles.card}><CardArt cardId={cardId} side={option.as === "sapling" ? undefined : option.as} /></div>
+        <div className={styles.card} data-card={cardId}><CardArt cardId={cardId} side={option.as === "sapling" ? undefined : option.as} /></div>
         <div>
           <h2>{option.face ? getSpecies(option.face.species).name : "Sapling"}</h2>
           <p className={styles.cost}>Costs {option.cost} card{option.cost === 1 ? "" : "s"}</p>
@@ -69,7 +69,7 @@ export function PaymentZone({ cardId, option, payment, over, onTakeBack }: Payme
         <p aria-live="polite">{missing > 0 ? `Drop ${missing}${payment.length > 0 ? " more" : ""} card${missing === 1 ? "" : "s"} here to pay` : `${payment.length === 1 ? "This card goes" : "These cards go"} to the clearing`}</p>
         <div className={styles.slots}>
           {payment.map((paid) => (
-            <button aria-label={`Take back ${cardName(paid)}`} className={styles.card} key={paid} onClick={() => onTakeBack(paid)} title="Take back" type="button"><CardArt cardId={paid} /></button>
+            <button aria-label={`Take back ${cardName(paid)}`} className={styles.card} data-card={paid} key={paid} onClick={() => onTakeBack(paid)} title="Take back" type="button"><CardArt cardId={paid} /></button>
           ))}
           {Array.from({ length: Math.max(0, missing) }, (_, index) => <span aria-hidden="true" className={styles.empty} key={index}>+</span>)}
         </div>

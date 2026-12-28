@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 
 import { HAND_LIMIT } from "../../../game/engine/state";
 import { CardArt, cardName } from "./card-art";
@@ -34,6 +34,17 @@ export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loos
   const pull = useRef<{ cardId: string; x: number; y: number; mouse: boolean; pulled: boolean } | null>(null);
   /** The browser still reports a click after a pull, which must not choose the card as well. */
   const justPulled = useRef(false);
+  const before = useRef(cards);
+
+  // On a phone the hand is wider than the picture, so a new card may lie beyond its edge.
+  // Before `Gliding` looks where the cards are now, so that this movement is part of theirs.
+  useLayoutEffect(() => {
+    const isNew = cards.some((cardId) => !before.current.includes(cardId));
+    before.current = cards;
+    if (isNew) {
+      section.current?.lastElementChild?.scrollIntoView({ block: "nearest", inline: "end" });
+    }
+  }, [cards]);
 
   function pointOf({ clientX: x, clientY: y }: React.PointerEvent): DragPoint {
     const { left, right, top, bottom } = section.current!.getBoundingClientRect();
@@ -76,6 +87,7 @@ export function Hand({ cards, laidOut, roleOf, enabled, onSelect, pulledId, loos
             aria-label={`${cardName(cardId)}${role ? `, ${role}` : ""}`}
             aria-pressed={role !== null}
             className={styles.card}
+            data-card={cardId}
             data-pulled={cardId === pulledId || undefined}
             data-role={role}
             data-waiting={!enabled}

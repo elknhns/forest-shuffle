@@ -74,7 +74,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     setCounted(true);
   }, [table.inviteCode]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
-  const { shown: view, watching } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, done: goHome });
+  const { shown: view, watching, playing } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, done: goHome });
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -101,7 +101,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       {view?.status === "finished" && !showingBoards ? (
         counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>

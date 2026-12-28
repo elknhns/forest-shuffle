@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene } from "three";
+import { BoxGeometry, Vector3, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { baseCards } from "../../../../game/engine/cards";
 import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { landingMs } from "../../../../game/scene-time";
 import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
@@ -299,14 +300,14 @@ describe("the islands of all players", () => {
   /** Where the camera is as the owner of this tree's island sees it. */
   const cameraFrom = (tree: string) => islandOf(tree).worldToLocal((drawn.camera as PerspectiveCamera).position.clone());
 
-  it("shows everyone at once, facing the clearing, and starts before the visited one", () => {
+  it("shows everyone at once, facing outwards, and starts before the visited one", () => {
     start();
     world.show(table(), "ana");
     draw(2000);
     expect(islandOf("a0").position.distanceTo(islandOf("b0").position)).toBeGreaterThan(25);
     expect(cameraFrom("a0").z).toBeGreaterThan(5);
-    // Over the clearing, so every other forest is seen from its front as well.
-    expect(cameraFrom("b0").z).toBeGreaterThan(5);
+    // The camera stands at the outer shore, so the clearing and the other forests lie behind the visited one.
+    expect(cameraFrom("b0").z).toBeLessThan(-20);
   });
 
   it("lets only the visited forest grow when the view opens", () => {
@@ -317,7 +318,7 @@ describe("the islands of all players", () => {
     expect(find("b0")!.scale.y).toBe(1);
   });
 
-  it("turns to another island, also after the player moved the camera", () => {
+  it("flies around the canyon to another island, also after the player moved the camera", () => {
     start();
     world.show(table(), "ana");
     draw(100);
@@ -326,7 +327,7 @@ describe("the islands of all players", () => {
     world.show(table(), "budi");
     draw(1100);
     const halfway = (drawn.camera as PerspectiveCamera).position;
-    expect(Math.hypot(halfway.x, halfway.z)).toBeLessThan(islandOf("a0").position.length());
+    expect(Math.hypot(halfway.x, halfway.z)).toBeGreaterThan(20);
     draw(2000);
     expect(cameraFrom("b0").distanceTo(before)).toBeLessThan(0.01);
   });
@@ -455,7 +456,7 @@ describe("the middle island", () => {
     open();
     const before = (drawn.camera as PerspectiveCamera).position.clone();
     world.lookDown(true);
-    draw(3000);
+    draw(5000);
     const { position } = drawn.camera as PerspectiveCamera;
     const below = find("t0")!.getWorldPosition(new Vector3());
     expect(Math.hypot(position.x - below.x, position.z - below.z)).toBeLessThan(position.y * 0.3);
@@ -467,26 +468,61 @@ describe("the middle island", () => {
     expect(position.distanceTo(before)).toBeLessThan(0.01);
   });
 
-  /** How straight the camera stands behind the cards, seen from the forest behind them: 1 is exactly. */
-  const behind = (x: number, z: number) => {
+  it("fades only the models for the cards, and keeps the ground and its grass", () => {
+    open();
+    const looks = () => (find("t0") as Mesh).material as MeshStandardMaterial;
+    const lying = () => find(`clearing-${beech}`)!.parent!;
+    const seen = (object: Object3D | null): boolean => !object || (object.visible && seen(object.parent));
+    world.lookDown(true);
+    draw(300);
+    expect(looks().opacity).toBeGreaterThan(0.2);
+    expect(looks().opacity).toBeLessThan(0.8);
+    expect(looks().transparent).toBe(true);
+    draw(2000);
+    for (const name of ["t0", "banner", "eye"]) {
+      expect(seen(find(name)!)).toBe(false);
+    }
+    expect(seen(lying())).toBe(false);
+    expect(seen(find("grass-t0")!)).toBe(true);
+    world.lookDown(false);
+    draw(2000);
+    expect(seen(find("t0")!)).toBe(true);
+    expect(seen(find("banner")!)).toBe(true);
+    expect(seen(lying())).toBe(true);
+    expect([looks().opacity, looks().transparent]).toEqual([1, false]);
+  });
+
+  it("comes so near that the ground fills the picture behind the cards", () => {
+    open();
+    world.lookDown(true);
+    draw(3000);
+    const camera = drawn.camera as PerspectiveCamera;
+    const height = camera.position.y;
+    const island = find("t0")!.parent!.getWorldPosition(new Vector3());
+    const corner = Math.tan((camera.fov * Math.PI) / 360) * height * Math.hypot(1, camera.aspect);
+    expect(corner + Math.hypot(camera.position.x - island.x, camera.position.z - island.z)).toBeLessThan(12);
+  });
+
+  /** How straight the cards and the camera face this way: 1 is exactly. */
+  const facing = (x: number, z: number) => {
     const { position } = drawn.camera as PerspectiveCamera;
     const card = find(`clearing-${oak}`)!;
-    const top = new Vector3(0, 1, 0).transformDirection(card.matrixWorld).setY(0).normalize();
+    const foot = new Vector3(0, -1, 0).transformDirection(card.matrixWorld).setY(0).normalize();
     const forest = new Vector3(x, 0, z).normalize();
-    return Math.min(top.dot(forest), -position.clone().setY(0).normalize().dot(forest));
+    return Math.min(foot.dot(forest), position.clone().setY(0).normalize().dot(forest));
   };
 
-  it("lies before whichever forest the camera backs away from", () => {
+  it("faces whichever forest the camera comes from", () => {
     open();
     const { x, z } = find("t0")!.parent!.position;
     world.show(forests, MIDDLE, "ana");
     draw(3000);
-    expect(behind(x, z)).toBeGreaterThan(0.99);
+    expect(facing(x, z)).toBeGreaterThan(0.99);
     world.show(forests, "budi", "ana");
     draw(3000);
     world.show(forests, MIDDLE, "ana");
     draw(3000);
-    expect(behind(-x, -z)).toBeGreaterThan(0.99);
+    expect(facing(-x, -z)).toBeGreaterThan(0.99);
   });
 
   it("does not turn while the player looks at it", () => {
@@ -496,7 +532,7 @@ describe("the middle island", () => {
     draw(3000);
     void world.watch({ event: { type: "clear", id: 1, version: 1, playerId: "budi", cards: [oak] }, islandId: "budi", spot: null }, 10);
     draw(2000);
-    expect(behind(x, z)).toBeGreaterThan(0.99);
+    expect(facing(x, z)).toBeGreaterThan(0.99);
   });
 
   it("finds the open spot nearest to the pointer, and none beyond the ground", () => {
@@ -648,13 +684,25 @@ describe("a scene that everybody watches", () => {
     const there = target();
     const oak = cardPicker().tree("oak");
     watch(event({ type: "reveal", cardId: oak }), null);
-    draw(1600);
+    draw(1100);
     expect(target().distanceTo(there)).toBeGreaterThan(10);
     expect(Math.hypot(target().x, target().z)).toBeLessThan(20);
     expect(isShown(oak)).toBe(true);
-    draw(1600);
+    // It lies in the clearing before the real one takes its place, and is gone with the scene.
+    draw(3000);
+    world.table([oak], 99, false);
+    draw(100);
+    liesWhere(oak);
+    world.endWatch();
     expect(find(`flying-${oak}`)).toBeUndefined();
   });
+
+  /** A card in the air and the one in the clearing are the same to the eye. */
+  const liesWhere = (cardId: string) => {
+    const [flying, lying] = [find(`flying-${cardId}`)!, find(`clearing-${cardId}`)!];
+    expect(flying.getWorldPosition(new Vector3()).distanceTo(lying.getWorldPosition(new Vector3()))).toBeLessThan(0.01);
+    expect(flying.getWorldQuaternion(new Quaternion()).angleTo(lying.getWorldQuaternion(new Quaternion()))).toBeLessThan(0.01);
+  };
 
   /** In the middle of the picture, large enough to be read. */
   const isShown = (cardId: string) => {
@@ -671,10 +719,28 @@ describe("a scene that everybody watches", () => {
     const pick = cardPicker();
     const paid = [pick.tree("oak"), pick.tree("birch")];
     watch(event({ type: "pay", cards: paid }), null);
-    draw(1500);
+    draw(1300);
     expect(paid.map(isShown)).toEqual([true, true]);
     draw(2000);
+    world.table(paid, 100, false);
+    draw(100);
+    paid.forEach(liesWhere);
+    world.endWatch();
     expect(paid.map((cardId) => find(`flying-${cardId}`))).toEqual([undefined, undefined]);
+  });
+
+  it("lets one's own card go on from where it left the hand", () => {
+    open();
+    vi.spyOn(container.querySelector("canvas")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const oak = cardPicker().tree("oak");
+    world.leave(oak, { left: 500, top: 400, width: 80, height: 112 });
+    void world.watch({ event: event({ type: "pay", cards: [oak], playerId: "ana" }), islandId: "ana", spot: null }, 4000);
+    draw(20);
+    const camera = drawn.camera as PerspectiveCamera;
+    camera.updateMatrixWorld();
+    const at = find(`flying-${oak}`)!.getWorldPosition(new Vector3()).project(camera);
+    expect([(at.x + 1) * 400, (1 - at.y) * 300].map(Math.round)).toEqual([540, 456]);
+    expect(find(`flying-${oak}`)!.visible).toBe(true);
   });
 
   it("takes a card out of the clearing while everybody sees it go, and names nothing secret", () => {
@@ -690,16 +756,36 @@ describe("a scene that everybody watches", () => {
     expect(find(`clearing-${oak}`)!.visible).toBe(true);
   });
 
-  it("sweeps a full clearing over the edge", () => {
+  it("lets the wind blow a full clearing away, never into the ground", () => {
     open();
     const cards = baseCards.slice(0, 10).map(({ id }) => id);
     world.table(cards, 100, false);
     watch(event({ type: "clear", cards }), null);
-    draw(900);
-    expect(cards.every((cardId) => find(`clearing-${cardId}`)!.visible)).toBe(true);
+    draw(20);
+    cards.forEach((cardId) => {
+      expect(find(`clearing-${cardId}`)!.visible).toBe(false);
+      expect(find(`flying-${cardId}`)!.visible).toBe(true);
+      liesWhere(cardId);
+    });
+    for (let step = 0; step < 30; step += 1) {
+      draw(80);
+      cards.forEach((cardId) => expect(find(`flying-${cardId}`)?.position.y ?? 1).toBeGreaterThan(0));
+    }
     draw(1000);
-    expect(cards.some((cardId) => find(`clearing-${cardId}`)!.visible)).toBe(false);
-    expect(find(`flying-${cards[9]}`)!.visible).toBe(true);
+    expect(cards.some((cardId) => find(`flying-${cardId}`))).toBe(false);
+  });
+
+  it("lets the cards in the clearing make room instead of jumping aside", () => {
+    open();
+    const cards = baseCards.slice(0, 6).map(({ id }) => id);
+    world.table(cards.slice(0, 5), 100, false);
+    draw(100);
+    const where = () => find(`clearing-${cards[0]}`)!.position.clone();
+    const before = where();
+    world.table(cards, 100, false);
+    expect(where().distanceTo(before)).toBe(0);
+    draw(1500);
+    expect(where().distanceTo(before)).toBeGreaterThan(0.1);
   });
 
   it("raises what the player picked", () => {
@@ -709,8 +795,10 @@ describe("a scene that everybody watches", () => {
     const height = () => find(`clearing-${oak}`)!.position.y;
     const before = height();
     world.pick([oak]);
+    draw(1000);
     expect(height()).toBeGreaterThan(before);
     world.pick([]);
+    draw(1000);
     expect(height()).toBeCloseTo(before);
   });
 
@@ -731,9 +819,9 @@ describe("a scene that everybody watches", () => {
   it("lets the card sink before its tree is due", () => {
     open();
     watch(plant);
-    draw(1500);
+    draw(1300);
     expect(find("flying-face-down")).toBeTruthy();
-    draw(1000);
+    draw(landingMs(plant, false) - 1200);
     expect(find("flying-face-down")).toBeUndefined();
   });
 
@@ -748,6 +836,34 @@ describe("a scene that everybody watches", () => {
     world.endWatch();
     draw(40);
     expect(target().distanceTo(home)).toBeLessThan(0.01);
+  });
+
+  it("does not let the player move the camera until the cards are gone", () => {
+    open();
+    world.lookDown(true);
+    draw(3000);
+    const { position } = drawn.camera as PerspectiveCamera;
+    const above = position.clone();
+    const wheel = () => container.querySelector("canvas")!.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    wheel();
+    draw(300);
+    expect(position.distanceTo(above)).toBeLessThan(0.001);
+    // Neither does a scene that is watched on the way give it back too early.
+    world.lookDown(false);
+    watch(plant);
+    draw(500);
+    world.lookDown(true);
+    world.endWatch();
+    draw(3000);
+    wheel();
+    draw(300);
+    expect(position.distanceTo(above)).toBeLessThan(0.01);
+    world.lookDown(false);
+    draw(3000);
+    const home = position.clone();
+    wheel();
+    draw(300);
+    expect(position.distanceTo(home)).toBeGreaterThan(0.1);
   });
 
   it("frees the camera when the cards cover the world halfway", () => {

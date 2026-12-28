@@ -14,9 +14,9 @@ describe("the archipelago", () => {
     );
   });
 
-  it("turns the front of every island to the clearing", () => {
+  it("turns the back of every island to the clearing", () => {
     for (const { x, z, rotation } of berthsFor([12, 15, 20])) {
-      expect(Math.sin(rotation) * x + Math.cos(rotation) * z).toBeCloseTo(-Math.hypot(x, z));
+      expect(Math.sin(rotation) * x + Math.cos(rotation) * z).toBeCloseTo(Math.hypot(x, z));
     }
   });
 

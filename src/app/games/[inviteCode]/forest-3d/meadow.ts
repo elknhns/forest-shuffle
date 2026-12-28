@@ -6,19 +6,20 @@ import type { Biome } from "./biomes";
 /** The grass one tree adds: a round patch, and a strip towards the nearest tree that was there before, or towards the cave. */
 export type Patch = { x: number; z: number; towards: { x: number; z: number }; grown: number };
 
-export const PATCH_RADIUS = 4.4;
-const STRIP_RADIUS = 3.1;
+export const PATCH_RADIUS = 3.8;
+const STRIP_RADIUS = 2.5;
 /** How softly two patches flow into each other. */
-const BLEND = 1;
+const BLEND = 0.8;
 const BLADE_SPACING = 0.15;
 /** Trees within this distance of the cave bring the grass up to it. */
-const CAVE_REACH = 8;
+const CAVE_REACH = 6.9;
 
 const hash = (x: number, y: number) => {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return value - Math.floor(value);
 };
-const wobble = (x: number, z: number) => Math.sin(x * 1.7 + z * 0.6) * 0.16 + Math.sin(z * 2.3 - x * 0.9) * 0.13 + Math.sin(x * 4.1 + z * 3.3) * 0.07;
+/** Makes the edge ragged. Any stronger, and it opens bare specks where the grass is thin. */
+const wobble = (x: number, z: number) => Math.sin(x * 1.7 + z * 0.6) * 0.08 + Math.sin(z * 2.3 - x * 0.9) * 0.065 + Math.sin(x * 4.1 + z * 3.3) * 0.035;
 
 /** Trees only join at the end, so a tree always finds the same neighbour. */
 export function patchesFor(trees: Array<{ x: number; z: number }>): Patch[] {
@@ -66,7 +67,7 @@ float meadowDepth(vec2 at) {
     float strip = ${STRIP_RADIUS.toFixed(2)} * grown - length(away - along * part);
     sum += exp(max(round_, strip) / ${BLEND.toFixed(2)});
   }
-  return ${BLEND.toFixed(2)} * log(sum) + sin(at.x * 1.7 + at.y * 0.6) * 0.16 + sin(at.y * 2.3 - at.x * 0.9) * 0.13 + sin(at.x * 4.1 + at.y * 3.3) * 0.07;
+  return ${BLEND.toFixed(2)} * log(sum) + sin(at.x * 1.7 + at.y * 0.6) * 0.08 + sin(at.y * 2.3 - at.x * 0.9) * 0.065 + sin(at.x * 4.1 + at.y * 3.3) * 0.035;
 }
 `;
 

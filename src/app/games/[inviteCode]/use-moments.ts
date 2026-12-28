@@ -33,7 +33,7 @@ type MomentOptions = {
 };
 
 /** Lets everybody watch the moves one after another. `shown` is the game up to what has been watched. */
-export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, done }: MomentOptions): { shown: View; watching: EventView | null } {
+export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, done }: MomentOptions): { shown: View; watching: EventView | null; /** Until the last scene of a row is over, also between two of them. */ playing: boolean } {
   const [{ seen, current, landed, settled }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null });
   const queue = useMemo(() => (view && !(skipsPast && seen === null && !current) ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, skipsPast, view]);
   const event = current?.moment.events[current.index] ?? null;
@@ -117,10 +117,10 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     }
     const rest = current ? current.moment.events.slice(current.index).filter(({ id }) => id !== landed) : [];
     const waiting = [...rest, ...queue.flatMap(({ events }) => events)];
-    const before = viewBefore(view, waiting, settled ?? undefined);
+    const before = viewBefore(view, waiting, settled ?? undefined, event?.id);
     // The points and the end of the game wait for the very last scene.
     return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : before;
-  }, [current, landed, queue, settled, view]) as View;
+  }, [current, event?.id, landed, queue, settled, view]) as View;
 
-  return { shown, watching: event };
+  return { shown, watching: event, playing: busy };
 }

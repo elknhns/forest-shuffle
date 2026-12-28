@@ -12,14 +12,16 @@ import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
 import type { ForestWorld } from "./forest-3d/world";
 import { GameTable, type SceneHandlers } from "./game-table";
+import { Hand } from "./hand";
 import { useGame } from "./use-game";
 
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { lookDown: vi.fn(), pick: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
+const world = { leave: vi.fn(), lookDown: vi.fn(), pick: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
 let scene: React.RefObject<SceneHandlers>;
 let visited: string;
 const back = vi.fn();
+const lighten = vi.fn();
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -36,14 +38,14 @@ afterEach(() => {
 });
 
 /** What the room does around the table. */
-function Table({ view, hasPicture, struggling, watching }: { watching: EventView | null; view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
+function Table({ view, hasPicture, struggling, watching, movesIn3d = true }: { watching: EventView | null; movesIn3d?: boolean; view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
   const { view: current, ...game } = useGame("MOSS42", view);
   const [visitedId, visit] = useState("ana");
   const [graphicsOpen, setGraphicsOpen] = useState(false);
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling, movesIn3d, onLighten: lighten }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} playing={watching !== null} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
 }
 function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false, watching: EventView | null = null) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -90,42 +92,69 @@ describe("game table", () => {
     expect(button(/^Budi/).getAttribute("aria-label")).not.toContain("point");
   });
 
-  it("goes to the middle for two cards and home again", async () => {
+  it("goes to the middle, confirms every card by itself and comes home after the second", async () => {
     const pick = cardPicker();
-    const birch = pick.tree("birch");
-    const server = serve(testGame({ clearing: [birch], deck: [pick.tree("oak"), pick.tree("beech"), pick.tree("linden")] }, []));
+    const [birch, beech] = [pick.tree("birch"), pick.tree("beech")];
+    const server = serve(testGame({ clearing: [birch, beech], deck: [pick.tree("oak"), pick.tree("linden"), pick.tree("oak")] }, []));
+    const actions = () => server.sent.map((sent) => (sent as { action: unknown }).action);
     show(viewGame(server.state, "ana"));
     click("Draw cards");
     expect(visited).toBe("middle");
-    expect(screen.getByText("Pick 2 cards from the deck or the clearing")).toBeTruthy();
-    expect(button("Back")).toBeTruthy();
+    expect(screen.getByText("Pick your first card from the deck or the clearing")).toBeTruthy();
+    expect(button("Take card").disabled).toBe(true);
 
     click("Take Birch from the clearing");
     expect(world.pick).toHaveBeenLastCalledWith([birch]);
-    expect(screen.getByText("Birch chosen. Pick 1 more.")).toBeTruthy();
-    // Nothing is taken yet, so it can be put back.
+    expect(screen.getByText("Birch chosen")).toBeTruthy();
+    // Nothing is taken yet: another press puts it back, and another card replaces it.
     click("Take Birch from the clearing");
     expect(world.pick).toHaveBeenLastCalledWith([]);
-    click(/^Take from the deck/);
-    click("Choose again");
+    click("Take Beech from the clearing");
+    act(() => scene.current.onTake?.("deck"));
+    expect(world.pick).toHaveBeenLastCalledWith(["deck"]);
+    expect(screen.getByText("Top card of the deck chosen")).toBeTruthy();
+    expect(actions()).toEqual([]);
+
+    click("Take card");
+    await screen.findByText("Pick your second card from the deck or the clearing");
+    expect(actions()).toEqual([{ type: "draw", from: ["deck"] }]);
+    expect(world.pick).toHaveBeenLastCalledWith([]);
+    expect(button("Oak")).toBeTruthy();
+    expect(visited).toBe("middle");
+
     click("Take Birch from the clearing");
-    expect(server.sent).toEqual([]);
-    await act(async () => scene.current.onTake?.("deck"));
+    click("Take card");
     await waitFor(() => expect(visited).toBe("ana"));
-    expect(server.sent.map((sent) => (sent as { action: unknown }).action)).toEqual([{ type: "draw", from: [birch, "deck"] }]);
+    expect(actions()[1]).toEqual({ type: "draw", from: [birch] });
   });
 
-  it("takes two cards by pressing the deck twice, and one when there is room for no more", async () => {
-    const hand = baseCards.slice(0, 9).map(({ id }) => id);
-    for (const [held, from] of [[[], ["deck", "deck"]], [hand, ["deck"]]] as const) {
-      const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }, [...held]));
-      show(viewGame(server.state, "ana"));
-      click(from.length === 2 ? "Draw cards" : "Draw 1 card");
-      from.forEach(() => click(/^Take from the deck/));
-      await waitFor(() => expect(server.sent).toHaveLength(1));
-      expect(server.sent[0]).toMatchObject({ action: { type: "draw", from } });
-      cleanup();
-    }
+  it("always offers the way back, which forgets what was chosen", async () => {
+    const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }));
+    show(viewGame(server.state, "ana"));
+    click("Draw cards");
+    click(/^Take from the deck/);
+    click("Back");
+    expect(visited).toBe("ana");
+    click("Draw cards");
+    expect(button("Take card").disabled).toBe(true);
+    click(/^Take from the deck/);
+    click("Take card");
+    await screen.findByText("Pick your second card from the deck or the clearing");
+    click("Back");
+    expect(visited).toBe("ana");
+    click("Draw second card");
+    expect(visited).toBe("middle");
+    expect(server.sent).toHaveLength(1);
+  });
+
+  it("comes home after one card when there is room for no more", async () => {
+    const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }, baseCards.slice(0, 9).map(({ id }) => id)));
+    show(viewGame(server.state, "ana"));
+    click("Draw 1 card");
+    click(/^Take from the deck/);
+    click("Take card");
+    await waitFor(() => expect(visited).toBe("ana"));
+    expect(server.sent).toHaveLength(1);
   });
 
   it("warns before and while drawing that only one card fits into the hand", () => {
@@ -148,7 +177,7 @@ describe("game table", () => {
     show(viewGame(testGame(), "ana"));
     click("Draw cards");
     click(/^Take from the deck/);
-    click(/^Take from the deck/);
+    click("Take card");
     await screen.findByRole("alert");
     await waitFor(() => expect(world.pick).toHaveBeenLastCalledWith([]));
     expect(visited).toBe("middle");
@@ -274,6 +303,46 @@ describe("game table", () => {
     expect(cards()).toBeNull();
   });
 
+  it("watches every move in 3D and returns to the cards after it", () => {
+    const view = viewGame(testGame({}, [], [testTree("t1", cardPicker().tree("oak"))]), "ana");
+    const move = { id: 1, version: 1, playerId: "budi", type: "pay", cards: ["birch-1"] } as EventView;
+    const { rerender } = show(view);
+    const table = (watching: EventView | null, movesIn3d = true) => rerender(<MantineProvider><Table hasPicture movesIn3d={movesIn3d} struggling={false} view={view} watching={watching} /></MantineProvider>);
+    click("Cards view");
+    expect(cards()).toBeTruthy();
+    table(move);
+    expect(cards()).toBeNull();
+    expect(world.lookDown).toHaveBeenLastCalledWith(false);
+    expect(document.querySelector("[class*=shown]")).toBeNull();
+    table(null);
+    expect(cards()).toBeTruthy();
+    expect(world.lookDown).toHaveBeenLastCalledWith(true);
+
+    // Whoever changes their mind during a scene gets the other view after it.
+    table(move);
+    click("3D view");
+    table(null);
+    expect(cards()).toBeNull();
+    table(move);
+    click("Cards view");
+    expect(cards()).toBeNull();
+    table(null);
+    expect(cards()).toBeTruthy();
+
+    table(move, false);
+    expect(cards()).toBeTruthy();
+    expect(world.lookDown).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector("[class*=shown]")).toBeTruthy();
+  });
+
+  it("lays the trees out in the order of planting, without room for sides that are empty", () => {
+    const pick = cardPicker();
+    const trees = [testTree("t1", pick.tree("oak")), testTree("t2", pick.tree("birch"), { left: [pick.dweller("red-fox", "left")] })].map((tree, index) => ({ ...tree, spot: 5 - index }));
+    show(viewGame(testGame({}, [], trees), "ana"), false);
+    expect([...document.querySelectorAll<HTMLElement>("[data-tree]")].map(({ dataset }) => dataset.tree)).toEqual(["t1", "t2"]);
+    expect(document.querySelectorAll("[data-tree] button")).toHaveLength(3);
+  });
+
   it("keeps the chosen card when something new arrives, until the turn is over", async () => {
     vi.useFakeTimers();
     const { state } = withFox();
@@ -319,6 +388,7 @@ describe("game table", () => {
     expect(screen.getByText(/The 3D picture is slow on this device/)).toBeTruthy();
     click("Use cards view");
     expect(world.lookDown).toHaveBeenLastCalledWith(true);
+    expect(lighten).toHaveBeenCalled();
     click("3D view");
     expect(screen.queryByText(/The 3D picture is slow/)).toBeNull();
   });
@@ -371,7 +441,7 @@ describe("game table", () => {
       click("Plant sapling");
       await waitFor(() => expect(server.sent).toHaveLength(1));
       expect(server.sent[0]).toMatchObject({ action: { as: "sapling", spot: spots[0] } });
-      await waitFor(() => expect(world.markSpots).toHaveBeenLastCalledWith(null, null));
+      await waitFor(() => expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []));
     });
 
     it("plants where the card is dropped, after asking how to play it", async () => {
@@ -412,7 +482,7 @@ describe("game table", () => {
         pull();
         pointer(end, 420, 400);
         expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-        expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+        expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
       }
     });
 
@@ -453,6 +523,41 @@ describe("game table", () => {
         expect(button("Play card")).toBeTruthy();
       });
 
+      /** Ana's fox in the air above her first tree, which already has dwellers on these sides. */
+      const holdOver = (taken: Array<"left" | "right">) => {
+        const pick = cardPicker();
+        const [tree, ...others] = withTree.players[0].forest;
+        const slots = { ...tree.slots, ...Object.fromEntries(taken.map((side) => [side, [pick.dweller("red-fox", side)]])) };
+        const [me, ...rest] = withTree.players;
+        world.spotAt.mockReturnValue(treeSpot);
+        show(viewGame({ ...withTree, players: [{ ...me, forest: [{ ...tree, slots }, ...others] }, ...rest] }, "ana"));
+        Element.prototype.setPointerCapture = vi.fn();
+        const card = button(/^Red Fox/);
+        const move = (type: string, y: number) => fireEvent(card, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 420, clientY: y }));
+        move("pointerdown", 700);
+        move("pointermove", 680);
+        move("pointermove", 400);
+        return { drop: () => move("pointerup", 400), halves: () => [...document.querySelectorAll("[data-carried] img")].map((image) => image.hasAttribute("data-blocked")) };
+      };
+
+      it("greys out the half that has no room at the tree below it", () => {
+        const { halves } = holdOver(["left"]);
+        expect(halves()).toEqual([true, false]);
+      });
+
+      it("greys out nothing while both halves fit", () => {
+        expect(holdOver([]).halves()).toEqual([false, false]);
+      });
+
+      it("greys out the whole card above a full tree, and does not play it elsewhere when it is dropped", () => {
+        const { drop: letGo, halves } = holdOver(["left", "right"]);
+        expect(world.markSpots.mock.lastCall![2]).toContain(treeSpot);
+        expect(halves()).toEqual([true, true]);
+        expect(document.querySelector("[data-refused=true]")).toBeTruthy();
+        letGo();
+        expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      });
+
       it("does not offer a tree without room for the card", () => {
         show(viewGame(state, "ana"));
         world.spotAt.mockReturnValue(null);
@@ -477,7 +582,7 @@ describe("game table", () => {
       show(viewGame(state, "ana"));
       pointer("pointerdown", 400, 700);
       pointer("pointermove", 340, 685);
-      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
     });
 
     it("moves the tree to another spot by pressing the ground", () => {
@@ -488,14 +593,24 @@ describe("game table", () => {
       expect(world.markSpots.mock.lastCall![1]).toBe(4);
     });
 
-    it("offers the same places in the cards view", () => {
+    it("plants at the end of the rows in the cards view, where the place is picked by itself", () => {
       show(viewGame(state, "ana"), false);
       click("Birch");
       click(/^Sapling/);
-      const places = screen.getAllByRole("button", { name: /^Plant at place/ });
+      const places = screen.getAllByRole("button", { name: "Plant here" });
+      expect(places).toHaveLength(1);
       expect(places[0].getAttribute("aria-pressed")).toBe("true");
-      fireEvent.click(places[2]);
-      expect(screen.getAllByRole("button", { name: /^Plant at place/ })[2].getAttribute("aria-pressed")).toBe("true");
+      expect(places[0].dataset.spot).toBe(String(world.markSpots.mock.lastCall![1]));
+      expect(screen.queryByText(/another place/)).toBeNull();
+    });
+
+    it("plants a card that is dropped anywhere on the ground of the cards view", () => {
+      show(viewGame(state, "ana"), false);
+      pull();
+      expect(document.querySelectorAll('[data-over="true"]')).toHaveLength(1);
+      pointer("pointerup", 420, 400);
+      expect(button("Cancel")).toBeTruthy();
+      expect(world.markSpots.mock.lastCall![1]).not.toBeNull();
     });
 
     it("clears the marks and keeps the card in hand when the server refuses", async () => {
@@ -505,7 +620,7 @@ describe("game table", () => {
       click(/^Sapling/);
       click("Plant sapling");
       expect((await screen.findByRole("alert")).textContent).toBe("Plant next to your forest");
-      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
       expect(button("Birch")).toBeTruthy();
     });
 
@@ -525,7 +640,7 @@ describe("game table", () => {
       pointer("pointerup", 420, 400);
       await turn(2, 0);
       expect(inTheAir()).toBe(0);
-      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
     });
 
     it("takes a card back that is dropped on the hand", () => {
@@ -556,8 +671,20 @@ describe("game table", () => {
       await act(() => vi.advanceTimersByTimeAsync(3100));
       pointer("pointerup", 420, 400);
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-      expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
+      expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
     });
+  });
+
+  it("brings a new card into view, because the hand may be wider than a phone", () => {
+    const pick = cardPicker();
+    const [oak, birch] = [pick.tree("oak"), pick.tree("birch")];
+    const props = { laidOut: [], roleOf: () => null, enabled: true, loose: true, onSelect: vi.fn(), onDrag: vi.fn() };
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    const { rerender } = render(<Hand cards={[oak]} {...props} />);
+    rerender(<Hand cards={[oak]} {...props} enabled={false} />);
+    expect(scroll).not.toHaveBeenCalled();
+    rerender(<Hand cards={[oak, birch]} {...props} />);
+    expect(scroll.mock.contexts).toEqual([button("Birch")]);
   });
 
   it("plays a card by choosing a half, a spot and the payment", async () => {

@@ -1,7 +1,9 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Raycaster, type Scene } from "three";
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D, type Raycaster, type Scene } from "three";
 
 import type { Biome } from "./biomes";
 import { CARD, createCard, createRim } from "./card-picture";
+import { fadeTo } from "./fade";
+import type { Pose } from "./flying-cards";
 import { createGround } from "./ground";
 import type { View } from "./island";
 import { MIDDLE } from "./middle";
@@ -21,6 +23,12 @@ const LYING = (CARD.height / 2) * Math.sin(LEAN) + 0.05;
 const RISE = 0.45;
 const COLUMNS = 5;
 const STEP = { x: 1.85, z: 2.5 };
+/** How quickly cards make room for others: after this long about a third of the way is left. */
+const SLIDE_MS = 90;
+/** Across the picture, away from the player. */
+const WIND = new Vector3(1, 0, -0.5).normalize();
+/** Upside down, but still the right way round once it is turned over. */
+const FACE_DOWN = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
 
 const stone: Biome = {
   name: "stone",
@@ -46,6 +54,8 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   const ground = createGround(group, stone, outlineOf(OUTLINE_SEAT), snow);
   ground.resize(MIDDLE_RADIUS);
   ground.paint([]);
+  /** Everything that lies on the ground. */
+  const props = new Group();
   const rim = createRim();
   const chosenRim = createRim("#1f7a4d", 0.34);
 
@@ -63,21 +73,24 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   deck.add(pile, top.card, deckRim);
   const sign = createNameTag("Deck", stone.color);
   sign.tag.position.copy(DECK_AT).setY(2.6);
-  group.add(deck, sign.tag);
+  props.add(deck);
+  group.add(props, sign.tag);
   scene.add(group);
 
-  type Laid = ReturnType<typeof createCard> & { rim: Mesh };
+  type Laid = ReturnType<typeof createCard> & { rim: Mesh; goal: Vector3 };
   const laid = new Map<string, Laid>();
   let counted = false;
   let deckHeight = 0;
   let chosen: string[] = [];
+  let presence = 1;
+  let slidAt: number | null = null;
 
   /** What the player picked so far stands out, and rises a little. */
   function markChosen() {
-    for (const [cardId, { card, rim: frame }] of laid) {
+    for (const [cardId, { goal, rim: frame }] of laid) {
       const picked = chosen.includes(cardId);
       Object.assign(frame, picked ? chosenRim : rim);
-      card.position.y = LYING + (picked ? RISE : 0);
+      goal.y = LYING + (picked ? RISE : 0);
     }
     const fromDeck = chosen.filter((from) => from === "deck").length;
     Object.assign(deckRim, fromDeck > 0 ? chosenRim : rim);
@@ -93,10 +106,12 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
     const frame = new Mesh(rim.geometry, rim.material);
     frame.position.z = -0.03;
     made.card.add(frame);
-    group.add(made.card);
-    return { ...made, rim: frame };
+    props.add(made.card);
+    return { ...made, rim: frame, goal: new Vector3() };
   }
 
+  /** How a card lies at a place on this island. */
+  const poseAt = (place: Vector3): Pose => ({ position: group.localToWorld(place), quaternion: group.quaternion.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2 + LEAN)) });
   const heightOf = (count: number) => Math.max(0.02, (count / FULL_DECK) * DECK_HEIGHT);
   return {
     group,
@@ -112,21 +127,49 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       counted = deckCount !== null;
       for (const [cardId, { card, dispose }] of laid) {
         if (!clearing.includes(cardId)) {
-          group.remove(card);
+          props.remove(card);
           dispose();
           laid.delete(cardId);
         }
       }
       placesFor(clearing.length).forEach((place, index) => {
         const cardId = clearing[index];
-        const known = laid.get(cardId) ?? lay(cardId);
-        laid.set(cardId, known);
-        known.rim.visible = open;
-        known.card.position.copy(place).setY(LYING);
+        const known = laid.get(cardId);
+        const card = known ?? lay(cardId);
+        laid.set(cardId, card);
+        card.rim.visible = open;
+        card.goal.copy(place).setY(LYING);
+        if (!known) {
+          card.card.position.copy(card.goal);
+        }
       });
       markChosen();
+      fadeTo(props, presence);
     },
-    /** Shows which cards the player picked so far; "deck" may be there twice. */
+    /** Lets cards that lie elsewhere now slide there; returns whether one is still on its way. */
+    update(now: number, still: boolean): boolean {
+      const share = still ? 1 : 1 - Math.exp(-Math.min(100, now - (slidAt ?? now)) / SLIDE_MS);
+      slidAt = now;
+      let slides = false;
+      for (const { card, goal } of laid.values()) {
+        card.position.lerp(goal, share);
+        if (card.position.distanceTo(goal) < 0.002) {
+          card.position.copy(goal);
+        } else {
+          slides = true;
+        }
+      }
+      if (!slides) {
+        slidAt = null;
+      }
+      return slides;
+    },
+    /** Lets the cards fade, from 1 to 0, and leaves the bare ground. */
+    fade(share: number) {
+      presence = share;
+      fadeTo(props, share);
+    },
+    /** Shows which card the player is about to take, if any; "deck" is its top card. */
     pick(cards: string[]) {
       chosen = cards;
       markChosen();
@@ -149,7 +192,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       group.rotation.y = rotation;
       group.updateMatrixWorld();
     },
-    /** Straight back from the forest it faces away from, which stays in sight behind the cards. */
+    /** From the side of the forest it faces, with the opposite ones behind the cards. */
     view(fov: number, aspect: number): View {
       const slopeUp = Math.tan(((fov / 2) * Math.PI) / 180);
       const upright = aspect < 1;
@@ -168,23 +211,25 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       const owner = owners.find(([object]) => object === hit.object || object.getObjectById(hit.object.id));
       return { take: owner?.[1] ?? null, distance: hit.distance };
     },
-    /** Where a card lies, for one that flies from it. */
-    placeOf(card: "deck" | string): Vector3 {
-      const local = card === "deck" ? DECK_AT.clone().setY(deckHeight) : (laid.get(card)?.card.position.clone() ?? new Vector3(1.2, LYING, 0));
-      return group.localToWorld(local);
+    /** Exactly how a card lies there, for one that flies from it. The top of the deck lies face down, or on its back when it is a secret. */
+    poseOf(card: "deck" | string, isSecret = false): Pose {
+      const lying = card === "deck" ? top.card : laid.get(card)?.card;
+      if (!lying) {
+        return poseAt(new Vector3(1.2, LYING, 0));
+      }
+      lying.updateWorldMatrix(true, false);
+      const quaternion = lying.getWorldQuaternion(new Quaternion());
+      return { position: lying.getWorldPosition(new Vector3()), quaternion: card === "deck" && !isSecret ? quaternion.multiply(FACE_DOWN) : quaternion };
     },
-    /** Where so many cards will lie once they have joined the others. */
-    nextPlaces(count: number): Vector3[] {
-      return placesFor(laid.size + count).slice(laid.size).map((place) => group.localToWorld(place.setY(LYING)));
+    /** How so many cards will lie once they have joined the others. */
+    nextPoses(count: number): Pose[] {
+      return placesFor(laid.size + count).slice(laid.size).map((place) => poseAt(place.setY(LYING)));
     },
-    /** Down over the edge, beside this place. */
-    edgeBeside(place: Vector3): Vector3 {
-      const local = group.worldToLocal(place.clone());
-      return group.localToWorld(new Vector3(MIDDLE_RADIUS * 2.1, -9, local.z * 1.6));
-    },
+    /** Which way the wind blows over the clearing. */
+    wind: () => WIND.clone().applyQuaternion(group.quaternion),
     /** The sign is only there for whoever looks this way, not behind the hand of somebody in a forest. */
     showSign(shown: boolean) {
-      sign.tag.visible = shown && counted;
+      sign.tag.visible = shown && counted && presence === 1;
     },
     dispose() {
       scene.remove(group);

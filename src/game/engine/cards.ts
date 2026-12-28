@@ -272,6 +272,9 @@ export const baseCards: readonly Card[] = [
   })
 ];
 
+/** All three winter cards look the same; it follows the trees on their sheet. */
+export const winterImage = `${imageRoot}/base-trees/009.jpg`;
+
 export const winterCardIds = ["winter-1", "winter-2", "winter-3"] as const;
 
 const cardsById = new Map<string, Card>([

@@ -1,6 +1,6 @@
 import { CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Texture } from "three";
 
-import { cardFace, getCard, saplingImage, sides } from "../../../../game/engine/cards";
+import { cardFace, getCard, saplingImage, sides, winterImage } from "../../../../game/engine/cards";
 
 export const CARD = { width: 1.5, height: 2.33 };
 const [PIXELS_WIDE, PIXELS_HIGH, ROUND] = [300, 466, 16];
@@ -12,38 +12,13 @@ function partsOf(cardId: string | null): Array<{ image: string; at: [x: number, 
     return [{ image: saplingImage, at: [0, 0, 1, 1] }];
   }
   if (card.kind === "winter") {
-    return [];
+    return [{ image: winterImage, at: [0, 0, 1, 1] }];
   }
   if (card.kind === "tree") {
     return [{ image: card.face.image, at: [0, 0, 1, 1] }];
   }
   const images = sides.flatMap((side) => cardFace(card, side)?.image ?? []);
   return images.map((image, half) => ({ image, at: card.axis === "horizontal" ? [half / 2, 0, 0.5, 1] : [0, half / 2, 1, 0.5] }));
-}
-
-/** There is no picture of a winter card, so it gets one: a snowflake on ice. */
-function drawWinter(context: CanvasRenderingContext2D) {
-  const sky = context.createLinearGradient(0, 0, 0, PIXELS_HIGH);
-  sky.addColorStop(0, "#dcebf3");
-  sky.addColorStop(1, "#8fb4c9");
-  context.fillStyle = sky;
-  context.fillRect(0, 0, PIXELS_WIDE, PIXELS_HIGH);
-  context.strokeStyle = "#ffffff";
-  context.lineCap = "round";
-  context.lineWidth = 11;
-  context.translate(PIXELS_WIDE / 2, PIXELS_HIGH / 2 - 20);
-  for (let arm = 0; arm < 6; arm += 1) {
-    context.rotate(Math.PI / 3);
-    context.beginPath();
-    context.moveTo(0, 0);
-    context.lineTo(0, -110);
-    for (const at of [55, 85]) {
-      context.moveTo(-26, -at - 24);
-      context.lineTo(0, -at);
-      context.lineTo(26, -at - 24);
-    }
-    context.stroke();
-  }
 }
 
 type Picture = { texture: Texture; loaded: boolean; waiting: Set<() => void> };
@@ -76,11 +51,6 @@ export function cardTexture(cardId: string | null, onLoaded: () => void): Textur
   const picture: Picture = { texture, loaded: false, waiting: new Set([onLoaded]) };
   pictures.set(cardId, picture);
 
-  if (cardId !== null && getCard(cardId).kind === "winter") {
-    drawWinter(context);
-    picture.loaded = true;
-    return texture;
-  }
   const parts = partsOf(cardId);
   let missing = parts.length;
   const done = () => {
@@ -120,11 +90,11 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
   card.add(front, back);
   return {
     card,
-    /** Draws the card after everything else, whatever stands in front of it. */
-    putOnTop(order: number) {
+    /** Draws the card after everything else, whatever stands in front of it; null puts it back into the world. */
+    putOnTop(order: number | null) {
       for (const side of [front, back]) {
-        side.renderOrder = order;
-        side.material.depthTest = false;
+        side.renderOrder = order ?? 0;
+        side.material.depthTest = order === null;
       }
     },
     dispose() {
