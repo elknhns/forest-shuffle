@@ -9,7 +9,7 @@ const STEP = 1 / 30;
 const minutes = 3;
 const placeOf = (id: SpeciesId, seed = 0.37): Place => {
   const kind = motions[id].kind;
-  return kind === "perch" ? { room: { out: 1.5, aside: 0.8 }, height: 1.96, seed } : { room: { out: 1.2, aside: 0.8 }, height: kind === "hover" ? 1.4 : 0, seed };
+  return kind === "perch" ? { room: { out: 0.81, aside: 0.8 }, height: 1.96, seed } : { room: { out: 0.76, aside: 0.8 }, height: kind === "hover" ? 1.4 : 0, seed };
 };
 const film = (id: SpeciesId, place = placeOf(id)): Pose[] => Array.from({ length: (minutes * 60) / STEP }, (_, frame) => poseAt(motions[id], place, frame * STEP));
 const moved = (a: Pose, b: Pose) => Math.hypot(a.out - b.out, a.up - b.up, a.aside - b.aside);

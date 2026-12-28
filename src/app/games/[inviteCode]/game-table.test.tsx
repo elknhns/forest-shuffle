@@ -37,15 +37,16 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const leave = vi.fn();
 /** What the room does around the table. */
-function Table({ view, hasPicture, struggling, watching, movesIn3d = true }: { watching: EventView | null; movesIn3d?: boolean; view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
+function Table({ view, hasPicture, struggling, watching, waiting = false, movesIn3d = true }: { watching: EventView | null; /** For the second card of somebody else. */ waiting?: boolean; movesIn3d?: boolean; view: ReturnType<typeof viewGame>; hasPicture: boolean; struggling: boolean }) {
   const { view: current, ...game } = useGame("MOSS42", view);
   const [visitedId, visit] = useState("ana");
   const [graphicsOpen, setGraphicsOpen] = useState(false);
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling, movesIn3d, onLighten: lighten }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} playing={watching !== null} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling, movesIn3d, onLighten: lighten }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} onLeave={leave} playing={watching !== null || waiting} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
 }
 function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false, watching: EventView | null = null) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -381,6 +382,20 @@ describe("game table", () => {
     show(viewGame(testGame(), "ana"));
     act(() => scene.current.onInspect?.([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }]));
     expect(await screen.findByText("Red Fox")).toBeTruthy();
+  });
+
+  it("leads straight back to the cards while everybody waits for a second card", () => {
+    const view = viewGame(testGame(), "budi");
+    const table = (waiting: boolean) => <MantineProvider><Table hasPicture struggling={false} view={view} waiting={waiting} watching={null} /></MantineProvider>;
+    const { rerender } = show(view);
+    fireEvent.click(screen.getByRole("button", { name: "Cards view" }));
+    expect(screen.getByRole("button", { name: "3D view" })).toBeTruthy();
+    leave.mockClear();
+    rerender(table(true));
+    fireEvent.click(screen.getByRole("button", { name: "Cards view" }));
+    expect(leave).toHaveBeenCalledTimes(1);
+    rerender(table(false));
+    expect(screen.getByRole("button", { name: "3D view" })).toBeTruthy();
   });
 
   it("suggests Cards view once when the lowest level is still slow", () => {

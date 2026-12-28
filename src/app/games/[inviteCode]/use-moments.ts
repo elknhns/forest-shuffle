@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
@@ -19,6 +19,8 @@ type Progress = {
   landed: number | null;
   /** The last view without anything left to watch. */
   settled: GameView | null;
+  /** Something was watched and the viewer has not turned away since. */
+  attending: boolean;
 };
 type MomentOptions = {
   /** False while nobody can see the world yet. */
@@ -28,18 +30,23 @@ type MomentOptions = {
   skipsPast?: boolean;
   /** Shows one event; the next one waits for it. */
   play: (event: EventView, ms: number) => Promise<void>;
+  /** After a scene that the same player is about to continue. */
+  linger: () => void;
   /** Once, after the last scene. */
   done: () => void;
 };
 
+/** Somebody else took one card and still thinks about the second one. */
+const isAwaited = (view: GameView | null) => view?.status === "active" && view.pending?.type === "draw-second" && view.currentPlayerId !== view.viewerId;
+
 /** Lets everybody watch the moves one after another. `shown` is the game up to what has been watched. */
-export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, done }: MomentOptions): { shown: View; watching: EventView | null; /** Until the last scene of a row is over, also between two of them. */ playing: boolean } {
-  const [{ seen, current, landed, settled }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null });
+export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, linger, done }: MomentOptions): { shown: View; watching: EventView | null; /** Until the last scene of a row is over, also between two of them. */ playing: boolean; /** The viewer does not wait for what comes next. */ leave: () => void } {
+  const [{ seen, current, landed, settled, attending }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null, attending: false });
   const queue = useMemo(() => (view && !(skipsPast && seen === null && !current) ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, skipsPast, view]);
   const event = current?.moment.events[current.index] ?? null;
-  const calls = useRef({ play, done, view });
+  const calls = useRef({ play, linger, done, view });
   useEffect(() => {
-    calls.current = { play, done, view };
+    calls.current = { play, linger, done, view };
   });
 
   const [next] = queue;
@@ -49,10 +56,10 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     }
     if (next && !document.hidden) {
       if (ready) {
-        setProgress((known) => ({ ...known, current: { moment: next, index: 0 }, landed: null }));
+        setProgress((known) => ({ ...known, current: { moment: next, index: 0 }, landed: null, attending: true }));
       }
     } else if (settled !== view) {
-      setProgress({ seen: view.version, current: null, landed: null, settled: view });
+      setProgress((known) => ({ seen: view.version, current: null, landed: null, settled: view, attending: known.attending && isAwaited(view) }));
     }
   }, [current, next, ready, settled, view]);
 
@@ -61,7 +68,7 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     const skip = () => {
       const { view: present, done: finish } = calls.current;
       if (document.hidden && present) {
-        setProgress((known) => ({ ...known, seen: present.version, current: null, landed: null, settled: present }));
+        setProgress((known) => ({ ...known, seen: present.version, current: null, landed: null, settled: present, attending: false }));
         finish();
       }
     };
@@ -101,15 +108,21 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, still]);
 
-  // The camera only goes home once nothing else follows.
+  // The camera only goes home once nothing else follows, now or after the player's second card.
   const wasWatching = useRef(false);
   const busy = current !== null || queue.length > 0;
+  const playing = busy || (attending && isAwaited(view));
+  const leave = useCallback(() => setProgress((known) => (known.attending && !known.current ? { ...known, attending: false } : known)), []);
   useEffect(() => {
     if (wasWatching.current && !busy) {
-      calls.current.done();
+      if (playing) {
+        calls.current.linger();
+      } else {
+        calls.current.done();
+      }
     }
-    wasWatching.current = current !== null || (wasWatching.current && busy);
-  }, [busy, current]);
+    wasWatching.current = current !== null || (wasWatching.current && playing);
+  }, [busy, current, playing]);
 
   const shown = useMemo(() => {
     if (!view) {
@@ -122,5 +135,5 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : before;
   }, [current, event?.id, landed, queue, settled, view]) as View;
 
-  return { shown, watching: event, playing: busy };
+  return { shown, watching: event, playing, leave };
 }

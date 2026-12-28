@@ -208,7 +208,7 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       }
       const leaving = step < 4;
       const along = motion.lands ? ease(share) : leaving ? share * share * (1.5 - share * 0.5) : 1 - (1 - share) ** 2 * (1.5 - (1 - share) * 0.5);
-      const progress = (leaving ? 0 : 0.5) + (step === 3 ? 0 : along / 2);
+      const progress = step === 3 ? 0.5 : (leaving ? 0 : 0.5) + along / 2;
       // 0 at home and 1 at the far end.
       const away = 1 - Math.abs(progress * 2 - 1);
       const clear = motion.lands ? 0.14 * (1 - ease((away - 0.8) / 0.2)) : 0.14;

@@ -4,7 +4,7 @@ import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
 import { openSpots, placeOf } from "../../../../game/engine/forest-spots";
 import { cardPicker, seededRandom, testTree } from "../../../../game/engine/testing";
 import { biomeOf } from "./biomes";
-import { bladesOf, depthAt, patchesFor } from "./meadow";
+import { bladesOf, depthAt, patchesFor, startsAt } from "./meadow";
 
 const pick = cardPicker();
 const birch = pick.tree("birch");
@@ -55,13 +55,24 @@ describe("the meadow", () => {
     expect(depthAt([], 0, 0)).toBeLessThan(0);
   });
 
+  it("thins out at its edge instead of ending at a line, and is closed further in", () => {
+    const places = Array.from({ length: 6400 }, (_, index) => [(index % 80) * 0.25 - 10, Math.floor(index / 80) * 0.25 - 10]);
+    const covered = (depth: number) => places.filter(([x, z]) => depth >= startsAt(x, z)).length / places.length;
+    const shares = [-2.2, -1.4, -0.4, 0.6, 1.31].map(covered);
+    expect(shares).toEqual([...shares].sort((a, b) => a - b));
+    expect(shares[0]).toBe(0);
+    expect(shares[2]).toBeGreaterThan(0.2);
+    expect(shares[2]).toBeLessThan(0.8);
+    expect(shares[4]).toBe(1);
+  });
+
   it("adds blades only where no grass was, more of them as it grows", () => {
     const patches = patchesFor(trees(2));
     const { geometry, countAt } = bladesOf(patches, biomeOf(0).grass);
     const { array, count } = geometry.getAttribute("position");
     for (let vertex = 0; vertex < count; vertex += 3) {
       const [x, z] = [(array[vertex * 3] + array[vertex * 3 + 3]) / 2, (array[vertex * 3 + 2] + array[vertex * 3 + 5]) / 2];
-      expect(depthAt(patches.slice(0, 1), x, z)).toBeLessThan(0.06);
+      expect(depthAt(patches.slice(0, 1), x, z)).toBeLessThan(startsAt(x, z) + 0.6);
     }
     expect(countAt(0)).toBe(0);
     expect(countAt(0.5)).toBeGreaterThan(0);

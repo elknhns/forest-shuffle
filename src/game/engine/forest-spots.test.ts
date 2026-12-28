@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { layoutForest } from "./forest-layout";
-import { gridPlaceOf, MAX_SPOTS, openSpots, placeOf } from "./forest-spots";
+import { gridPlaceOf, MAX_SPOTS, openSpots, placeOf, SQUEEZE } from "./forest-spots";
 import { seededRandom } from "./testing";
 
 const range = (count: number) => Array.from({ length: count }, (_, index) => index);
 const slots = { top: [], bottom: [], left: [], right: [] };
+
+/** The way between two places in the honeycomb, before it was squeezed. */
+const wayBetween = ([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number]) => [(bx - ax) / SQUEEZE.x, (bz - az) / SQUEEZE.z];
 
 function randomForest(seed: number, trees: number): number[] {
   const random = seededRandom(seed);
@@ -18,8 +21,8 @@ function randomForest(seed: number, trees: number): number[] {
 }
 
 describe("spots for trees", () => {
-  it("offers the old spiral first", () => {
-    for (let count = 0; count <= 60; count += 1) {
+  it("offers the old spiral first, for longer than any game lasts", () => {
+    for (let count = 0; count <= 55; count += 1) {
       expect(openSpots(range(count))[0]).toBe(count);
     }
   });
@@ -33,7 +36,7 @@ describe("spots for trees", () => {
 
   it("still has room in a forest that already encloses an empty spot", () => {
     // The six cells around the one at spot 1, which older rules may have let a forest close.
-    const ring = range(MAX_SPOTS).filter((spot) => Math.abs(Math.hypot(gridPlaceOf(spot)[0] - gridPlaceOf(1)[0], gridPlaceOf(spot)[1] - gridPlaceOf(1)[1]) - 5.8) < 0.1);
+    const ring = range(MAX_SPOTS).filter((spot) => Math.abs(Math.hypot(...wayBetween(gridPlaceOf(spot), gridPlaceOf(1))) - 5.8) < 0.1);
     const open = openSpots(ring);
     expect(open).toContain(1);
     expect(open.length).toBeGreaterThan(3);
@@ -55,15 +58,16 @@ describe("spots for trees", () => {
 
   it("stands the trees so close that their crowns meet", () => {
     const nearest = range(37).map((spot) => Math.min(...range(37).filter((other) => other !== spot).map((other) => Math.hypot(placeOf(spot)[0] - placeOf(other)[0], placeOf(spot)[1] - placeOf(other)[1]))));
-    expect(nearest.reduce((sum, value) => sum + value, 0) / nearest.length).toBeLessThan(5.2);
-    expect(Math.min(...nearest)).toBeGreaterThanOrEqual(4.9);
+    // Less than the grass around a tree reaches, so the next one stands in it.
+    expect(nearest.reduce((sum, value) => sum + value, 0) / nearest.length).toBeLessThan(3.8);
+    expect(Math.min(...nearest)).toBeGreaterThanOrEqual(3.3);
   });
 
   it("scatters the trees instead of planting them in rows", () => {
     // In rows, every neighbour stands equally far away and in one of six directions.
     const near = range(37).flatMap((spot) =>
       range(37).flatMap((other) => {
-        const [grid, places] = [[gridPlaceOf(spot), gridPlaceOf(other)], [placeOf(spot), placeOf(other)]].map(([a, b]) => [b[0] - a[0], b[1] - a[1]]);
+        const [grid, places] = [wayBetween(gridPlaceOf(spot), gridPlaceOf(other)), wayBetween(placeOf(spot), placeOf(other))];
         return spot < other && Math.hypot(grid[0], grid[1]) < 5.9 ? [{ apart: Math.hypot(places[0], places[1]), turned: Math.abs(Math.sin(Math.atan2(places[1], places[0]) - Math.atan2(grid[1], grid[0]))) }] : [];
       })
     );
