@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 
 import type { Sql, TransactionSql } from "postgres";
 
+import { chooseAction } from "./engine/bot";
 import { applyAction, createGame, runOutOfTime } from "./engine/engine";
 import { RuleError, type GameAction, type GameState } from "./engine/state";
 import { viewGame, type GameView } from "./engine/view";
@@ -46,6 +47,10 @@ type GameRow = {
   show_points: boolean;
   /** Measured by the clock of the database, which also set the end of the turn. */
   seconds_left: number | null;
+  /** How long ago the last move was made. */
+  seconds_since: number;
+  /** Whether the server has to play this turn. */
+  bot_turn: boolean;
 };
 type SeatRow = { id: string; user_id: string | null; display_name: string };
 
@@ -56,6 +61,9 @@ export class PostgresMatchStore implements MatchStore {
     let game = await this.read(inviteCode);
     if (game && isOverdue(game)) {
       await this.endOverdueTurn(inviteCode);
+      game = await this.read(inviteCode);
+    } else if (game && isBotReady(game)) {
+      await this.playForBot(inviteCode);
       game = await this.read(inviteCode);
     }
     if (!game) {
@@ -88,6 +96,18 @@ export class PostgresMatchStore implements MatchStore {
     });
   }
 
+  /** One move at a time, so everybody can watch each of them. Like an overdue turn, whoever looks first sets it off. */
+  private async playForBot(inviteCode: string): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockGame(transaction, inviteCode);
+      if (game.state && isBotReady(game)) {
+        const botId = game.state.players[game.state.currentPlayer].id;
+        const { state, action } = moveOfBot(game.state, botId);
+        await saveGame(transaction, game, botId, state, action?.type ?? "timed-out", action ?? {});
+      }
+    });
+  }
+
   async listUnfinished(userId: string): Promise<PlayerTable[]> {
     const rows = await this.sql<
       Array<{ invite_code: string; status: PlayerTable["status"]; player_display_names: string[]; your_turn: boolean }>
@@ -98,7 +118,10 @@ export class PostgresMatchStore implements MatchStore {
         ARRAY(
           SELECT display_name FROM game_players WHERE game_id = games.id ORDER BY seat
         ) AS player_display_names,
-        (games.status = 'active' AND games.current_player_id = mine.id) AS your_turn
+        -- A bot only plays while somebody looks, so its turn calls everybody back.
+        (games.status = 'active' AND (games.current_player_id = mine.id OR EXISTS (
+          SELECT 1 FROM game_players AS bot WHERE bot.id = games.current_player_id AND bot.is_bot
+        ))) AS your_turn
       FROM game_players AS mine
       INNER JOIN games ON games.id = mine.game_id
       WHERE mine.user_id = ${userId} AND games.status IN ('waiting', 'active')
@@ -167,12 +190,32 @@ function isOverdue(game: GameRow): boolean {
   return game.status === "active" && game.seconds_left !== null && game.seconds_left <= 0;
 }
 
+/** After everybody has watched the last move, a bot takes this long to think. */
+const BOT_SECONDS = 1;
+
+export function isBotReady({ status, state, bot_turn, seconds_since }: Pick<GameRow, "status" | "state" | "bot_turn" | "seconds_since">): boolean {
+  return status === "active" && state !== null && bot_turn && seconds_since >= sceneSeconds(state) + BOT_SECONDS;
+}
+
+/** A game never gets stuck on a bot: should it ever choose something impossible, its turn simply passes. */
+export function moveOfBot(state: GameState, botId: string, choose = chooseAction): { state: GameState; action: GameAction | null } {
+  try {
+    const action = choose(viewGame(state, botId));
+    return { state: applyAction(state, botId, action), action };
+  } catch (error) {
+    console.error("A bot could not move", error);
+    return { state: runOutOfTime(state), action: null };
+  }
+}
+
 function selectGame(sql: Sql | TransactionSql, inviteCode: string, lock = false): Promise<GameRow[]> {
   // clock_timestamp() moves on while a transaction waits for its lock; now() does not.
   return sql<GameRow[]>`
     SELECT
       id, host_user_id, status, expansions, state, turn_seconds, show_points,
-      EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left
+      EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left,
+      EXTRACT(EPOCH FROM clock_timestamp() - updated_at)::float8 AS seconds_since,
+      EXISTS (SELECT 1 FROM game_players WHERE id = games.current_player_id AND is_bot) AS bot_turn
     FROM games
     WHERE invite_code = ${inviteCode.toUpperCase()}
     ${lock ? sql`FOR UPDATE` : sql``}
@@ -225,14 +268,17 @@ async function saveGame(
   payload: GameState | GameAction | Record<string, never>
 ): Promise<number | null> {
   const turn = game.state === null ? "first" : game.state.turn === state.turn ? "same" : "next";
-  const secondsLeft = secondsForTurn({ limit: game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
+  const nextId = state.players[state.currentPlayer].id;
+  const [next] = await transaction<Array<{ is_bot: boolean }>>`SELECT is_bot FROM game_players WHERE id = ${nextId}`;
+  // A bot is never late, however long nobody looks at the game.
+  const secondsLeft = secondsForTurn({ limit: next?.is_bot ? null : game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
   await transaction`
     UPDATE games
     SET state = ${transaction.json(state)},
         status = ${state.status},
         version = ${state.version},
         turn = ${state.turn},
-        current_player_id = ${state.players[state.currentPlayer].id},
+        current_player_id = ${nextId},
         turn_ends_at = clock_timestamp() + ${secondsLeft}::float8 * interval '1 second',
         updated_at = now()
     WHERE id = ${game.id}

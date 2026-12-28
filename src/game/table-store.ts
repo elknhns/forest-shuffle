@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
 
-import type { Sql } from "postgres";
+import type { Sql, TransactionSql } from "postgres";
 
 import type { AvatarCardId } from "../avatar/cards";
+import { pickBot } from "./bots";
 import type { ExpansionId, RoomSettings } from "./room";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -23,7 +24,7 @@ export type HostedTable = {
   inviteCode: string;
 };
 
-export type SeatedPlayer = { userId: string; name: string; avatarCard: AvatarCardId; isHost: boolean };
+export type SeatedPlayer = { userId: string; name: string; avatarCard: AvatarCardId; isHost: boolean; isBot: boolean };
 
 export type TableSummary = {
   inviteCode: string;
@@ -54,6 +55,9 @@ export interface TableStore {
   renamePlayer(input: { inviteCode: string; player: JoiningPlayer }): Promise<void>;
   /** Gives up a seat in a waiting room; without its host a room is closed. */
   leave(input: { inviteCode: string; playerId: string }): Promise<void>;
+  /** Only the host can give an open seat to a bot, and take it back, until the game starts. */
+  addBot(input: { inviteCode: string; hostId: string }): Promise<void>;
+  removeBot(input: { inviteCode: string; hostId: string; botId: string }): Promise<void>;
 }
 
 type CreatedTableRow = {
@@ -143,7 +147,8 @@ export class PostgresTableStore implements TableStore {
             'userId', seated.id,
             'name', game_players.display_name,
             'avatarCard', seated.avatar_card,
-            'isHost', seated.id = games.host_user_id
+            'isHost', seated.id = games.host_user_id,
+            'isBot', game_players.is_bot
           )
           ORDER BY game_players.seat
         ) AS players
@@ -173,7 +178,8 @@ export class PostgresTableStore implements TableStore {
             'userId', seated.id,
             'name', game_players.display_name,
             'avatarCard', seated.avatar_card,
-            'isHost', seated.id = games.host_user_id
+            'isHost', seated.id = games.host_user_id,
+            'isBot', game_players.is_bot
           )
           ORDER BY game_players.seat
         ) AS players,
@@ -283,19 +289,70 @@ export class PostgresTableStore implements TableStore {
         await transaction`UPDATE games SET status = 'abandoned', updated_at = now() WHERE id = ${game.id}`;
         return;
       }
-      const [left] = await transaction<Array<{ seat: number }>>`
-        DELETE FROM game_players WHERE game_id = ${game.id} AND user_id = ${playerId} RETURNING seat
+      await vacateSeat(transaction, game.id, playerId);
+    });
+  }
+
+  async addBot({ inviteCode, hostId }: { inviteCode: string; hostId: string }): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockWaitingRoom(transaction, inviteCode, hostId);
+      const seated = await transaction<Array<{ name: string; avatarCard: AvatarCardId }>>`
+        SELECT game_players.display_name AS name, users.avatar_card AS "avatarCard"
+        FROM game_players
+        INNER JOIN users ON users.id = game_players.user_id
+        WHERE game_players.game_id = ${game.id}
       `;
-      if (left) {
-        // Seats are given out by counting players, so no gap may stay behind. One by one, because a seat is unique.
-        const behind = await transaction<Array<{ id: string }>>`
-          SELECT id FROM game_players WHERE game_id = ${game.id} AND seat > ${left.seat} ORDER BY seat
-        `;
-        for (const { id } of behind) {
-          await transaction`UPDATE game_players SET seat = seat - 1 WHERE id = ${id}`;
-        }
+      if (seated.length >= game.max_players) {
+        throw new Error("This table is already full");
+      }
+      const bot = pickBot([...seated], randomInt);
+      await transaction`
+        WITH bot AS (
+          INSERT INTO users (display_name, avatar_card) VALUES (${bot.name}, ${bot.avatarCard}) RETURNING id
+        )
+        INSERT INTO game_players (game_id, user_id, seat, display_name, is_bot)
+        SELECT ${game.id}, bot.id, ${seated.length}, ${bot.name}, true FROM bot
+      `;
+    });
+  }
+
+  async removeBot({ inviteCode, hostId, botId }: { inviteCode: string; hostId: string; botId: string }): Promise<void> {
+    await this.sql.begin(async (transaction) => {
+      const game = await lockWaitingRoom(transaction, inviteCode, hostId);
+      const [bot] = await transaction`SELECT 1 FROM game_players WHERE game_id = ${game.id} AND user_id = ${botId} AND is_bot`;
+      if (bot) {
+        await vacateSeat(transaction, game.id, botId);
+        await transaction`DELETE FROM users WHERE id = ${botId}`;
       }
     });
+  }
+}
+
+async function lockWaitingRoom(transaction: TransactionSql, inviteCode: string, hostId: string): Promise<{ id: string; max_players: number }> {
+  const [game] = await transaction<Array<{ id: string; max_players: number }>>`
+    SELECT id, max_players
+    FROM games
+    WHERE invite_code = ${inviteCode.toUpperCase()} AND host_user_id = ${hostId} AND status = 'waiting'
+    FOR UPDATE
+  `;
+  if (!game) {
+    throw new Error("Only the host can change the seats, and only before the game starts");
+  }
+  return game;
+}
+
+async function vacateSeat(transaction: TransactionSql, gameId: string, userId: string): Promise<void> {
+  const [left] = await transaction<Array<{ seat: number }>>`
+    DELETE FROM game_players WHERE game_id = ${gameId} AND user_id = ${userId} RETURNING seat
+  `;
+  if (left) {
+    // Seats are given out by counting players, so no gap may stay behind. One by one, because a seat is unique.
+    const behind = await transaction<Array<{ id: string }>>`
+      SELECT id FROM game_players WHERE game_id = ${gameId} AND seat > ${left.seat} ORDER BY seat
+    `;
+    for (const { id } of behind) {
+      await transaction`UPDATE game_players SET seat = seat - 1 WHERE id = ${id}`;
+    }
   }
 }
 

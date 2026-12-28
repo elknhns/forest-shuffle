@@ -27,7 +27,7 @@ const theme = createTheme({
 
 export const metadata: Metadata = {
   title: "Forest Shuffle",
-  description: "Play Forest Shuffle online with 2 to 5 players and watch your forest grow in 3D."
+  description: "Play Forest Shuffle online with 2 to 5 players or against bots and watch your forest grow in 3D."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

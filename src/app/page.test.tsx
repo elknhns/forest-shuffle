@@ -24,7 +24,7 @@ describe("home page", () => {
     expect(screen.getByRole("button", { name: "Create a room" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Learn to play" }).getAttribute("href")).toBe("/learn");
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-    expect(screen.getByText("For 2 to 5 players. No account needed.")).toBeTruthy();
+    expect(screen.getByText("Alone against bots, or with up to 5 players. No account needed.")).toBeTruthy();
   });
 
   it("tells a returning player where they are needed", () => {
