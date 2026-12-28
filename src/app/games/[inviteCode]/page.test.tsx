@@ -8,13 +8,13 @@ import type { Match } from "../../../game/match-store";
 import { defaultSettings, type RoomSettings } from "../../../game/room";
 import { getMatchStore, getTableStore } from "../../../game/server";
 import type { SeatedPlayer } from "../../../game/table-store";
-import { updateSettings } from "./actions";
+import { addBot, removeBot, updateSettings } from "./actions";
 import RoomPage from "./page";
 
 vi.mock("../../../auth/server", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("../../../game/server", () => ({ getMatchStore: vi.fn(), getTableStore: vi.fn() }));
 vi.mock("../actions", () => ({ leaveAccount: vi.fn(), createRoom: vi.fn() }));
-vi.mock("./actions", () => ({ joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
+vi.mock("./actions", () => ({ addBot: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), removeBot: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
 vi.mock("./forest-3d/forest-scene", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -28,8 +28,8 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const moss: SeatedPlayer = { userId: "user-1", name: "Moss", avatarCard: "birch", isHost: true };
-const fern: SeatedPlayer = { userId: "user-2", name: "Fern", avatarCard: "oak", isHost: false };
+const moss: SeatedPlayer = { userId: "user-1", name: "Moss", avatarCard: "birch", isHost: true, isBot: false };
+const fern: SeatedPlayer = { userId: "user-2", name: "Fern", avatarCard: "oak", isHost: false, isBot: false };
 
 type Situation = { userId: string | null; isGuest?: boolean; players?: SeatedPlayer[]; settings?: Partial<RoomSettings>; status?: Match["status"] };
 
@@ -79,6 +79,22 @@ describe("waiting room", () => {
     expect(button("Turn off the expansions to start").disabled).toBe(true);
     expect((screen.getByRole("checkbox", { name: "Alpine" }) as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByRole("checkbox", { name: "Exploration" }) as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("lets only the host fill open seats with bots and send them away", async () => {
+    const acorn: SeatedPlayer = { userId: "bot-1", name: "Acorn", avatarCard: "red-fox", isHost: false, isBot: true };
+    await renderRoom({ userId: "user-1", players: [moss, acorn] });
+    expect(button("Start with 2 players").disabled).toBe(false);
+    expect(screen.getAllByRole("button", { name: "Add a bot" })).toHaveLength(3);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a bot" })[0]);
+    await waitFor(() => expect(vi.mocked(addBot).mock.calls[0]?.[0]).toBe("MOSS42"));
+    fireEvent.click(button("Remove Acorn"));
+    await waitFor(() => expect(vi.mocked(removeBot).mock.calls[0]?.slice(0, 2)).toEqual(["MOSS42", "bot-1"]));
+    cleanup();
+
+    await renderRoom({ userId: "user-2", players: [moss, fern, acorn] });
+    expect(screen.queryByRole("button", { name: "Add a bot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Acorn" })).toBeNull();
   });
 
   it("shows other players the settings but leaves them to the host", async () => {

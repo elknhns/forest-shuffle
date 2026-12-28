@@ -16,13 +16,13 @@ const fireflyPoints = [0, 0, 10, 15, 20];
 const salamanderPoints = [0, 5, 15, 25];
 const setValue = (table: number[], count: number) => table[Math.min(count, table.length - 1)];
 
-type Scorable = { forest: ForestTree[]; caveCount: number };
+export type Scorable = { forest: ForestTree[]; caveCount: number };
 
 export function scorePlayers(players: Scorable[]): PlayerScore[] {
   return players.map((player, index) => scorePlayer(player, players.filter((_, other) => other !== index)));
 }
 
-function scorePlayer({ forest, caveCount }: Scorable, others: Scorable[]): PlayerScore {
+export function scorePlayer({ forest, caveCount }: Scorable, others: Scorable[]): PlayerScore {
   const dwellers = dwellersIn(forest);
   const lines = new Map<SpeciesId, ScoreLine>();
   const groupOf = new Map<SpeciesId, ScoreGroup>();

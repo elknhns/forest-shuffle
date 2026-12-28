@@ -16,7 +16,7 @@ import { Room } from "./room";
 const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), pathname: "/games/MOSS42" }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => navigation.pathname }));
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
-vi.mock("./actions", () => ({ joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
+vi.mock("./actions", () => ({ addBot: vi.fn(), removeBot: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
 vi.mock("./forest-3d/world", () => ({ createForestWorld: vi.fn() }));
 
 beforeAll(() => {
@@ -39,8 +39,8 @@ afterEach(() => {
 });
 
 const players = [
-  { userId: "user-1", name: "Ana", avatarCard: "birch" as const, isHost: true },
-  { userId: "user-2", name: "Budi", avatarCard: "oak" as const, isHost: false }
+  { userId: "user-1", name: "Ana", avatarCard: "birch" as const, isHost: true, isBot: false },
+  { userId: "user-2", name: "Budi", avatarCard: "oak" as const, isHost: false, isBot: false }
 ];
 const table = { inviteCode: "MOSS42", hostDisplayName: "Ana", players, settings: defaultSettings };
 const user = (id: string) => ({ id, displayName: "Ana", avatarCard: "birch" as const, isGuest: true });

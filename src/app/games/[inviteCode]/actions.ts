@@ -68,6 +68,27 @@ export async function updateSettings(inviteCode: string, formData: FormData): Pr
   return null;
 }
 
+export async function addBot(inviteCode: string): Promise<void> {
+  await changeSeats(inviteCode, (hostId) => getTableStore().addBot({ inviteCode, hostId }));
+}
+
+export async function removeBot(inviteCode: string, botId: string): Promise<void> {
+  await changeSeats(inviteCode, (hostId) => getTableStore().removeBot({ inviteCode, hostId, botId }));
+}
+
+async function changeSeats(inviteCode: string, change: (hostId: string) => Promise<void>): Promise<void> {
+  const user = await getCurrentUser();
+  try {
+    if (user) {
+      await change(user.id);
+    }
+  } catch (error) {
+    // The page then shows who took the seat, or that the game has begun.
+    console.error("Changing the seats of a room failed", error);
+  }
+  revalidatePath(pathOf(inviteCode));
+}
+
 export async function leaveRoom(inviteCode: string): Promise<void> {
   const user = await getCurrentUser();
   try {

@@ -7,7 +7,7 @@ import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from ".
 import type { TableSummary } from "../../../game/table-store";
 import { CardAvatar } from "../../components/card-avatar";
 import { SubmitButton } from "../../components/submit-button";
-import { joinFromInvite, leaveRoom, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
+import { addBot, joinFromInvite, leaveRoom, removeBot, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
 import { biomeOf } from "./forest-3d/biomes";
 import type { Insets } from "./forest-3d/world";
 import styles from "./room-panel.module.css";
@@ -51,11 +51,19 @@ export function RoomPanel({ table, user, onCover }: RoomPanelProps & FrameProps)
               <li key={player.userId} style={{ "--island": biomeOf(seat).color } as React.CSSProperties}>
                 <CardAvatar card={player.avatarCard} name={player.name} />
                 <span>
-                  <strong>{player.name}</strong> {[player.isHost && "host", player.userId === user?.id && "you"].filter(Boolean).join(", ")}
+                  <strong>{player.name}</strong> {[player.isHost && "host", player.isBot && "bot", player.userId === user?.id && "you"].filter(Boolean).join(", ")}
                 </span>
+                {me?.isHost && player.isBot ? (
+                  <form action={removeBot.bind(null, inviteCode, player.userId)}><SubmitButton label={`Remove ${player.name}`} pending="Removing…" plain>Remove</SubmitButton></form>
+                ) : null}
               </li>
             ))}
-            {Array.from({ length: Math.max(0, settings.maxPlayers - players.length) }, (_, index) => <li className={styles.open} key={index}>Open seat</li>)}
+            {Array.from({ length: Math.max(0, settings.maxPlayers - players.length) }, (_, index) => (
+              <li className={styles.open} key={index}>
+                <span>Open seat</span>
+                {me?.isHost ? <form action={addBot.bind(null, inviteCode)}><SubmitButton pending="Adding…" plain>Add a bot</SubmitButton></form> : null}
+              </li>
+            ))}
           </ul>
         </section>
         {me && user?.isGuest ? <NameForm action={renameGuest.bind(null, inviteCode)} label="Your name" name={me.name} submit="Save" /> : null}
@@ -87,7 +95,7 @@ function NextStep({ table, me, user, full }: RoomPanelProps & { me: TableSummary
     <form
       action={leaveRoom.bind(null, inviteCode)}
       onSubmit={(event) => {
-        if (me.isHost && players.length > 1 && !window.confirm("Close this room for everyone?")) {
+        if (me.isHost && players.filter(({ isBot }) => !isBot).length > 1 && !window.confirm("Close this room for everyone?")) {
           event.preventDefault();
         }
       }}

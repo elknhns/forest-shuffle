@@ -27,6 +27,8 @@
 .seats li { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 3px 10px 3px 8px; border-left: 6px solid var(--island); border-radius: var(--cut); background: var(--white); overflow-wrap: anywhere; }
 .seats .open { min-height: 36px; padding-left: 14px; border: 1px dashed #8ba0a2; color: var(--muted); background: none; }
 
+.seats form { flex: 0 0 auto; margin-left: auto; }
+
 .name { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
 .name > :global(.problem) { grid-column: 1 / -1; }
 

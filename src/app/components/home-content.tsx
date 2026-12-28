@@ -23,7 +23,7 @@ export function HomeContent({ user, waitingGames }: { user: SignedInUser | null;
           {waitingGames > 0 ? (
             <Link href="/games">It is your turn in {waitingGames === 1 ? "a game" : `${waitingGames} games`}</Link>
           ) : (
-            "For 2 to 5 players. No account needed."
+            "Alone against bots, or with up to 5 players. No account needed."
           )}
         </p>
       </div>
