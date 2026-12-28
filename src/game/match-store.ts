@@ -5,6 +5,7 @@ import type { Sql, TransactionSql } from "postgres";
 import { applyAction, createGame, runOutOfTime } from "./engine/engine";
 import { RuleError, type GameAction, type GameState } from "./engine/state";
 import { viewGame, type GameView } from "./engine/view";
+import { sceneMs } from "./scene-time";
 import { parseStoredExpansions } from "./table-store";
 
 export type TableStatus = "waiting" | "active" | "finished" | "abandoned";
@@ -195,17 +196,23 @@ function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]
   `;
 }
 
-/** Before a turn begins, everybody watches the move that ended the last one. */
-const SCENE_SECONDS = 5;
+/** It takes a moment until every browser has heard of a move. */
+const NEWS_SECONDS = 1;
 
-type TurnTime = { limit: number | null; left: number | null; active: boolean; turn: "first" | "same" | "next" };
+/** Nobody can play while everybody watches what just happened, so that time is not theirs. */
+export function sceneSeconds(state: GameState): number {
+  const news = (state.events ?? []).filter(({ version }) => version === state.version);
+  return news.length === 0 ? 0 : NEWS_SECONDS + news.reduce((sum, event) => sum + sceneMs(event, false), 0) / 1000;
+}
+
+type TurnTime = { limit: number | null; left: number | null; active: boolean; turn: "first" | "same" | "next"; /** What there is to watch first. */ scenes: number };
 
 /** The clock starts again with every turn, not with every move. */
-export function secondsForTurn({ limit, left, active, turn }: TurnTime): number | null {
+export function secondsForTurn({ limit, left, active, turn, scenes }: TurnTime): number | null {
   if (limit === null || !active) {
     return null;
   }
-  return turn === "same" ? left : limit + (turn === "next" ? SCENE_SECONDS : 0);
+  return (turn === "same" ? (left ?? limit) : limit) + scenes;
 }
 
 /** Returns the seconds left for the current turn, or null without a limit. */
@@ -218,7 +225,7 @@ async function saveGame(
   payload: GameState | GameAction | Record<string, never>
 ): Promise<number | null> {
   const turn = game.state === null ? "first" : game.state.turn === state.turn ? "same" : "next";
-  const secondsLeft = secondsForTurn({ limit: game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn });
+  const secondsLeft = secondsForTurn({ limit: game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
   await transaction`
     UPDATE games
     SET state = ${transaction.json(state)},

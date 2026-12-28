@@ -3,7 +3,7 @@ import { PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cardPicker } from "../../../../game/engine/testing";
-import { createFlyingCards, FLIGHT_MS } from "./flying-cards";
+import { createFlyingCards, FLIGHT_MS, SHOWN } from "./flying-cards";
 
 const oak = cardPicker().tree("oak");
 const camera = new PerspectiveCamera();
@@ -32,6 +32,26 @@ describe("flying cards", () => {
   it("shows a secret card face down", () => {
     cards.fly(null, from, to, { delay: 0 });
     expect(scene.children[0].name).toBe("flying-face-down");
+  });
+
+  it("waits before the camera to be read, and tells when it leaves", () => {
+    const left = vi.fn();
+    const eye = new Vector3(3, 4, 5);
+    cards.fly(oak, from, to, { via: () => eye, flips: true, delay: 100, onStart: left });
+    cards.update(0, camera);
+    expect(left).not.toHaveBeenCalled();
+    cards.update(150, camera);
+    const [card] = scene.children;
+    // Face down at first.
+    expect(new Vector3(0, 0, 1).applyQuaternion(card.quaternion).z).toBeLessThan(0);
+    for (const now of [100 + SHOWN.riseMs, 90 + SHOWN.riseMs + SHOWN.holdMs]) {
+      cards.update(now, camera);
+      expect(card.position.distanceTo(eye)).toBeLessThan(0.01);
+      expect(new Vector3(0, 0, 1).applyQuaternion(card.quaternion).z).toBeCloseTo(1);
+    }
+    expect(left).toHaveBeenCalledTimes(1);
+    cards.update(100 + SHOWN.riseMs + SHOWN.holdMs + SHOWN.leaveMs, camera);
+    expect(scene.children).toHaveLength(0);
   });
 
   it("sinks as a whole into the ground", () => {

@@ -1,7 +1,9 @@
 import React, { useRef } from "react";
 
+import { HAND_LIMIT } from "../../../game/engine/state";
 import { CardArt, cardName } from "./card-art";
 import styles from "./game-table.module.css";
+import { HandCount } from "./hand-count";
 
 export type HandRole = "playing" | "payment" | "cave" | null;
 export type DragPhase = "move" | "drop" | "cancel";
@@ -62,6 +64,7 @@ export function Hand({ cards, roleOf, enabled, onSelect, pulledId, loose, onDrag
 
   return (
     <section aria-label="Your hand" className={styles.hand} ref={section}>
+      <HandCount count={cards.length} limit={HAND_LIMIT} />
       {cards.map((cardId, index) => {
         const role = roleOf(cardId);
         return (

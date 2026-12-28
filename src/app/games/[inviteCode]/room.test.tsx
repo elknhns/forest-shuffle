@@ -26,7 +26,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), graphics: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), melt: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
+const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), pick: vi.fn(), graphics: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), melt: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -100,7 +100,7 @@ describe("room", () => {
   });
 
   /** Ana draws the third winter card, or the last card of the deck. */
-  const ended = (deck: string[]) => viewGame(applyAction(testGame({ winterCards: 2, deck }), "ana", { type: "draw", source: "deck" }), "budi");
+  const ended = (deck: string[]) => viewGame(applyAction(testGame({ winterCards: 2, deck }), "ana", { type: "draw", from: ["deck", "deck"].slice(0, Math.max(1, Math.min(2, deck.length))) }), "budi");
 
   it("hides the count until the blizzard has passed, and spares the blizzard on a second visit", async () => {
     localStorage.clear();

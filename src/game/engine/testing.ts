@@ -1,5 +1,7 @@
 import { baseCards, type Side, type SpeciesId, type TreeSpecies } from "./cards";
-import type { ForestTree, GameState } from "./state";
+import { playOptions } from "./options";
+import { drawCount, type ForestTree, type GameAction, type GameState } from "./state";
+import { viewGame } from "./view";
 
 /** Deterministic pseudo-random numbers (mulberry32) for reproducible tests. */
 export function seededRandom(seed: number): (limit: number) => number {
@@ -64,4 +66,23 @@ export function testGame(overrides: Partial<GameState> = {}, hand: string[] = []
     log: [],
     ...overrides
   };
+}
+
+/** Any move the rules allow, for games that play themselves. */
+export function someAction(game: GameState, random: (limit: number) => number): GameAction {
+  const view = viewGame(game, game.players[game.currentPlayer].id);
+  if (view.pending?.type === "raccoon") {
+    return { type: "raccoon", cardIds: view.hand.slice(0, random(view.hand.length + 1)) };
+  }
+  const plays = view.hand.flatMap((cardId) => playOptions(view, cardId).filter(({ blocked }) => !blocked).map((option) => ({ cardId, option })));
+  if (view.pending?.type === "play" && (plays.length === 0 || random(3) === 0)) {
+    return { type: "done" };
+  }
+  if (view.pending?.type !== "play" && (plays.length === 0 || (view.hand.length < 10 && random(2) === 0))) {
+    const count = drawCount({ held: view.hand.length, open: view.deckCount + view.clearing.length, drawing: false });
+    return { type: "draw", from: [view.clearing.length > 0 && random(3) === 0 ? view.clearing[random(view.clearing.length)] : "deck", "deck"].slice(0, count) };
+  }
+  const { cardId, option } = plays[random(plays.length)];
+  const payment = view.hand.filter((id) => id !== cardId).slice(0, option.cost);
+  return { type: "play", cardId, as: option.as, treeId: option.treeIds?.[random(option.treeIds.length)], spot: option.spots?.[random(option.spots.length)], payment };
 }

@@ -120,6 +120,13 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
   card.add(front, back);
   return {
     card,
+    /** Draws the card after everything else, whatever stands in front of it. */
+    putOnTop(order: number) {
+      for (const side of [front, back]) {
+        side.renderOrder = order;
+        side.material.depthTest = false;
+      }
+    },
     dispose() {
       front.material.dispose();
       back.material.dispose();
@@ -127,9 +134,9 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
   };
 }
 
-/** A golden rim around a card that may be taken. */
-export function createRim() {
-  const material = new MeshBasicMaterial({ color: "#f4bb3a", side: DoubleSide });
-  const geometry = new PlaneGeometry(CARD.width + 0.18, CARD.height + 0.18);
+/** A rim around a card: golden for one that may be taken. */
+export function createRim(color = "#f4bb3a", width = 0.18) {
+  const material = new MeshBasicMaterial({ color, side: DoubleSide });
+  const geometry = new PlaneGeometry(CARD.width + width, CARD.height + width);
   return { geometry, material };
 }

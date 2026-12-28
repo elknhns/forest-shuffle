@@ -8,23 +8,29 @@ export type EventView = { id: number; version: number; playerId: string } & Even
 export type DrawnCard<Shown = string> = { cardId: Shown; from: "deck" | "clearing" };
 
 export type EventDetails<Shown> =
-  | { type: "plant"; cardId: Shown; as: PlayAs; treeId: string; payment: string[] }
+  /** The cards that pay for the next one; they go to the clearing. */
+  | { type: "pay"; cards: string[] }
+  | { type: "plant"; cardId: Shown; as: PlayAs; treeId: string }
   /** Planting a tree turns over the top card of the deck. */
   | { type: "reveal"; cardId: string }
   /** The cards of one turn or one effect; "time" when the turn ran out. */
   | { type: "draw"; cards: Array<DrawnCard<Shown>>; cause: "turn" | "effect" | "time" }
-  | { type: "cave"; count: number; from: "hand" | "clearing" }
-  | { type: "winter"; stage: number };
+  /** Which cards is only known when they lay open in the clearing. */
+  | { type: "cave"; count: number; from: "hand" | "clearing"; cards?: string[] }
+  /** The clearing was full at the end of a turn. */
+  | { type: "clear"; cards: string[] }
+  /** `cards` is how many came at once; missing for one. */
+  | { type: "winter"; stage: number; cards?: number };
 
 /** Enough for whoever looks away for a while; older ones are only in the log. */
-const KEPT = 40;
+const KEPT = 60;
 
 export function record(state: GameState, details: EventDetails<string>): void {
   const events = state.events ?? [];
   const last = events.at(-1);
   if (details.type === "winter" && last?.type === "winter" && last.version === state.version) {
     // Winter cards that lie on top of each other come as one.
-    state.events = [...events.slice(0, -1), { ...last, stage: details.stage }];
+    state.events = [...events.slice(0, -1), { ...last, stage: details.stage, cards: (last.cards ?? 1) + 1 }];
     return;
   }
   const id = state.nextEventId ?? 1;

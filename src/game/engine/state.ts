@@ -50,7 +50,7 @@ export type GameState = {
   clearing: string[];
   winterCards: number;
   extraTurns: number;
-  /** The second card of a draw action is still to be taken. */
+  /** A game from when two cards were taken one by one: the second one is still to come. */
   drawing: boolean;
   steps: Step[];
   /** Mushrooms that were already in the forest when this turn began, with their number. */
@@ -67,11 +67,16 @@ export type GameState = {
 export type PlayAs = "tree" | "sapling" | Side;
 
 export type GameAction =
-  | { type: "draw"; source: "deck" }
-  | { type: "draw"; source: "clearing"; cardId: string }
+  /** Everything the player takes this turn: "deck", or a card of the clearing. */
+  | { type: "draw"; from: string[] }
   | { type: "play"; cardId: string; as: PlayAs; treeId?: string; spot?: number; payment: string[] }
   | { type: "raccoon"; cardIds: string[] }
   | { type: "done" };
+
+/** How many cards a player takes when they draw: two, unless there is less room or less to take. */
+export function drawCount({ held, open, drawing }: { held: number; /** In the deck and the clearing together. */ open: number; drawing: boolean }): number {
+  return Math.min(drawing ? 1 : 2, HAND_LIMIT - held, Math.max(1, open));
+}
 
 /** A rule violation whose message is safe to show to the player. */
 export class RuleError extends Error {}

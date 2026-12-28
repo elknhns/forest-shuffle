@@ -16,6 +16,9 @@ const DECK_HEIGHT = 1.1;
 /** Cards lean back like on a stand, so they can be read from the front. */
 const LEAN = 0.62;
 const DECK_AT = new Vector3(-4.9, 0, 0);
+/** So the lower edge of a leaning card touches the ground. */
+const LYING = (CARD.height / 2) * Math.sin(LEAN) + 0.05;
+const RISE = 0.45;
 const COLUMNS = 5;
 const STEP = { x: 1.85, z: 2.5 };
 
@@ -44,6 +47,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   ground.resize(MIDDLE_RADIUS);
   ground.paint([]);
   const rim = createRim();
+  const chosenRim = createRim("#1f7a4d", 0.34);
 
   const paper = new MeshStandardMaterial({ color: "#e4dcc8", roughness: 1 });
   const pile = new Mesh(new BoxGeometry(CARD.width, 1, CARD.height), paper);
@@ -64,6 +68,22 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
 
   type Laid = ReturnType<typeof createCard> & { rim: Mesh };
   const laid = new Map<string, Laid>();
+  let deckHeight = 0;
+  let chosen: string[] = [];
+
+  /** What the player picked so far stands out, and rises a little. */
+  function markChosen() {
+    for (const [cardId, { card, rim: frame }] of laid) {
+      const picked = chosen.includes(cardId);
+      Object.assign(frame, picked ? chosenRim : rim);
+      card.position.y = LYING + (picked ? RISE : 0);
+    }
+    const fromDeck = chosen.filter((from) => from === "deck").length;
+    Object.assign(deckRim, fromDeck > 0 ? chosenRim : rim);
+    top.card.position.y = deckHeight + 0.03 + fromDeck * RISE;
+    deckRim.position.y = top.card.position.y - 0.02;
+    group.updateMatrixWorld();
+  }
 
   function lay(cardId: string): Laid {
     const made = createCard(cardId, onLoaded);
@@ -84,8 +104,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       const height = heightOf(deckCount ?? FULL_DECK);
       pile.scale.y = height;
       pile.position.y = height / 2;
-      top.card.position.y = height + 0.03;
-      deckRim.position.y = height + 0.01;
+      deckHeight = height;
       deck.visible = deckCount !== 0;
       deckRim.visible = open;
       sign.write(deckCount);
@@ -102,9 +121,27 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
         const known = laid.get(cardId) ?? lay(cardId);
         laid.set(cardId, known);
         known.rim.visible = open;
-        known.card.position.copy(place).setY((CARD.height / 2) * Math.sin(LEAN) + 0.05);
+        known.card.position.copy(place).setY(LYING);
       });
-      group.updateMatrixWorld();
+      markChosen();
+    },
+    /** Shows which cards the player picked so far; "deck" may be there twice. */
+    pick(cards: string[]) {
+      chosen = cards;
+      markChosen();
+    },
+    /** A card that is in the air does not lie here as well. */
+    lift(cardId: string) {
+      const card = laid.get(cardId)?.card;
+      if (card) {
+        card.visible = false;
+      }
+    },
+    /** Everything that is still there lies down again. */
+    settle() {
+      laid.forEach(({ card }) => {
+        card.visible = true;
+      });
     },
     /** The front of the cards looks this way. */
     turn(rotation: number) {
@@ -119,7 +156,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       return { position: group.localToWorld(position), target: group.localToWorld(target) };
     },
     /** What the ray hits: the deck, a card of the clearing, or only the ground. */
-    pick(raycaster: Raycaster): { take: string; distance: number } | { take: null; distance: number } | null {
+    hit(raycaster: Raycaster): { take: string; distance: number } | { take: null; distance: number } | null {
       const owners: Array<[Object3D, string | null]> = [[deck, deck.visible ? "deck" : null], ...[...laid].map(([cardId, { card }]): [Object3D, string] => [card, cardId])];
       const [hit] = raycaster.intersectObject(group, true).filter(({ object }) => object !== sign.tag);
       if (!hit) {
@@ -128,10 +165,19 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       const owner = owners.find(([object]) => object === hit.object || object.getObjectById(hit.object.id));
       return { take: owner?.[1] ?? null, distance: hit.distance };
     },
-    /** Where a card lies, for one that flies to or from it. A card that is not there would lie in the middle. */
+    /** Where a card lies, for one that flies from it. */
     placeOf(card: "deck" | string): Vector3 {
-      const local = card === "deck" ? DECK_AT.clone().setY(DECK_HEIGHT) : (laid.get(card)?.card.position.clone() ?? new Vector3(1.2, 0.8, 0));
+      const local = card === "deck" ? DECK_AT.clone().setY(deckHeight) : (laid.get(card)?.card.position.clone() ?? new Vector3(1.2, LYING, 0));
       return group.localToWorld(local);
+    },
+    /** Where so many cards will lie once they have joined the others. */
+    nextPlaces(count: number): Vector3[] {
+      return placesFor(laid.size + count).slice(laid.size).map((place) => group.localToWorld(place.setY(LYING)));
+    },
+    /** Down over the edge, beside this place. */
+    edgeBeside(place: Vector3): Vector3 {
+      const local = group.worldToLocal(place.clone());
+      return group.localToWorld(new Vector3(MIDDLE_RADIUS * 2.1, -9, local.z * 1.6));
     },
     /** Hides the sign when the island is seen from afar. */
     showSign(camera: Camera, shown: boolean) {
@@ -145,8 +191,10 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
       sign.dispose();
       pile.geometry.dispose();
       paper.dispose();
-      rim.geometry.dispose();
-      rim.material.dispose();
+      for (const { geometry, material } of [rim, chosenRim]) {
+        geometry.dispose();
+        material.dispose();
+      }
     }
   };
 }

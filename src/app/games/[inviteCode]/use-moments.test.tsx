@@ -14,7 +14,7 @@ const start = viewGame(testGame(), "budi");
 /** After this many trees, each planted in a version of its own. */
 const after = (count: number, more: Partial<GameView> = {}): GameView => ({
   ...viewGame(testGame({ version: count }, [], trees.slice(0, count)), "budi"),
-  events: trees.slice(0, count).map(({ id, cardId }, index): EventView => ({ id: index + 1, version: index + 1, playerId: "ana", type: "plant", cardId, as: "tree", treeId: id, payment: [] })),
+  events: trees.slice(0, count).map(({ id, cardId }, index): EventView => ({ id: index + 1, version: index + 1, playerId: "ana", type: "plant", cardId, as: "tree", treeId: id })),
   ...more
 });
 

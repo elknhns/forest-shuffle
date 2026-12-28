@@ -60,7 +60,7 @@ describe("play options", () => {
         } else if (view.pending?.type === "play") {
           next.push(applyAction(state, playerId, { type: "done" }));
         } else if (view.hand.length < 10) {
-          next.push(applyAction(state, playerId, { type: "draw", source: "deck" }));
+          next.push(applyAction(state, playerId, { type: "draw", from: ["deck", "deck"].slice(view.hand.length - 10) }));
         }
         state = next[random(next.length)];
       }

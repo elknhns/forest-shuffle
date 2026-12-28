@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import React, { useRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { baseCards } from "../../../game/engine/cards";
 import { applyAction } from "../../../game/engine/engine";
 import type { EventView } from "../../../game/engine/events";
 import type { GameState } from "../../../game/engine/state";
@@ -15,7 +16,7 @@ import { useGame } from "./use-game";
 
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { lookDown: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
+const world = { lookDown: vi.fn(), pick: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
 let scene: React.RefObject<SceneHandlers>;
 let visited: string;
 const back = vi.fn();
@@ -78,14 +79,14 @@ describe("game table", () => {
   it("shows everyone's total and nothing about where it comes from", () => {
     show(viewGame(testGame({}, [], [testTree("t1", cardPicker().tree("linden"))]), "ana"));
     const total = viewGame(testGame({}, [], [testTree("t1", cardPicker().tree("linden"))]), "ana").players[0].score!.total;
-    expect(within(button(/^Ana \(you\)/)).getByText(String(total))).toBeTruthy();
-    expect(within(button(/^Budi/)).getByText("0")).toBeTruthy();
+    expect(within(button(/^Ana \(you\)/)).getByText(String(total), { selector: "b" })).toBeTruthy();
+    expect(within(button(/^Budi/)).getByText("0", { selector: "b" })).toBeTruthy();
     expect(screen.queryByText(/butterfl/i)).toBeNull();
   });
 
   it("shows no numbers while points are hidden", () => {
     show(viewGame(testGame(), "ana", { showPoints: false }));
-    expect(button(/^Budi/).textContent).toBe("Budi");
+    expect(button(/^Budi/).querySelector("b")).toBeNull();
     expect(button(/^Budi/).getAttribute("aria-label")).not.toContain("point");
   });
 
@@ -100,14 +101,63 @@ describe("game table", () => {
     expect(button("Back")).toBeTruthy();
 
     click("Take Birch from the clearing");
-    await waitFor(() => expect(screen.getByText(/^Pick 1 more card/)).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-    expect(visited).toBe("middle");
-    // The deck can be taken again once the answer to the first card is dealt with.
-    await waitFor(() => expect(button(/^Take from the deck/).disabled).toBe(false));
+    expect(world.pick).toHaveBeenLastCalledWith([birch]);
+    expect(screen.getByText("Birch chosen. Pick 1 more.")).toBeTruthy();
+    // Nothing is taken yet, so it can be put back.
+    click("Take Birch from the clearing");
+    expect(world.pick).toHaveBeenLastCalledWith([]);
+    click(/^Take from the deck/);
+    click("Choose again");
+    click("Take Birch from the clearing");
+    expect(server.sent).toEqual([]);
     await act(async () => scene.current.onTake?.("deck"));
     await waitFor(() => expect(visited).toBe("ana"));
-    expect(server.sent.map((sent) => (sent as { action: unknown }).action)).toEqual([{ type: "draw", source: "clearing", cardId: birch }, { type: "draw", source: "deck" }]);
+    expect(server.sent.map((sent) => (sent as { action: unknown }).action)).toEqual([{ type: "draw", from: [birch, "deck"] }]);
+  });
+
+  it("takes two cards by pressing the deck twice, and one when there is room for no more", async () => {
+    const hand = baseCards.slice(0, 9).map(({ id }) => id);
+    for (const [held, from] of [[[], ["deck", "deck"]], [hand, ["deck"]]] as const) {
+      const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }, [...held]));
+      show(viewGame(server.state, "ana"));
+      click("Draw cards");
+      from.forEach(() => click(/^Take from the deck/));
+      await waitFor(() => expect(server.sent).toHaveLength(1));
+      expect(server.sent[0]).toMatchObject({ action: { type: "draw", from } });
+      cleanup();
+    }
+  });
+
+  it("lets the player choose again when the server refuses", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.body ? Response.json({ error: "No" }, { status: 422 }) : new Response(null, { status: 204 })));
+    show(viewGame(testGame(), "ana"));
+    click("Draw cards");
+    click(/^Take from the deck/);
+    click(/^Take from the deck/);
+    await screen.findByRole("alert");
+    await waitFor(() => expect(world.pick).toHaveBeenLastCalledWith([]));
+    expect(visited).toBe("middle");
+  });
+
+  it("tells everybody how many cards each player holds", () => {
+    const state = testGame({}, ["birch-1", "birch-2"]);
+    state.players[1].hand = ["oak-1", "oak-2", "oak-3"];
+    show(viewGame(state, "ana"));
+    expect(within(button(/^Budi/)).getByTitle("3 cards in hand")).toBeTruthy();
+    expect(within(button(/^Ana/)).getByTitle("2 cards in hand")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Your hand" })).getByTitle("2 cards in hand").textContent).toBe("2/10");
+  });
+
+  it("shows the cards of a scene in the cards view, and the clearing when something happens there", () => {
+    const view = viewGame(testGame({ clearing: ["oak-1"] }), "ana");
+    const scene = (event: object) => show(view, false, false, { id: 1, version: 1, playerId: "budi", ...event } as EventView);
+    scene({ type: "pay", cards: ["birch-1", "birch-2"] });
+    expect(document.querySelectorAll("[class*=shown] [class*=art]")).toHaveLength(2);
+    expect(cards()).toBeTruthy();
+    cleanup();
+    scene({ type: "reveal", cardId: "birch-1" });
+    expect(screen.getByRole("region", { name: "Deck and clearing" })).toBeTruthy();
+    expect(cards()).toBeNull();
   });
 
   it("opens the cards by itself for an animal, and closes them once it is played", async () => {
@@ -198,11 +248,11 @@ describe("game table", () => {
     click("Birch");
     click(/^Sapling/);
     rerender(table({ id: 1, version: 1, playerId: "budi", type: "draw", cause: "turn", cards: [{ cardId: null, from: "deck" }] }));
-    expect(screen.getByText(/draws 1 card$/)).toBeTruthy();
+    expect(screen.getByText(/takes 1 card from the deck$/)).toBeTruthy();
     expect(button("Birch, playing").getAttribute("aria-disabled")).toBe("true");
-    expect((button("Play card") as HTMLButtonElement).disabled).toBe(true);
+    expect((button("Plant sapling") as HTMLButtonElement).disabled).toBe(true);
     rerender(table(null));
-    expect((button("Play card") as HTMLButtonElement).disabled).toBe(false);
+    expect((button("Plant sapling") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows either the log or the graphics settings", () => {
@@ -235,7 +285,7 @@ describe("game table", () => {
       click(/^Sapling/);
       const [spots, chosen] = world.markSpots.mock.lastCall!;
       expect(chosen).toBe(spots[0]);
-      click("Play card");
+      click("Plant sapling");
       await waitFor(() => expect(server.sent).toHaveLength(1));
       expect(server.sent[0]).toMatchObject({ action: { as: "sapling", spot: spots[0] } });
       await waitFor(() => expect(world.markSpots).toHaveBeenLastCalledWith(null, null));
@@ -252,8 +302,24 @@ describe("game table", () => {
       click("Birch, playing");
       expect(button(/^Birch.*Tree/)).toBeTruthy();
       click(/^Sapling/);
-      click("Play card");
+      click("Plant sapling");
       await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: birch, as: "sapling", spot: 3 } }));
+    });
+
+    it("only asks to confirm a sapling when an animal is dropped on open ground", async () => {
+      const { fox, state: withTrees } = withFox();
+      const server = serve(withTrees);
+      world.spotAt.mockReturnValue(5);
+      show(viewGame(withTrees, "ana"));
+      Element.prototype.setPointerCapture = vi.fn();
+      const card = button(/^Red Fox/);
+      for (const [type, y] of [["pointerdown", 700], ["pointermove", 680], ["pointermove", 400], ["pointerup", 400]] as const) {
+        fireEvent(card, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: y }));
+      }
+      expect(screen.queryByRole("region", { name: "Play a card" })).toBeNull();
+      expect(screen.getByText("Plant this card face down as a sapling?")).toBeTruthy();
+      click("Plant sapling");
+      await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: fox, as: "sapling", spot: 5, payment: [] } }));
     });
 
     it("puts the card back when it is dropped elsewhere or the drag is cancelled", () => {
@@ -354,7 +420,7 @@ describe("game table", () => {
       show(viewGame(state, "ana"));
       click("Birch");
       click(/^Sapling/);
-      click("Play card");
+      click("Plant sapling");
       expect((await screen.findByRole("alert")).textContent).toBe("Plant next to your forest");
       expect(world.markSpots).toHaveBeenLastCalledWith(null, null);
       expect(button("Birch")).toBeTruthy();

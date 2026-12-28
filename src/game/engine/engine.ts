@@ -6,6 +6,7 @@ import {
   CLEARING_LIMIT,
   HAND_LIMIT,
   RuleError,
+  drawCount,
   STARTING_HAND,
   type GameAction,
   type GamePlayer,
@@ -155,24 +156,21 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
     throw new RuleError("You already hold 10 cards, so you must play one");
   }
 
-  const taken: DrawnCard[] = state.drawn ?? [];
-  if (action.source === "clearing") {
-    removeFrom(state.clearing, action.cardId, "That card is no longer in the clearing");
-    player.hand.push(action.cardId);
-    taken.push({ cardId: action.cardId, from: "clearing" });
-    log(state, `took ${describeCard(action.cardId)} from the clearing`);
-  } else {
-    taken.push(...takeFromDeck(state, 1));
-    if (state.status === "finished") {
-      return;
-    }
+  const count = drawCount({ held: player.hand.length, open: state.deck.length + state.clearing.length, drawing: state.drawing });
+  if (action.from.length !== count) {
+    throw new RuleError(`Take exactly ${count} card${count === 1 ? "" : "s"}`);
   }
 
-  const canDrawAgain = player.hand.length < HAND_LIMIT && state.deck.length + state.clearing.length > 0;
-  if (!state.drawing && canDrawAgain) {
-    state.drawing = true;
-    state.drawn = taken;
-  } else {
+  const taken: DrawnCard[] = state.drawn ?? [];
+  const open = action.from.filter((from) => from !== "deck");
+  for (const cardId of open) {
+    removeFrom(state.clearing, cardId, "That card is no longer in the clearing");
+    player.hand.push(cardId);
+    taken.push({ cardId, from: "clearing" });
+    log(state, `took ${describeCard(cardId)} from the clearing`);
+  }
+  taken.push(...takeFromDeck(state, count - open.length));
+  if (state.status === "active") {
     record(state, { type: "draw", cause: "turn", cards: taken });
     endTurn(state);
   }
@@ -294,6 +292,10 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
     state.clearing.push(paidCardId);
   }
 
+  if (action.payment.length > 0) {
+    record(state, { type: "pay", cards: action.payment });
+  }
+
   const isTree = action.as === "tree" || action.as === "sapling";
   if (action.as === "tree" || action.as === "sapling") {
     const open = openSpots(spotsOf(player.forest));
@@ -320,7 +322,7 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
     tree.slots[action.as].push(action.cardId);
   }
   const treeId = isTree ? player.forest[player.forest.length - 1].id : (action.treeId ?? "");
-  record(state, { type: "plant", cardId: action.cardId, as: action.as, treeId, payment: action.payment });
+  record(state, { type: "plant", cardId: action.cardId, as: action.as, treeId });
   log(state, sapling ? "planted a sapling" : `played ${definition?.name}${free ? " for free" : ""}`);
 
   const steps: Step[] = isTree ? [{ type: "reveal" }] : [];
@@ -411,7 +413,7 @@ function resolveAbility(state: GameState, ability: Ability): Step | null {
       return null;
     case "bear":
       if (state.clearing.length > 0) {
-        record(state, { type: "cave", count: state.clearing.length, from: "clearing" });
+        record(state, { type: "cave", count: state.clearing.length, from: "clearing", cards: state.clearing });
       }
       log(state, `moved ${state.clearing.length} clearing cards to the cave`);
       player.cave.push(...state.clearing);
@@ -430,6 +432,7 @@ function endTurn(state: GameState): void {
   state.drawing = false;
   delete state.drawn;
   if (state.clearing.length >= CLEARING_LIMIT) {
+    record(state, { type: "clear", cards: state.clearing });
     state.clearing = [];
     log(state, "emptied the clearing");
   }

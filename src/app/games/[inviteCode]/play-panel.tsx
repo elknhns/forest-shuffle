@@ -47,6 +47,9 @@ export function nextDecision({ option, treeId, payment }: Draft): { ready: boole
   if (missing < 0) {
     return { ready: false, text: `Take back ${-missing} payment card${missing === -1 ? "" : "s"}` };
   }
+  if (option.as === "sapling") {
+    return { ready: true, text: "Plant this card face down as a sapling?" };
+  }
   return { ready: true, text: option.spots && option.spots.length > 1 ? "Ready to play. You can still choose another place." : "Ready to play" };
 }
 

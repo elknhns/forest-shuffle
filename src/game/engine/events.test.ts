@@ -2,27 +2,24 @@ import { describe, expect, it } from "vitest";
 
 import { baseCards } from "./cards";
 import { applyAction, createGame, runOutOfTime } from "./engine";
-import { playOptions } from "./options";
 import type { GameAction, GameState } from "./state";
-import { cardPicker, seededRandom, testGame } from "./testing";
+import { cardPicker, seededRandom, someAction, testGame } from "./testing";
 import { viewGame } from "./view";
 
 /** Every card that ever lay open in the clearing. */
 const lay = new Set<string>();
-const deckDraw: GameAction = { type: "draw", source: "deck" };
+const deckDraw: GameAction = { type: "draw", from: ["deck", "deck"] };
 const typesOf = (state: GameState) => (state.events ?? []).map(({ type }) => type);
 
 describe("events", () => {
   it("reports the two cards of a turn as one event", () => {
     const birch = cardPicker().tree("birch");
-    const first = applyAction(testGame({ clearing: [birch] }), "ana", deckDraw);
-    expect(typesOf(first)).toEqual([]);
-    const second = applyAction(first, "ana", { type: "draw", source: "clearing", cardId: birch });
-    expect(second.events).toMatchObject([{ type: "draw", playerId: "ana", version: 3, cause: "turn", cards: [{ from: "deck" }, { from: "clearing", cardId: birch }] }]);
+    const game = applyAction(testGame({ clearing: [birch] }), "ana", { type: "draw", from: ["deck", birch] });
+    expect(game.events).toMatchObject([{ type: "draw", playerId: "ana", version: 2, cause: "turn", cards: [{ from: "clearing", cardId: birch }, { from: "deck" }] }]);
   });
 
   it("reports a single card at once when no second one can be drawn", () => {
-    const game = applyAction(testGame({}, baseCards.slice(0, 9).map(({ id }) => id)), "ana", deckDraw);
+    const game = applyAction(testGame({}, baseCards.slice(0, 9).map(({ id }) => id)), "ana", { type: "draw", from: ["deck"] });
     expect(game.events).toMatchObject([{ type: "draw", cards: [{ from: "deck" }] }]);
   });
 
@@ -33,10 +30,10 @@ describe("events", () => {
   });
 
   it("ends with the third winter card, and without one when the deck runs out", () => {
-    const winter = applyAction(testGame({ deck: ["winter-1"], winterCards: 2 }), "ana", deckDraw);
+    const winter = applyAction(testGame({ deck: ["winter-1"], winterCards: 2 }), "ana", { type: "draw", from: ["deck"] });
     expect(winter.status).toBe("finished");
     expect(winter.events).toMatchObject([{ type: "winter", stage: 3 }]);
-    const empty = applyAction(testGame({ deck: [] }), "ana", deckDraw);
+    const empty = applyAction(testGame({ deck: [] }), "ana", { type: "draw", from: ["deck"] });
     expect(empty.status).toBe("finished");
     expect(typesOf(empty)).toEqual([]);
   });
@@ -46,9 +43,17 @@ describe("events", () => {
     const [linden, oak] = [cards.tree("linden"), cards.tree("oak")];
     const game = applyAction(testGame({ deck: ["birch-1", "birch-2"] }, [linden, oak]), "ana", { type: "play", cardId: linden, as: "tree", payment: [oak] });
     expect(game.events).toMatchObject([
-      { id: 1, type: "plant", cardId: linden, as: "tree", treeId: "t100", payment: [oak] },
-      { id: 2, type: "reveal", cardId: "birch-1" }
+      { id: 1, type: "pay", cards: [oak] },
+      { id: 2, type: "plant", cardId: linden, as: "tree", treeId: "t100" },
+      { id: 3, type: "reveal", cardId: "birch-1" }
     ]);
+  });
+
+  it("reports the cards of a full clearing before it is emptied", () => {
+    const [oak, ...open] = baseCards.map(({ id }) => id).slice(0, 10);
+    const game = applyAction(testGame({ clearing: open, deck: ["birch-1", "birch-2"] }, [oak]), "ana", { type: "play", cardId: oak, as: "sapling", payment: [] });
+    expect(game.clearing).toEqual([]);
+    expect(game.events).toMatchObject([{ type: "plant" }, { type: "reveal" }, { type: "clear", cards: [...open, "birch-1"] }]);
   });
 
   it("reports how many cards went to the cave, not which", () => {
@@ -97,23 +102,3 @@ describe("events", () => {
     expect(game.status).toBe("finished");
   });
 });
-
-
-
-function someAction(game: GameState, random: (limit: number) => number): GameAction {
-  const view = viewGame(game, game.players[game.currentPlayer].id);
-  if (view.pending?.type === "raccoon") {
-    return { type: "raccoon", cardIds: view.hand.slice(0, random(view.hand.length + 1)) };
-  }
-  const plays = view.pending?.type === "draw-second" ? [] : view.hand.flatMap((cardId) => playOptions(view, cardId).filter(({ blocked }) => !blocked).map((option) => ({ cardId, option })));
-  if (view.pending?.type === "play" && (plays.length === 0 || random(3) === 0)) {
-    return { type: "done" };
-  }
-  if (view.pending?.type !== "play" && (plays.length === 0 || (view.hand.length < 10 && random(2) === 0))) {
-    return view.clearing.length > 0 && random(3) === 0 ? { type: "draw", source: "clearing", cardId: view.clearing[random(view.clearing.length)] } : deckDraw;
-  }
-  const { cardId, option } = plays[random(plays.length)];
-  const payment = view.hand.filter((id) => id !== cardId).slice(0, option.cost);
-  return { type: "play", cardId, as: option.as, treeId: option.treeIds?.[random(option.treeIds.length)], spot: option.spots?.[random(option.spots.length)], payment };
-}
-

@@ -4,6 +4,7 @@ import React from "react";
 import type { GameView, PlayerView } from "../../../game/engine/view";
 import { biomeOf } from "./forest-3d/biomes";
 import { MIDDLE } from "./forest-3d/middle";
+import { HandCount } from "./hand-count";
 import styles from "./game-table.module.css";
 
 type TopBarProps = {
@@ -39,6 +40,7 @@ export function TopBar({ view, visitedId, onVisit, logOpen, onLog, graphics, ref
             <i />
             <span>{player.id === view.viewerId ? "You" : player.name}</span>
             {player.score ? <b>{player.score.total}</b> : null}
+            {view.status === "active" ? <HandCount count={player.handCount} /> : null}
           </button>
         ))}
         {view.status === "active" ? (

@@ -8,11 +8,8 @@ const playAs: readonly string[] = ["tree", "sapling", ...sides];
 export function parseAction(value: unknown): GameAction {
   if (typeof value === "object" && value !== null) {
     const input = value as Record<string, unknown>;
-    if (input.type === "draw" && input.source === "deck") {
-      return { type: "draw", source: "deck" };
-    }
-    if (input.type === "draw" && input.source === "clearing" && typeof input.cardId === "string") {
-      return { type: "draw", source: "clearing", cardId: input.cardId };
+    if (input.type === "draw" && isCardList(input.from)) {
+      return { type: "draw", from: input.from };
     }
     if (
       input.type === "play" &&

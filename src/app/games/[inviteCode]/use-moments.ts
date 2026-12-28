@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
-import { landingMs, queueFor, sceneMs, scoreBefore, viewBefore, type Moment } from "./moments";
+import { landingMs, sceneMs } from "../../../game/scene-time";
+import { queueFor, scoreBefore, viewBefore, type Moment } from "./moments";
 
 /** A world that does not answer holds the game up for no longer than this. */
 const GRACE_MS = 1000;

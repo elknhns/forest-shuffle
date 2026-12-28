@@ -5,6 +5,7 @@ import { applyAction, createGame, runOutOfTime } from "./engine";
 import { canOccupy, hasTag } from "./forest";
 import { parseAction } from "./parse-action";
 import type { GameAction, GameState } from "./state";
+import { drawCount } from "./state";
 import { cardPicker, seededRandom, testGame, testTree } from "./testing";
 import { viewGame } from "./view";
 
@@ -26,40 +27,48 @@ describe("setup", () => {
 });
 
 describe("drawing", () => {
-  it("takes two cards one at a time from the deck or the clearing, then passes the turn", () => {
+  it("takes two cards at once from the deck or the clearing, then passes the turn", () => {
     const cards = cardPicker();
     const birch = cards.tree("birch");
-    let game = testGame({ clearing: [birch] });
-
-    game = applyAction(game, "ana", { type: "draw", source: "clearing", cardId: birch });
-    expect(game.currentPlayer).toBe(0);
-    game = applyAction(game, "ana", { type: "draw", source: "deck" });
+    const start = testGame({ clearing: [birch] });
+    const game = applyAction(start, "ana", { type: "draw", from: ["deck", birch] });
 
     expect(game.players[0].hand).toHaveLength(2);
     expect(game.clearing).toEqual([]);
     expect(game.currentPlayer).toBe(1);
+    expect(applyAction(start, "ana", { type: "draw", from: ["deck", "deck"] })).toMatchObject({ clearing: [birch], currentPlayer: 1 });
+    for (const from of [[], ["deck"], ["deck", "deck", "deck"]]) {
+      expect(() => applyAction(start, "ana", { type: "draw", from })).toThrow("exactly 2");
+    }
+    expect(() => applyAction(start, "ana", { type: "draw", from: [birch, birch] })).toThrow("no longer");
+  });
+
+  it("finishes a turn that began when cards were still taken one by one", () => {
+    const game = applyAction(testGame({ drawing: true, drawn: [{ cardId: "oak-1", from: "deck" }] }, ["oak-1"]), "ana", { type: "draw", from: ["deck"] });
+    expect(game).toMatchObject({ currentPlayer: 1, drawing: false });
+    expect(game.events?.[0]).toMatchObject({ type: "draw", cards: [{ cardId: "oak-1" }, { from: "deck" }] });
   });
 
   it("stops at ten cards", () => {
     const hand = baseCards.slice(0, 9).map(({ id }) => id);
-    const game = applyAction(testGame({}, hand), "ana", { type: "draw", source: "deck" });
+    const game = applyAction(testGame({}, hand), "ana", { type: "draw", from: ["deck"] });
     expect(game.players[0].hand).toHaveLength(10);
     expect(game.currentPlayer).toBe(1);
 
     const full = testGame({}, baseCards.slice(0, 10).map(({ id }) => id));
-    expect(() => applyAction(full, "ana", { type: "draw", source: "deck" })).toThrow("10 cards");
+    expect(() => applyAction(full, "ana", { type: "draw", from: ["deck"] })).toThrow("10 cards");
   });
 
   it("replaces winter cards and ends immediately on the third", () => {
     const deck = ["winter-1", "birch-1", "winter-2", "winter-3", "birch-2"];
-    let game = applyAction(testGame({ deck }), "ana", { type: "draw", source: "deck" });
-    expect(game.players[0].hand).toEqual(["birch-1"]);
-    expect(game.winterCards).toBe(1);
+    const both = applyAction(testGame({ deck: ["winter-1", "birch-1", "birch-2"] }), "ana", { type: "draw", from: ["deck", "deck"] });
+    expect(both.players[0].hand).toEqual(["birch-1", "birch-2"]);
+    expect(both.winterCards).toBe(1);
 
-    game = applyAction(game, "ana", { type: "draw", source: "deck" });
+    const game = applyAction(testGame({ deck }), "ana", { type: "draw", from: ["deck", "deck"] });
     expect(game.status).toBe("finished");
     expect(game.players[0].hand).toEqual(["birch-1"]);
-    expect(() => applyAction(game, "ana", { type: "draw", source: "deck" })).toThrow("over");
+    expect(() => applyAction(game, "ana", { type: "draw", from: ["deck", "deck"] })).toThrow("over");
   });
 });
 
@@ -106,7 +115,7 @@ describe("playing cards", () => {
     expect(() => applyAction(game, "ana", { type: "play", cardId: oak, as: "tree", payment: [birch] })).toThrow("exactly 2");
     expect(() => applyAction(game, "ana", { type: "play", cardId: oak, as: "tree", payment: [oak, birch] })).toThrow("other cards");
     expect(() => applyAction(game, "ana", { type: "play", cardId: oak, as: "tree", payment: [birch, birch] })).toThrow("other cards");
-    expect(() => applyAction(game, "budi", { type: "draw", source: "deck" })).toThrow("not your turn");
+    expect(() => applyAction(game, "budi", { type: "draw", from: ["deck", "deck"] })).toThrow("not your turn");
     expect(() => applyAction(game, "ana", { type: "play", cardId: jay, as: "top", treeId: "t1", payment: [] })).toThrow("occupied");
     expect(() => applyAction(game, "ana", { type: "play", cardId: jay, as: "left", treeId: "t1", payment: [] })).toThrow("this way");
     expect(game).toEqual(before);
@@ -159,7 +168,7 @@ describe("playing cards", () => {
     game = applyAction(game, "ana", { type: "play", cardId: chanterelle, as: "bottom", treeId: "t1", payment });
     expect(game.players[0].hand).toEqual([sapling]);
 
-    game = applyAction(applyAction(game, "budi", { type: "draw", source: "deck" }), "budi", { type: "draw", source: "deck" });
+    game = applyAction(game, "budi", { type: "draw", from: ["deck", "deck"] });
     game = applyAction(game, "ana", { type: "play", cardId: sapling, as: "sapling", payment: [] });
     expect(game.players[0].hand).toHaveLength(1);
     expect(game.clearing).toHaveLength(3);
@@ -251,7 +260,7 @@ describe("player view", () => {
 
 describe("parseAction", () => {
   it("rejects malformed input", () => {
-    for (const value of [null, "draw", {}, { type: "play", cardId: "x", as: "root", payment: [] }, { type: "raccoon", cardIds: [1] }]) {
+    for (const value of [null, "draw", {}, { type: "play", cardId: "x", as: "root", payment: [] }, { type: "raccoon", cardIds: [1] }, { type: "draw", source: "deck" }]) {
       expect(() => parseAction(value)).toThrow("not valid");
     }
   });
@@ -317,9 +326,10 @@ function randomMove(game: GameState, random: (limit: number) => number): { actio
     if (step) {
       actions.push({ type: "done" });
     } else if (player.hand.length < 10) {
-      actions.push({ type: "draw", source: "deck" });
+      const count = drawCount({ held: player.hand.length, open: game.deck.length + game.clearing.length, drawing: false });
+      actions.push({ type: "draw", from: Array.from({ length: count }, () => "deck") });
       if (game.clearing.length > 0) {
-        actions.push({ type: "draw", source: "clearing", cardId: game.clearing[random(game.clearing.length)] });
+        actions.push({ type: "draw", from: [game.clearing[random(game.clearing.length)], "deck"].slice(0, count) });
       }
     }
     if (!game.drawing) {
