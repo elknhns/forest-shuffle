@@ -65,6 +65,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     const spot = event.type === "plant" ? (present?.players[seat]?.forest.find(({ id }) => id === event.treeId)?.spot ?? null) : null;
     return world.current?.watch({ event, islandId: islandOf(seat), spot }, ms) ?? new Promise<void>((resolve) => setTimeout(resolve, ms));
   };
+  const stay = () => world.current?.linger();
   const goHome = () => world.current?.endWatch();
   const [counted, setCounted] = useState<boolean | null>(null);
   const [showingBoards, setShowingBoards] = useState(false);
@@ -74,7 +75,11 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     setCounted(true);
   }, [table.inviteCode]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
-  const { shown: view, watching, playing } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, done: goHome });
+  const { shown: view, watching, playing, leave } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, linger: stay, done: goHome });
+  const visit = useCallback((id: string) => {
+    leave();
+    setVisitedId(id);
+  }, [leave]);
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -95,13 +100,13 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     <>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={setVisitedId} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
         counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onResults={() => setShowingBoards(false)} onVisit={setVisitedId} scene={scene} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>

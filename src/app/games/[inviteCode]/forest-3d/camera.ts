@@ -15,15 +15,16 @@ const UP = new Vector3(0, 1, 0);
 
 export const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
 
+const isCentral = ({ target }: View) => Math.hypot(target.x, target.z) < CENTRAL;
+/** From the middle of the canyon to an island, or, for the clearing, to the side from which it is seen. */
+const sideOf = (view: View) => (isCentral(view) ? Math.atan2(view.position.x - view.target.x, view.position.z - view.target.z) : Math.atan2(view.target.x, view.target.z));
+
 /**
- * How far the camera turns around the canyon, so that it always looks at an island on its way to another one. To the
- * clearing, or closer to something on the same island, it moves in a straight line.
+ * How far the camera turns around the canyon, so that it always looks at an island or the clearing on its way to
+ * another one. Closer to something on the same island, or on the same side, it moves in a straight line.
  */
-function turnBetween({ target: from }: View, { target: to }: View): number {
-  if ([from, to].some(({ x, z }) => Math.hypot(x, z) < CENTRAL)) {
-    return 0;
-  }
-  const angle = Math.atan2(to.x, to.z) - Math.atan2(from.x, from.z);
+function turnBetween(from: View, to: View): number {
+  const angle = sideOf(to) - sideOf(from);
   const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
   return Math.abs(turn) < SAME_ISLAND ? 0 : turn;
 }
@@ -39,6 +40,8 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
   let resting = false;
   /** Where the camera returns to after a scene. */
   let saved: View | null = null;
+  /** The scene is over, but the camera waits there for the next one unless the player moves it. */
+  let lingering = false;
 
   const here = (): View => ({ position: camera.position.clone(), target: controls.target.clone() });
   const isAt = (goal: View, at: View) => at.position.distanceTo(goal.position) < 0.001 && at.target.distanceTo(goal.target) < 0.001;
@@ -66,6 +69,9 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     // Whatever moved the camera, if it was not us, it was the player.
     if (!moving) {
       movedByPlayer = true;
+      if (lingering) {
+        [saved, lingering] = [null, false];
+      }
       glide = null;
       const away = Math.hypot(controls.target.x, controls.target.z);
       if (away > reach) {
@@ -106,15 +112,24 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     /** While the camera rests, the player cannot move it at all. */
     rest(on: boolean) {
       resting = on;
-      controls.enabled = !resting && !saved;
+      controls.enabled = !resting && (!saved || lingering);
     },
     /** For a scene that everybody watches; the player gets the camera back with `release`. */
     lock(goal: View) {
       saved ??= glide?.to ?? here();
+      lingering = false;
       controls.enabled = false;
       go(goal, true, SCENE_MS);
     },
+    /** Stays after a scene, because more is to come, and lets the player look around meanwhile. */
+    linger() {
+      if (saved) {
+        lingering = true;
+        controls.enabled = !resting;
+      }
+    },
     release() {
+      lingering = false;
       if (saved) {
         const goal = saved;
         saved = null;
@@ -124,7 +139,7 @@ export function createCameraRig(camera: PerspectiveCamera, controls: OrbitContro
     },
     /** Where the camera is or will be soon. */
     goal: () => glide?.to ?? here(),
-    isLocked: () => saved !== null,
+    isLocked: () => saved !== null && !lingering,
     /** Moves along with ground that moves. */
     shift(step: Vector3) {
       if (saved) {

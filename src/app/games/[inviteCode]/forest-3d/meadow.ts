@@ -2,6 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute } from "three";
 
 import { CAVE } from "../../../../game/engine/forest-layout";
 import type { Biome } from "./biomes";
+import { noiseAt } from "./soil-noise";
 
 /** The grass one tree adds: a round patch, and a strip towards the nearest tree that was there before, or towards the cave. */
 export type Patch = { x: number; z: number; towards: { x: number; z: number }; grown: number };
@@ -20,6 +21,20 @@ const hash = (x: number, y: number) => {
 };
 /** Makes the edge ragged. Any stronger, and it opens bare specks where the grass is thin. */
 const wobble = (x: number, z: number) => Math.sin(x * 1.7 + z * 0.6) * 0.08 + Math.sin(z * 2.3 - x * 0.9) * 0.065 + Math.sin(x * 4.1 + z * 3.3) * 0.035;
+
+/** The outermost tufts stand this far outside the edge, and this far inside it the grass has closed. */
+const TUFTS = { outside: 2.1, inside: 1.3 };
+
+/**
+ * How deep inside the meadow grass begins to grow at this place. It differs from tuft to tuft, in large and in small
+ * patches, so that the meadow thins out instead of ending at a line. The shader below does the same.
+ */
+export function startsAt(x: number, z: number): number {
+  const clump = noiseAt(x * 0.7 + 11, z * 0.7 + 47) * 0.3 + noiseAt(x * 2.6 + 71, z * 2.6 + 5) * 0.32 + noiseAt(x * 8.3 + 29, z * 8.3 + 83) * 0.38;
+  // Noise like this stays around its middle; stretched, it uses the whole range.
+  const spread = Math.min(1, Math.max(0, (clump - 0.22) / 0.56));
+  return spread * (TUFTS.inside + TUFTS.outside) - TUFTS.outside;
+}
 
 /** Trees only join at the end, so a tree always finds the same neighbour. */
 export function patchesFor(trees: Array<{ x: number; z: number }>): Patch[] {
@@ -52,6 +67,10 @@ export function depthAt(patches: Patch[], x: number, z: number): number {
 }
 
 export const meadowShader = /* glsl */ `
+float meadowStart(vec2 at) {
+  float clump = soilNoise(at * 0.7 + vec2(11.0, 47.0)) * 0.3 + soilNoise(at * 2.6 + vec2(71.0, 5.0)) * 0.32 + soilNoise(at * 8.3 + vec2(29.0, 83.0)) * 0.38;
+  return clamp((clump - 0.22) / 0.56, 0.0, 1.0) * ${(TUFTS.inside + TUFTS.outside).toFixed(2)} - ${TUFTS.outside.toFixed(2)};
+}
 uniform highp sampler2D uPatches;
 uniform int uPatchCount;
 float meadowDepth(vec2 at) {
@@ -80,21 +99,23 @@ export function bladesOf(patches: Patch[], grass: Biome["grass"]): { geometry: B
   const { x, z, towards } = patch;
   const margin = PATCH_RADIUS + 3;
   const steps = 16;
-  const blades: Array<{ x: number; z: number; column: number; row: number; step: number }> = [];
+  const blades: Array<{ x: number; z: number; column: number; row: number; step: number; edge: boolean }> = [];
   const [fromColumn, toColumn] = [Math.min(x, towards.x) - margin, Math.max(x, towards.x) + margin].map((edge) => Math.round(edge / BLADE_SPACING));
   const [fromRow, toRow] = [Math.min(z, towards.z) - margin, Math.max(z, towards.z) + margin].map((edge) => Math.round(edge / BLADE_SPACING));
   for (let column = fromColumn; column <= toColumn; column += 1) {
     for (let row = fromRow; row <= toRow; row += 1) {
       const [atX, atZ] = [(column + hash(column, row)) * BLADE_SPACING, (row + hash(row, column + 0.5)) * BLADE_SPACING];
       const inCave = Math.hypot(atX - CAVE.position[0], atZ - CAVE.position[2]) < 1.5;
-      if (inCave || depthAt(patches, atX, atZ) < 0.05 || depthAt(before, atX, atZ) >= 0.05) {
+      // A few blades stray from their tuft, which hides where the paint ends.
+      const start = startsAt(atX, atZ) + (hash(column + 9, row - 4) - 0.6) * 0.5;
+      if (inCave || depthAt(patches, atX, atZ) < start || depthAt(before, atX, atZ) >= start) {
         continue;
       }
       let step = 1;
-      while (step < steps && depthAt([...before, { ...patch, grown: step / steps }], atX, atZ) < 0.05) {
+      while (step < steps && depthAt([...before, { ...patch, grown: step / steps }], atX, atZ) < start) {
         step += 1;
       }
-      blades.push({ x: atX, z: atZ, column, row, step });
+      blades.push({ x: atX, z: atZ, column, row, step, edge: depthAt(patches, atX, atZ) < TUFTS.inside });
     }
   }
   blades.sort((a, b) => a.step - b.step);
@@ -106,10 +127,10 @@ export function bladesOf(patches: Patch[], grass: Biome["grass"]): { geometry: B
     const fromTrunk = Math.min(...patches.map((tree) => Math.hypot(blade.x - tree.x, blade.z - tree.z)));
     // Short where the small animals live, taller at the trunks and, in tufts, between the trees.
     const tall = fromTrunk < 0.75 || (fromTrunk > 2.6 && kind > 0.55);
-    const height = tall ? 0.13 + tone * 0.18 : 0.045 + tone * 0.05;
+    const height = (tall ? 0.13 + tone * 0.18 : 0.045 + tone * 0.05) * (blade.edge ? 1.25 : 1);
     const [wideX, wideZ] = [Math.cos(facing * Math.PI) * 0.016, Math.sin(facing * Math.PI) * 0.016];
     positions.push(blade.x - wideX, 0, blade.z - wideZ, blade.x + wideX, 0, blade.z + wideZ, blade.x + (lean - 0.5) * height, height, blade.z + (tone - 0.5) * height);
-    const color = lush.clone().lerp(bright, tone).lerp(straw, kind > 0.9 ? 0.5 : 0);
+    const color = lush.clone().lerp(bright, tone).lerp(straw, kind > (blade.edge ? 0.55 : 0.9) ? 0.5 : 0);
     colors.push(...[0.85, 0.85, 1.2].flatMap((light) => [color.r * light, color.g * light, color.b * light]));
     normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
     // Both sides are lit from above, so no blade looks black from behind.

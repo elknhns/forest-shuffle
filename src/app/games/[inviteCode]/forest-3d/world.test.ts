@@ -512,7 +512,7 @@ describe("the middle island", () => {
     return Math.min(foot.dot(forest), position.clone().setY(0).normalize().dot(forest));
   };
 
-  it("faces whichever forest the camera comes from", () => {
+  it("faces the player's own forest, wherever the camera comes from", () => {
     open();
     const { x, z } = find("t0")!.parent!.position;
     world.show(forests, MIDDLE, "ana");
@@ -522,13 +522,17 @@ describe("the middle island", () => {
     draw(3000);
     world.show(forests, MIDDLE, "ana");
     draw(3000);
+    expect(facing(x, z)).toBeGreaterThan(0.99);
+    // The other player sees the same cards from the other side.
+    world.show(forests, MIDDLE, "budi");
+    draw(3000);
     expect(facing(-x, -z)).toBeGreaterThan(0.99);
   });
 
-  it("does not turn while the player looks at it", () => {
+  it("faces the viewer also for what somebody else does there", () => {
     open();
     const { x, z } = find("t0")!.parent!.position;
-    world.show(forests, MIDDLE, "ana");
+    world.show(forests, "budi", "ana");
     draw(3000);
     void world.watch({ event: { type: "clear", id: 1, version: 1, playerId: "budi", cards: [oak] }, islandId: "budi", spot: null }, 10);
     draw(2000);
@@ -672,6 +676,21 @@ describe("a scene that everybody watches", () => {
     watch(plant);
     draw(3000);
     expect(target().distanceTo(home)).toBeGreaterThan(20);
+    world.endWatch();
+    draw(3000);
+    expect(target().distanceTo(home)).toBeLessThan(0.01);
+  });
+
+  it("stays at a scene until the next one, also when the forests are shown again", () => {
+    open();
+    const home = target();
+    watch(plant);
+    draw(3000);
+    const there = target();
+    world.linger();
+    world.show(forests, "ana");
+    draw(3000);
+    expect(target().distanceTo(there)).toBeLessThan(0.01);
     world.endWatch();
     draw(3000);
     expect(target().distanceTo(home)).toBeLessThan(0.01);

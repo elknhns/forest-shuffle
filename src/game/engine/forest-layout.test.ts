@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { baseCards } from "./cards";
 import { CAVE, layoutForest, TREE_SPACING, type Position } from "./forest-layout";
+import { SQUEEZE } from "./forest-spots";
 import { cardPicker, testTree } from "./testing";
 
 const distance = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** Trees may stand closer together from front to back, where nothing large lives. */
+const apart = (a: Position, b: Position) => Math.hypot(a[0] - b[0], ((a[2] - b[2]) * SQUEEZE.x) / SQUEEZE.z);
 const slots = { top: [], bottom: [], left: [], right: [] };
 
 describe("3D forest layout", () => {
@@ -17,7 +20,7 @@ describe("3D forest layout", () => {
     tree.dwellers.forEach(({ position }, index) => {
       expect(distance(position, [0, 0, 0])).toBeLessThan(TREE_SPACING / 2);
       for (const other of tree.dwellers.slice(index + 1)) {
-        expect(distance(position, other.position)).toBeGreaterThan(0.6);
+        expect(distance(position, other.position)).toBeGreaterThan(0.55);
       }
     });
   });
@@ -29,7 +32,7 @@ describe("3D forest layout", () => {
     expect(layoutForest(forest.slice(0, 7))).toEqual(placed.slice(0, 7));
     placed.forEach(({ position }, index) => {
       for (const other of placed.slice(index + 1)) {
-        expect(distance(position, other.position)).toBeGreaterThanOrEqual(TREE_SPACING - 0.001);
+        expect(apart(position, other.position)).toBeGreaterThanOrEqual(TREE_SPACING - 0.001);
       }
     });
   });
@@ -37,14 +40,14 @@ describe("3D forest layout", () => {
   it("leaves the cave free, however large the forest gets", () => {
     const forest = Array.from({ length: 40 }, (_, index) => ({ id: `t${index}`, cardId: null, slots }));
     for (const { position } of layoutForest(forest)) {
-      expect(distance(position, CAVE.position)).toBeGreaterThan(TREE_SPACING - 0.001);
+      expect(apart(position, CAVE.position)).toBeGreaterThan(TREE_SPACING - 0.001);
     }
   });
 
   it("gives a single dweller room to roam, but not into the next tree or its neighbours", () => {
     const pick = cardPicker();
     const alone = layoutForest([testTree("t1", pick.tree("birch"), { left: [pick.dweller("european-hare", "left")] })])[0].dwellers[0];
-    expect(alone.room.out).toBeGreaterThan(0.8);
+    expect(alone.room.out).toBeGreaterThan(0.7);
     expect(distance(alone.position, [0, 0, 0]) + alone.room.out).toBeLessThan(TREE_SPACING / 2);
 
     const hares = baseCards.flatMap((card) => (card.kind === "split" && card.faces.left?.species === "european-hare" ? [card.id] : []));

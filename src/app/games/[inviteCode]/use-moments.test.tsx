@@ -20,6 +20,7 @@ const after = (count: number, more: Partial<GameView> = {}): GameView => ({
 });
 
 const play = vi.fn<(event: EventView, ms: number) => Promise<void>>();
+const linger = vi.fn();
 const done = vi.fn();
 let finish: () => void;
 let hidden = false;
@@ -36,7 +37,7 @@ afterEach(() => {
 });
 
 const watch = (view: GameView, ready = true, strict = false) =>
-  renderHook((props: { view: GameView; ready: boolean }) => useMoments(props.view, { ready: props.ready, still: false, play, done }), { initialProps: { view, ready }, wrapper: strict ? StrictMode : undefined });
+  renderHook((props: { view: GameView; ready: boolean }) => useMoments(props.view, { ready: props.ready, still: false, play, linger, done }), { initialProps: { view, ready }, wrapper: strict ? StrictMode : undefined });
 const forest = ({ current }: { current: ReturnType<typeof useMoments> }) => current.shown!.players[0].forest.length;
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const end = () => act(async () => finish());
@@ -72,7 +73,7 @@ describe("watching moments", () => {
   it("does not end between two scenes, so nobody is sent back and forth", async () => {
     const states: boolean[] = [];
     const { rerender } = renderHook(({ view }: { view: GameView }) => {
-      const { playing } = useMoments(view, { ready: true, still: false, play, done });
+      const { playing } = useMoments(view, { ready: true, still: false, play, linger, done });
       states.push(playing);
     }, { initialProps: { view: { ...start, version: 0 } } });
     rerender({ view: after(2) });
@@ -81,6 +82,56 @@ describe("watching moments", () => {
     // Not before, then without a break until the end.
     expect(states.filter((playing, index) => playing !== states[index - 1])).toEqual([false, true, false]);
     expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  describe("while somebody else picks their second card", () => {
+    const first = () => after(1, { pending: { type: "draw-second" } });
+
+    it("waits there, and goes home after that card", async () => {
+      const { result, rerender } = watch({ ...start, version: 0 });
+      rerender({ view: first(), ready: true });
+      await end();
+      expect(result.current).toMatchObject({ watching: null, playing: true });
+      expect(linger).toHaveBeenCalledTimes(1);
+      // Somebody joins the chat, or the clock is read again.
+      rerender({ view: { ...first() }, ready: true });
+      await pass(20_000);
+      expect(result.current.playing).toBe(true);
+      expect(done).not.toHaveBeenCalled();
+      rerender({ view: after(2), ready: true });
+      expect(result.current.watching?.id).toBe(2);
+      await end();
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(result.current.playing).toBe(false);
+    });
+
+    it("goes home at once when the viewer turns to something else", async () => {
+      const { result, rerender } = watch({ ...start, version: 0 });
+      rerender({ view: first(), ready: true });
+      act(() => result.current.leave());
+      await end();
+      expect(result.current.playing).toBe(true);
+      act(() => result.current.leave());
+      expect(result.current.playing).toBe(false);
+      expect(done).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes home when the turn ends without a second card", async () => {
+      const { rerender } = watch({ ...start, version: 0 });
+      rerender({ view: first(), ready: true });
+      await end();
+      rerender({ view: after(1, { version: 2 }), ready: true });
+      expect(done).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not hold back the player who is drawing", async () => {
+      const { result, rerender } = watch({ ...start, version: 0 });
+      rerender({ view: { ...first(), viewerId: "ana" }, ready: true });
+      await end();
+      expect(result.current.playing).toBe(false);
+      expect(linger).not.toHaveBeenCalled();
+      expect(done).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("plays one after another, also what arrives meanwhile", async () => {

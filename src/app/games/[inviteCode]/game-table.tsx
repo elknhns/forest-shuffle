@@ -45,6 +45,8 @@ type GameTableProps = {
   watching: EventView | null;
   /** From the first scene to the end of the last one, without a break between them. */
   playing: boolean;
+  /** The viewer turns to something else while the next scene is awaited. */
+  onLeave?: () => void;
   /** Whether this device asks for less motion. */
   still?: boolean;
   /** False when there is no 3D picture; then the cards are all there is. */
@@ -81,7 +83,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, playing, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -132,6 +134,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, still =
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
   const borrowed = playing && graphics.movesIn3d;
   const showingCards = !hasPicture || (prefersCards && !borrowed);
+  /** What the switch offers. While nothing moves but more is to come, it leads straight back to the cards. */
+  const offersCards = !prefersCards || (borrowed && !watching);
   const decision = draft && nextDecision(draft, !showingCards);
   useEffect(() => {
     if (!besideTree) {
@@ -406,7 +410,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, still =
         </div>
         {finished ? null : <Hand cards={view.hand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={bill && draft ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
-          {hasPicture ? <button className={`button ${styles.small}`} onClick={() => setWantsCards(!prefersCards)} type="button">{prefersCards ? "3D view" : "Cards view"}</button> : null}
+          {hasPicture ? <button className={`button ${styles.small}`} onClick={() => { onLeave?.(); setWantsCards(offersCards); }} type="button">{offersCards ? "Cards view" : "3D view"}</button> : null}
         </div>
       </div>
 

@@ -110,6 +110,8 @@ export type ForestWorld = {
   spotAt(clientX: number, clientY: number): number | null;
   /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
   watch(watched: Watched, ms: number): Promise<void>;
+  /** Stays where the last scene was, because the same player goes on; the viewer may look around meanwhile. */
+  linger(): void;
   /** After the last scene the player gets the camera back, where it was. */
   endWatch(): void;
   /** Holds the camera above every island, or on one of them, while points are counted. Null gives it back. */
@@ -180,8 +182,6 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const middle = showcase ? null : createMiddleIsland(scene, centreSnow.snow, requestRender);
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let focusId: string | null = null;
-  /** The forest from which the camera came to the clearing; the cards face it. */
-  let cameBy: string | null = null;
   let above = false;
   /** How much of the models can be seen: 1 in the 3D view, 0 behind the cards. */
   let presence = 1;
@@ -194,6 +194,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const marks = createSpotMarks();
   const flying = createFlyingCards(scene, requestRender);
   let staged: Watched | null = null;
+  /** The scene of `staged` is over, and the next one is awaited. */
+  let lingering = false;
   /** While points are counted; no sign tells the total before its time. */
   let survey: { islandId: string | null; gains: Record<string, string> | null } | null = null;
   let stage = 0;
@@ -447,7 +449,6 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   function show(forests: ShownForest[], visitedId: string, homeId = visitedId) {
     const isFirst = berths.size === 0;
     const flies = !isFirst && focusId !== visitedId;
-    const cameFrom = focusId;
     focusId = visitedId;
     for (const [id, { name, island }] of berths) {
       // A new name needs a new banner.
@@ -496,10 +497,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return;
     }
 
-    if (visitedId === MIDDLE && cameFrom !== MIDDLE && !seesMiddle()) {
-      cameBy = cameFrom;
-    }
-    turnMiddle();
+    // Every player looks at the clearing from their own side, wherever they come from.
+    middle?.turn(berths.get(ownId)?.berth.rotation ?? 0);
     rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
     const goal = viewOf(visitedId);
     if (isFirst) {
@@ -516,15 +515,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   const seesMiddle = () => Math.hypot(controls.target.x, controls.target.z) < MIDDLE_RADIUS;
 
-  /** The cards face whoever comes from a forest; they never turn before the eyes of a player. */
-  function turnMiddle() {
-    middle?.turn((berths.get(cameBy ?? "") ?? berths.get(ownId))?.berth.rotation ?? 0);
-  }
-
   /** Keeps the camera with what everybody watches, wherever that is by now. */
   function hold() {
     if (staged) {
-      rig.lock(goalOf(staged));
+      if (!lingering) {
+        rig.lock(goalOf(staged));
+      }
     } else if (survey) {
       rig.lock(survey.islandId === null || !berths.has(survey.islandId) ? viewOfAll() : groundViewOf(survey.islandId));
     }
@@ -871,12 +867,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   applySettings(settings);
   resize();
 
+  function clearStage() {
+    flying.clear();
+    leaving.clear();
+    middle?.settle();
+  }
+
   function endWatch() {
     if (staged) {
       staged = null;
-      flying.clear();
-      leaving.clear();
-      middle?.settle();
+      lingering = false;
+      clearStage();
       if (survey) {
         hold();
       } else {
@@ -921,12 +922,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     watch(next, ms) {
       if (!above) {
         staged = next;
+        lingering = false;
         flying.clear();
         middle?.settle();
-        if (isInMiddle(next.event) && focusId !== MIDDLE && !seesMiddle()) {
-          cameBy = next.islandId;
-          turnMiddle();
-        }
         rig.lock(goalOf(next));
         if (!still) {
           sendCards(next);
@@ -936,6 +934,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       }
       // Not counted in pictures: a hidden tab draws none.
       return new Promise((resolve) => setTimeout(resolve, ms));
+    },
+    linger() {
+      if (staged) {
+        lingering = true;
+        clearStage();
+        rig.linger();
+        requestRender();
+      }
     },
     endWatch,
     overview(at) {

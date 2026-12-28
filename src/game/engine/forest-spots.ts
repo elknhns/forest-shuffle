@@ -12,13 +12,20 @@ const DISORDER = 0.25;
 const NEIGHBOURS = { least: 4.9, most: 6.8 };
 /** Trees that are no neighbours stay further apart than any that are. */
 const ACROSS = 7.1;
-/** The grass of two trees closer than this joins, so there is no way through between them. */
+/** The grass of two trees closer than this on the ground joins, so there is no way through between them. */
 const GRASS_JOINS = 9.7;
+/**
+ * How the finished honeycomb is squeezed. The large animals stand to the left and right of their tree, so there it can
+ * give way less than from front to back.
+ */
+export const SQUEEZE = { x: 0.8, z: 0.68 };
+/** An empty spot this near to a tree lies in its grass, so nothing bare is left when it is enclosed. */
+const OVERGROWN = 3.7;
 const RINGS = 11;
 const SCATTER_SEED = 3;
 const ROUNDS = 120;
 /** The corner of the first ring that belongs to the cave. */
-export const CAVE_CORNER = 5;
+const CAVE_CORNER = 5;
 
 type Cell = readonly [column: number, row: number];
 const steps: readonly Cell[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
@@ -26,7 +33,7 @@ const keyOf = ([column, row]: Cell) => `${column},${row}`;
 const ringOf = ([column, row]: Cell) => Math.max(Math.abs(column), Math.abs(row), Math.abs(column + row));
 const neighboursOf = ([column, row]: Cell) => steps.map(([right, down]): Cell => [column + right, row + down]);
 
-export function cornerAt(index: number): [x: number, z: number] {
+function cornerAt(index: number): [x: number, z: number] {
   const angle = GRID_TURN + (index * Math.PI) / 3;
   return [Math.cos(angle) * GRID, Math.sin(angle) * GRID];
 }
@@ -50,7 +57,12 @@ export const MAX_SPOTS = cells.length;
 
 /** The middle of the cell, before its tree wandered off. */
 export function gridPlaceOf(spot: number): [x: number, z: number] {
-  return middleOf(cells[spot]);
+  return squeezed(middleOf(cells[spot]));
+}
+
+/** From the honeycomb, in which all distances above are meant, to the ground. */
+function squeezed([x, z]: [x: number, z: number]): [x: number, z: number] {
+  return [x * SQUEEZE.x, z * SQUEEZE.z];
 }
 
 function middleOf([column, row]: Cell): [x: number, z: number] {
@@ -100,9 +112,12 @@ function scatter(): Array<[x: number, z: number]> {
       }
     }
   }
-  return places;
+  return places.map(squeezed);
 }
 const places = scatter();
+
+/** The cave has a cell of its own, where no tree is ever planted. */
+export const cavePlace = squeezed(cornerAt(CAVE_CORNER));
 
 /** Where the tree of a spot stands: the same in every game, so that a forest never moves. */
 export function placeOf(spot: number): [x: number, z: number] {
@@ -114,9 +129,32 @@ export function spotsOf(forest: Array<{ spot?: number }>): number[] {
   return forest.map(({ spot }, index) => spot ?? index);
 }
 
+type Place = readonly [x: number, z: number];
+const sideOf = ([ax, az]: Place, [bx, bz]: Place, [x, z]: Place) => Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+const cross = (a: Place, b: Place, c: Place, d: Place) => sideOf(a, b, c) !== sideOf(a, b, d) && sideOf(c, d, a) !== sideOf(c, d, b);
+
+const crossings = new Map<string, Array<[string, string]>>();
+/** Every two cells whose trees would lay grass across the way between these neighbours. */
+function crossingsOf(one: Cell, other: Cell): Array<[string, string]> {
+  const way = `${keyOf(one)}:${keyOf(other)}`;
+  let pairs = crossings.get(way);
+  if (!pairs) {
+    const [from, to] = [one, other].map((cell) => places[indices.get(keyOf(cell)) ?? -1]);
+    const near = from && to ? all.flatMap((cell, index) => (cell !== one && Math.hypot(places[index][0] - from[0], places[index][1] - from[1]) < GRASS_JOINS + GRID ? [index] : [])) : [];
+    pairs = near.flatMap((a) =>
+      near.flatMap((b): Array<[string, string]> => {
+        const joins = a < b && Math.hypot(places[a][0] - places[b][0], places[a][1] - places[b][1]) < GRASS_JOINS;
+        return joins && cross(places[a], places[b], from, to) ? [[keyOf(all[a]), keyOf(all[b])]] : [];
+      })
+    );
+    crossings.set(way, pairs);
+  }
+  return pairs;
+}
+
 /**
  * Where the next tree may stand: beside another tree, at most one ring beyond a compact forest, and never so that
- * it encloses an empty spot, because no grass would grow there. The first one is the choice of the old spiral.
+ * it encloses bare ground. The first one is the choice of the old spiral.
  */
 export function openSpots(taken: number[]): number[] {
   if (taken.length === 0) {
@@ -127,29 +165,24 @@ export function openSpots(taken: number[]): number[] {
   const isFull = (key: string) => key === cave || planted.has(key);
   const near = cells.filter((cell) => ringOf(cell) <= furthest);
 
-  const joins = (one: Cell, other: Cell, added: string | null) => {
-    const [from, to] = [one, other].map((cell) => (keyOf(cell) === added || isFull(keyOf(cell)) ? places[indices.get(keyOf(cell))!] : null));
-    return from && to && Math.hypot(from[0] - to[0], from[1] - to[1]) < GRASS_JOINS;
-  };
-
   /** Walks around the forest from outside, and lists the empty spots it cannot reach. */
   const enclosedWith = (added: string | null): string[] => {
     const outside: Cell = [furthest + 1, 0];
     const reached = new Set([keyOf(outside)]);
     const queue = [outside];
     for (let cell = queue.pop(); cell; cell = queue.pop()) {
-      const around = neighboursOf(cell);
-      for (const [side, next] of around.entries()) {
+      for (const next of neighboursOf(cell)) {
         const key = keyOf(next);
-        // The way from one empty cell to the next leads between the two cells that touch both.
-        const closed = joins(around[(side + 1) % 6], around[(side + 5) % 6], added);
-        if (key !== added && !isFull(key) && !closed && !reached.has(key) && ringOf(next) <= furthest + 1) {
+        const grows = (tree: string) => tree === added || isFull(tree);
+        if (!grows(key) && !reached.has(key) && ringOf(next) <= furthest + 1 && !crossingsOf(cell, next).some((pair) => pair.every(grows))) {
           reached.add(key);
           queue.push(next);
         }
       }
     }
-    return near.map(keyOf).filter((key) => key !== added && !isFull(key) && !reached.has(key));
+    const trees = [...planted, cave, ...(added ? [added] : [])].map((key) => places[indices.get(key)!]);
+    const isBare = (key: string) => trees.every(([x, z]) => Math.hypot(places[indices.get(key)!][0] - x, places[indices.get(key)!][1] - z) > OVERGROWN);
+    return near.map(keyOf).filter((key) => key !== added && !isFull(key) && !reached.has(key) && isBare(key));
   };
   // Forests from before a change of the rules may enclose something already; they can still grow.
   const enclosed = new Set(enclosedWith(null));

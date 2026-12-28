@@ -27,10 +27,16 @@ const soilPaint = /* glsl */ `
   // Dry mud breaks into plates; the cracks run between them.
   float crack = 1.0 - smoothstep(0.012, 0.05, plateEdge(at * 1.15 + soilNoise(at * 4.0 + 20.0) * 0.22));
   soil = mix(soil, uCrack, crack * smoothstep(0.42, 0.62, wide) * 0.55);
-  float depth = meadowDepth(at) + (soilNoise(at * 7.0) - 0.5) * 0.3;
+  float depth = meadowDepth(at);
+  // Soil that roots reach into is darker and has no cracks, long before the first tufts.
+  float rooted = smoothstep(-3.6, 0.4, depth + (wide - 0.5) * 2.4);
+  soil = mix(soil, mix(mix(uDamp, uEarth, 0.5), uLush, 0.3 * rooted) * (0.8 + grain * 0.4), rooted * 0.85);
+  // Above 0 grass grows here; right at 0 single blades still let the soil through.
+  float turf = depth - meadowStart(at) + (grain - 0.5) * 1.2;
   vec3 grass = mix(uLush, uBright, (soilNoise(at * 2.4 + 30.0) * 0.6 + soilNoise(at * 0.7 + 10.0) * 0.4) * 0.85) * (0.9 + grain * 0.2);
-  grass = mix(uStraw, grass, smoothstep(0.0, 0.7, depth));
-  soil = mix(soil, grass, smoothstep(-0.06, 0.12, depth));
+  // Drier where it is thin, but in patches, so that no rim runs around the meadow.
+  grass = mix(grass, mix(uStraw, uLush, 0.45) * (0.8 + grain * 0.3), smoothstep(2.6, -0.6, depth + (soilNoise(at * 1.1 + 130.0) - 0.5) * 2.0) * 0.75);
+  soil = mix(soil, grass, smoothstep(-0.9, 1.3, turf));
   diffuseColor.rgb = soil;
 }
 `;

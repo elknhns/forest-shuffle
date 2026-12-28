@@ -56,6 +56,31 @@ describe("the camera", () => {
     expect(controls.enabled).toBe(true);
   });
 
+  it("lingers at a scene, from where the player may look around or still goes home", () => {
+    const before = camera.position.clone();
+    const there = new Vector3(-30, 8, 5);
+    rig.lock(view(-30, 8, 5));
+    run(3000);
+    rig.linger();
+    run(3000);
+    expect(camera.position.distanceTo(there)).toBeLessThan(0.001);
+    expect([controls.enabled, rig.isLocked()]).toEqual([true, false]);
+    rig.lock(view(-30, 8, 6));
+    expect(controls.enabled).toBe(false);
+    run(3000);
+    rig.release();
+    run(3000);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.001);
+
+    rig.lock(view(-30, 8, 5));
+    run(3000);
+    rig.linger();
+    pan(2, 0);
+    rig.release();
+    run(3000);
+    expect(camera.position.distanceTo(there.setX(-28))).toBeLessThan(0.001);
+  });
+
   it("returns to the same place after several scenes in a row", () => {
     const before = camera.position.clone();
     rig.lock(view(-30, 8, 5));
@@ -109,16 +134,30 @@ describe("the camera", () => {
   });
 
   it.each([
-    ["to the clearing", { position: new Vector3(0, 8, -12), target: new Vector3(0, 0.6, 3.2) }],
-    ["from a close look at one tree to the whole forest", { position: new Vector3(0, 30, -20), target: new Vector3(0, 2, 24) }]
+    ["to the clearing from its own forest", { position: new Vector3(0, 8, 12), target: new Vector3(0, 0.6, -3.2) }],
+    ["from a close look at one tree to the whole forest", { position: new Vector3(0, 30, 60), target: new Vector3(0, 2, 24) }]
   ])("moves in a straight line %s", (_, goal) => {
-    rig.jump({ position: new Vector3(0, 9, 10), target: new Vector3(0, 1, 24) });
+    rig.jump({ position: new Vector3(0, 9, 40), target: new Vector3(0, 1, 24) });
     rig.fly(goal);
     for (let step = 0; step < 120; step += 1) {
       run(20);
       expect(Math.max(Math.abs(camera.position.x), Math.abs(controls.target.x))).toBeLessThan(0.1);
     }
     expect(camera.position.z).toBeCloseTo(goal.position.z);
+  });
+
+  it("goes around the clearing when it comes from the opposite forest, without tipping over on the way", () => {
+    rig.jump({ position: new Vector3(0, 9, -40), target: new Vector3(0, 1, -24) });
+    rig.fly({ position: new Vector3(0, 8, 12), target: new Vector3(0, 0.6, -3.2) });
+    let looked = controls.target.clone().sub(camera.position).setY(0).normalize();
+    for (let step = 0; step < 120; step += 1) {
+      run(20);
+      const looks = controls.target.clone().sub(camera.position).setY(0);
+      expect(looks.length()).toBeGreaterThan(10);
+      expect(looks.normalize().angleTo(looked)).toBeLessThan(0.15);
+      looked = looks;
+    }
+    expect(camera.position.z).toBeCloseTo(12);
   });
 
   it("turns on the spot between two forests that lie opposite each other", () => {

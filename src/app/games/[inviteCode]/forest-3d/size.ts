@@ -64,7 +64,7 @@ export const naturalSize: Record<Dweller, number> = {
  * The length of a dweller in the forest. At its true size an ant would be invisible below a tree,
  * so this power narrows the range; whatever is larger in nature stays larger here.
  */
-export const shownSize = (metres: number): number => 1.5 * metres ** 0.6;
+export const shownSize = (metres: number): number => 1.22 * metres ** 0.6;
 
 const longestSide = new WeakMap<BufferGeometry, number>();
 
