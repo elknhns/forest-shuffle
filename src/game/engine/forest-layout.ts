@@ -21,13 +21,15 @@ export type PlacedTree = {
 };
 
 /** The least distance between two trees; the dwellers of a tree stand within half of it. */
-export const TREE_SPACING = 5.5;
+export const TREE_SPACING = 4.9;
 
 /** The top of the bare branch that every tree has, and of the twig of a sapling. */
 const PERCH = { tree: { height: 1.96, radius: 1 }, sapling: { height: 1.02, radius: 0.5 } };
 const FLYING_HEIGHT = 1.4;
 const ROW_SIZE = 4;
 const ROW_ARC = Math.PI * 0.7;
+/** How far the first row stands from the trunk, nearer when others stand behind it, and the step to the next one. */
+const ROWS = { only: 1.3, first: 1.2, step: 0.61 };
 /** The furthest a dweller goes from its trunk; beyond it the next tree begins. */
 const REACH = TREE_SPACING / 2 - 0.25;
 const sideAngles: Record<Side, number> = { top: Math.PI / 2, bottom: Math.PI / 2, left: Math.PI, right: 0 };
@@ -73,7 +75,7 @@ function placeSide(cardIds: string[], side: Side, perch: { height: number; radiu
     const inRow = Math.min(ROW_SIZE, cardIds.length - row * ROW_SIZE);
     const offset = inRow === 1 ? 0 : ((index % ROW_SIZE) / (inRow - 1) - 0.5) * ROW_ARC;
     const angle = sideAngles[side] + offset;
-    const radius = side === "top" ? perch.radius : 1.3 + row * 0.65;
+    const radius = side === "top" ? perch.radius : cardIds.length > ROW_SIZE ? ROWS.first + row * ROWS.step : ROWS.only;
     const height = side === "top" ? perch.height : flying.has(face.species) ? FLYING_HEIGHT : 0;
     // Somebody in the next row, or on either side, leaves less room to roam.
     const room = { out: cardIds.length > ROW_SIZE ? 0.2 : REACH - radius, aside: inRow > 1 ? 0.25 : 0.8 };

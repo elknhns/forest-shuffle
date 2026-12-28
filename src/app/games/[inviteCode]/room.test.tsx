@@ -77,7 +77,7 @@ describe("room", () => {
     expect(screen.queryByText("41 fps")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Low" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Show frame rate" }));
-    expect(world.graphics).toHaveBeenLastCalledWith({ quality: "low", frameRate: 60, showRate: true });
+    expect(world.graphics).toHaveBeenLastCalledWith({ quality: "low", frameRate: 60, showRate: true, movesIn3d: true });
     act(() => handlers().onPace?.({ rate: 58, level: "low", struggling: false }));
     expect(screen.getByText("58 fps")).toBeTruthy();
     expect(createForestWorld).toHaveBeenCalledTimes(1);
@@ -95,7 +95,7 @@ describe("room", () => {
     expect(world.watch).not.toHaveBeenCalled();
     act(() => handlers().onReady?.());
     const [tree] = after.players[0].forest;
-    expect(world.watch).toHaveBeenCalledWith({ event: expect.objectContaining({ type: "plant", cardId: null, treeId: tree.id }), islandId: "seat-0", spot: tree.spot }, 4000);
+    expect(world.watch).toHaveBeenCalledWith({ event: expect.objectContaining({ type: "plant", cardId: null, treeId: tree.id }), islandId: "seat-0", spot: tree.spot }, 3400);
     expect(world.show.mock.calls.at(-1)![0][0].trees).toHaveLength(0);
   });
 

@@ -50,6 +50,7 @@ export function createCover() {
         change = { from: snow.value, to: depth, delay: far * (SPREAD_MS - COVER_MS), since: null };
       }
     },
+    isTurning: () => change !== null,
     update(now: number) {
       if (change) {
         change.since ??= now;

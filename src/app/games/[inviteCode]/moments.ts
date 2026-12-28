@@ -41,10 +41,11 @@ function isNews(event: EventView, viewerId: string | null): boolean {
 }
 
 /**
- * The game as it was before these events, as far as it can be seen. A card that was drawn is not in the player's own hand yet; what they play has left it at once.
- * `before` is an older view that knows what cannot be worked out again: the points, and the order of the clearing.
+ * The game as it was before these events, as far as it can be seen. A card that was drawn is not in the player's own hand yet, and what
+ * they play leaves it when its own scene begins, which is the one with the id `current`.
+ * `before` is an older view that knows what cannot be worked out again: the points, the order of the clearing, and the card of a sapling.
  */
-export function viewBefore(view: GameView, waiting: EventView[], before?: GameView): GameView {
+export function viewBefore(view: GameView, waiting: EventView[], before?: GameView, current?: number): GameView {
   if (waiting.length === 0) {
     return view;
   }
@@ -94,7 +95,7 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
   const known = new Map(before?.clearing.map((cardId, index) => [cardId, index]));
   const orderOf = (cardId: string) => known.get(cardId) ?? Infinity;
   clearing = [...new Set(clearing)].sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) - orderOf(b)));
-  const hand = view.hand.filter((cardId) => !arriving.has(cardId));
+  const hand = handBefore(view, waiting, arriving, before, current);
 
   return {
     ...view,
@@ -114,6 +115,22 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
       score: scoreBefore(player, view, before)
     }))
   };
+}
+
+/** The player's own hand, with what they are about to play still in its old place. */
+function handBefore(view: GameView, waiting: EventView[], arriving: Set<string | null>, before?: GameView, current?: number): string[] {
+  const now = view.hand.filter((cardId) => !arriving.has(cardId));
+  const played = waiting.filter((event) => event.playerId === view.viewerId && (event.type === "pay" || event.type === "plant"));
+  if (!before || played.length === 0) {
+    return now;
+  }
+  const cardsOf = (event: EventView): Array<string | null> => (event.type === "pay" ? event.cards : event.type === "plant" ? [event.cardId] : []);
+  const known = new Set(played.flatMap(cardsOf));
+  // Nobody is told which card a sapling is, but it is the one that is missing without a reason.
+  const missing = before.hand.find((cardId) => !view.hand.includes(cardId) && !known.has(cardId));
+  const held = new Set(played.filter(({ id }) => id !== current).flatMap(cardsOf).map((cardId) => cardId ?? missing));
+  const stays = before.hand.filter((cardId) => now.includes(cardId) || held.has(cardId));
+  return [...stays, ...now.filter((cardId) => !stays.includes(cardId))];
 }
 
 /** What was known of somebody's points before the last scene: hidden ones stay hidden, and the final ones are not told yet. */

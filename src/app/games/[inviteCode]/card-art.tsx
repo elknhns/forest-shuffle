@@ -1,6 +1,6 @@
 import React from "react";
 
-import { cardFace, getCard, getSpecies, saplingImage, sides, type CardFace, type Side } from "../../../game/engine/cards";
+import { cardFace, getCard, getSpecies, saplingImage, sides, winterImage, type CardFace, type Side } from "../../../game/engine/cards";
 import type { TreeView } from "../../../game/engine/view";
 import styles from "./game-table.module.css";
 
@@ -16,22 +16,31 @@ export function cardFaces(cardId: string): CardFace[] {
   return card.kind === "tree" ? [card.face] : sides.flatMap((side) => cardFace(card, side) ?? []);
 }
 
-/** A whole card as it looks in a hand or in the clearing. With a half in `side`, the other one is faded. */
-export function CardArt({ cardId, side }: { cardId: string; side?: "tree" | Side }) {
+type CardArtProps = {
+  cardId: string;
+  /** The half that is played; the other one is faded. */
+  side?: "tree" | Side;
+  /** The halves that can be played where the card is held; any other one is grey. */
+  playable?: ReadonlyArray<string>;
+};
+
+/** A whole card as it looks in a hand or in the clearing. */
+export function CardArt({ cardId, side, playable }: CardArtProps) {
   const card = getCard(cardId);
   const axis = card.kind === "split" ? card.axis : "single";
   const played = side && cardFace(card, side)?.image;
+  const open = playable && sides.filter((half) => playable.includes(half)).map((half) => cardFace(card, half)?.image);
   return (
     <span className={styles.art} data-axis={axis}>
-      {cardFaces(cardId).map((face, index) => <Art faded={played !== undefined && played !== face.image} key={index} src={face.image} />)}
+      {card.kind === "winter" ? <Art src={winterImage} /> : cardFaces(cardId).map((face, index) => <Art blocked={open !== undefined && !open.includes(face.image)} faded={played !== undefined && played !== face.image} key={index} src={face.image} />)}
     </span>
   );
 }
 
 // The sliced artwork is already small, so it is served as is.
-function Art({ src, faded = false }: { src: string; faded?: boolean }) {
+function Art({ src, faded = false, blocked = false }: { src: string; faded?: boolean; blocked?: boolean }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img alt="" data-faded={faded || undefined} draggable={false} src={src} />;
+  return <img alt="" data-blocked={blocked || undefined} data-faded={faded || undefined} decoding="sync" draggable={false} src={src} />;
 }
 
 type ForestTreeProps = {

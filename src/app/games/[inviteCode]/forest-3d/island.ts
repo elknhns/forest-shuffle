@@ -5,6 +5,7 @@ import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../
 import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { biomeOf } from "./biomes";
+import { fadeMaterial, fadeTo } from "./fade";
 import { createGround } from "./ground";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
 import { caveLook, lookOf } from "./model-library";
@@ -118,6 +119,8 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
   let marked: Position[] = [];
   let tended = true;
   let updatedAt = -Infinity;
+  /** How much of the models can be seen; the ground and its grass always stay. */
+  let presence = 1;
   let lit: { group: ScoreGroup; since: number | null } | null = null;
 
   /** How far up something jumps that is being counted. */
@@ -134,6 +137,11 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     material.color.setScalar(lit && lit.group !== counted ? SHADE : 1);
     material.emissive.set(lit?.group === counted ? GLOW : "#000000");
     material.emissiveIntensity = 0.38;
+  }
+
+  function fadeItem({ mesh, moving }: Pick<Item, "mesh" | "moving">) {
+    mesh.visible = presence > 0;
+    fadeMaterial(moving.picture, presence, true);
   }
 
   /** Puts an item where it is at this moment and returns whether its model is here. */
@@ -223,6 +231,7 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     mesh.scale.setScalar(0.001);
     group.add(mesh);
     light(moving.picture, counted);
+    fadeItem({ mesh, moving });
     return { mesh, moving, key, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null };
   }
 
@@ -380,6 +389,15 @@ export function createIsland({ name, seat, snow, still, closeUp, onLoaded }: Isl
     contains: (x: number, z: number) => Math.hypot(x, z) <= radius * outline(Math.atan2(z, x)),
     /** Whether every model has been loaded. */
     isLoaded: () => [...items.values()].every(({ bornAt }) => bornAt !== "waiting"),
+    /** Whether nothing is on its way any more: no newcomer, no spreading grass. */
+    isSettled: () => [...items.values()].every(({ arrived, shift, grass }) => arrived && !shift && (!grass || grass.patch.grown === 1)),
+    /** Lets all models fade, from 1 to 0, and leaves the bare meadow. */
+    fade(share: number) {
+      presence = share;
+      items.forEach(fadeItem);
+      fadeTo(banner, share);
+      fadeTo(cave, share);
+    },
     hideBanner() {
       banner.visible = false;
     },

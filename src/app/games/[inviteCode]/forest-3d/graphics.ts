@@ -1,6 +1,6 @@
 export type Level = "low" | "medium" | "high";
 /** How this device draws the world. It belongs to the device and not to the room. */
-export type Graphics = { quality: "auto" | Level; frameRate: 30 | 60 | null; showRate: boolean };
+export type Graphics = { quality: "auto" | Level; frameRate: 30 | 60 | null; showRate: boolean; /** Moves are watched in the 3D view, also by whoever plays in the cards view. */ movesIn3d: boolean };
 
 /** What may be spared. Trees, animals, names and cards never are: they are part of the game. */
 export const levels: Record<Level, { pixels: number; shadowMap: number; shadowMs: number; closeUp: number; flakes: readonly [number, number] }> = {
@@ -19,11 +19,12 @@ export function readGraphics(coarse: boolean): Graphics {
   } catch {
     // Blocked or broken storage only means that nothing was chosen yet.
   }
-  const { quality, frameRate, showRate } = saved ?? {};
+  const { quality, frameRate, showRate, movesIn3d } = saved ?? {};
   return {
     quality: quality === "low" || quality === "medium" || quality === "high" ? quality : "auto",
     frameRate: frameRate === 30 || frameRate === 60 || frameRate === null ? frameRate : coarse ? 30 : 60,
-    showRate: showRate === true
+    showRate: showRate === true,
+    movesIn3d: movesIn3d !== false
   };
 }
 

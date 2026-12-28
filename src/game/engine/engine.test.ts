@@ -37,13 +37,33 @@ describe("drawing", () => {
     expect(game.clearing).toEqual([]);
     expect(game.currentPlayer).toBe(1);
     expect(applyAction(start, "ana", { type: "draw", from: ["deck", "deck"] })).toMatchObject({ clearing: [birch], currentPlayer: 1 });
-    for (const from of [[], ["deck"], ["deck", "deck", "deck"]]) {
-      expect(() => applyAction(start, "ana", { type: "draw", from })).toThrow("exactly 2");
+    for (const from of [[], ["deck", "deck", "deck"]]) {
+      expect(() => applyAction(start, "ana", { type: "draw", from })).toThrow("1 or 2 cards");
     }
     expect(() => applyAction(start, "ana", { type: "draw", from: [birch, birch] })).toThrow("no longer");
   });
 
-  it("finishes a turn that began when cards were still taken one by one", () => {
+  it("takes the cards one by one, so the first is seen before the second is chosen", () => {
+    const birch = cardPicker().tree("birch");
+    const start = testGame({ clearing: [birch], deck: ["oak-1", "oak-2", "oak-3"] });
+    const first = applyAction(start, "ana", { type: "draw", from: ["deck"] });
+    expect(first).toMatchObject({ currentPlayer: 0, turn: start.turn, drawing: true });
+    expect(viewGame(first, "ana")).toMatchObject({ hand: ["oak-1"], pending: { type: "draw-second" } });
+    expect(() => applyAction(first, "ana", { type: "play", cardId: "oak-1", as: "sapling", payment: [] })).toThrow("second card");
+    expect(() => applyAction(first, "ana", { type: "draw", from: ["deck", "deck"] })).toThrow("exactly 1 card");
+
+    const second = applyAction(first, "ana", { type: "draw", from: [birch] });
+    expect(second).toMatchObject({ currentPlayer: 1, drawing: false, clearing: [] });
+    expect(second.players[0].hand).toEqual(["oak-1", birch]);
+    // Each card is an event of its own, and none is told twice.
+    expect(second.events).toMatchObject([
+      { version: first.version, cards: [{ cardId: "oak-1", from: "deck" }] },
+      { version: second.version, cards: [{ cardId: birch, from: "clearing" }] }
+    ]);
+    expect(runOutOfTime(first).events?.at(-1)).toMatchObject({ cause: "time", cards: [{ cardId: "oak-2" }] });
+  });
+
+  it("finishes a turn that began when both cards were still one event", () => {
     const game = applyAction(testGame({ drawing: true, drawn: [{ cardId: "oak-1", from: "deck" }] }, ["oak-1"]), "ana", { type: "draw", from: ["deck"] });
     expect(game).toMatchObject({ currentPlayer: 1, drawing: false });
     expect(game.events?.[0]).toMatchObject({ type: "draw", cards: [{ cardId: "oak-1" }, { from: "deck" }] });
@@ -326,10 +346,10 @@ function randomMove(game: GameState, random: (limit: number) => number): { actio
     if (step) {
       actions.push({ type: "done" });
     } else if (player.hand.length < 10) {
-      const count = drawCount({ held: player.hand.length, open: game.deck.length + game.clearing.length, drawing: false });
-      actions.push({ type: "draw", from: Array.from({ length: count }, () => "deck") });
+      const count = drawCount({ held: player.hand.length, open: game.deck.length + game.clearing.length, drawing: game.drawing });
+      actions.push({ type: "draw", from: ["deck"] }, { type: "draw", from: Array.from({ length: count }, () => "deck") });
       if (game.clearing.length > 0) {
-        actions.push({ type: "draw", from: [game.clearing[random(game.clearing.length)], "deck"].slice(0, count) });
+        actions.push({ type: "draw", from: [game.clearing[random(game.clearing.length)], "deck"].slice(0, 1 + random(count)) });
       }
     }
     if (!game.drawing) {
