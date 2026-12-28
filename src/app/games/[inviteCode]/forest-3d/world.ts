@@ -2,12 +2,15 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
+  Frustum,
   HemisphereLight,
+  Matrix4,
   PCFShadowMap,
   PerspectiveCamera,
   Plane,
   Raycaster,
   Scene,
+  Sphere,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -41,8 +44,16 @@ import { blownAway } from "./wind";
 
 /** Ground around the place of a next tree. */
 const SPOT_MARGIN = 1.8;
-/** How near the camera comes to what is planted. */
+/** From which side the camera looks at what is planted, and how near it comes. */
+const VIEW_FROM = new Vector3(0.3, 0.42, 1);
 const CLOSE = { tree: 17, dweller: 11 };
+/** How much around it has to be in plain sight. */
+const PLAIN = { tree: 2.1, dweller: 1.5 };
+/**
+ * Where a card stands before it goes into the ground: this far from the trunk, on the side of the viewer.
+ * Beside a tree it is small enough to fit below the leaves.
+ */
+const STANDS = { tree: { away: 0.4, scale: 1 }, dweller: { away: 1.3, scale: 0.76 } };
 /** Cards that go to the cave set off once the camera is on its way there. */
 const [CAVE_AFTER_MS, CAVE_MS] = [500, 1150];
 /** A card in a hand that nobody sees, or in the dark of the cave. */
@@ -74,6 +85,8 @@ const TINY_REACH_PX = { fine: 16, coarse: 26 };
 const TINY = 0.75;
 /** An island this near to the camera is fully alive, also when it is not the one being visited. */
 const NEARBY = 22;
+/** No tree or sign is higher above the ground. */
+const ISLAND_HEIGHT = 12;
 
 /** One player's forest. The order of the islands is that of the seats. */
 export type ShownForest = { id: string; name: string; trees: PlacedTree[]; caveCount: number; /** Null while points are hidden. */ points?: number | null; /** Where the next tree may stand. */ spots?: number[] };
@@ -87,6 +100,7 @@ export type Watched = { event: EventView; islandId: string; spot: number | null 
 export type OnScreen = { left: number; top: number; width: number; height: number };
 /** Whether everybody looks at the deck and the clearing for this. */
 const isInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || event.type === "winter" || (event.type === "cave" && event.from === "clearing");
+const isTreeEvent = (event: EventView) => event.type === "plant" && (event.as === "tree" || event.as === "sapling");
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
 type Moored = { name: string; points: number | null; island: Island; season: Season; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
 
@@ -407,9 +421,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     flying.update(now, camera);
     sway(now);
     middle?.showSign(seesMiddle());
+    camera.updateMatrixWorld();
+    const seen = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     for (const [id, { island }] of berths) {
       const eye = island.group.worldToLocal(camera.position.clone());
-      island.update(now, eye, id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY);
+      const picture = new Frustum().setFromProjectionMatrix(seen.clone().multiply(island.group.matrixWorld));
+      const isNear = id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY;
+      island.update(now, eye, isNear && picture.intersectsSphere(new Sphere(new Vector3(), island.radius() * WIDEST + ISLAND_HEIGHT)), picture);
       island.showTag(camera, !showcase && presence === 1 && (!staged || staged.event.type === "draw") && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (now - shadowsAt >= levels[level].shadowMs) {
@@ -517,8 +535,23 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   const seesMiddle = () => Math.hypot(controls.target.x, controls.target.z) < MIDDLE_RADIUS;
 
+  /** Whatever stands between the camera and a new tree or animal steps back, for as long as nobody can look around it. */
+  function clearView() {
+    berths.forEach(({ island, berth }, id) => {
+      if (!staged || lingering || above || staged.islandId !== id || staged.event.type !== "plant" || staged.spot === null) {
+        island.clearView(null);
+        return;
+      }
+      // Where the island and the camera will be once both have arrived.
+      const { position, target } = goalOf(staged);
+      const onIsland = (point: Vector3) => point.sub(new Vector3(berth.x, 0, berth.z)).applyAxisAngle(new Vector3(0, 1, 0), -berth.rotation);
+      island.clearView({ eye: onIsland(position), focus: onIsland(target), reach: isTreeEvent(staged.event) ? PLAIN.tree : PLAIN.dweller });
+    });
+  }
+
   /** Keeps the camera with what everybody watches, wherever that is by now. */
   function hold() {
+    clearView();
     if (staged) {
       if (!lingering) {
         rig.lock(goalOf(staged));
@@ -577,12 +610,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return groundViewOf(islandId);
     }
     const [x, z] = placeOf(spot);
-    const isTree = event.as === "tree" || event.as === "sapling";
+    const isTree = isTreeEvent(event);
     const distance = (isTree ? CLOSE.tree : CLOSE.dweller) * Math.max(1, 0.9 / opening().aspect);
     const target = new Vector3(x, isTree ? 2.4 : 1.8, z + 0.4);
     const { berth } = berths.get(islandId)!;
     const seen = inCanyon(berth, target);
-    return { position: new Vector3(0.3, 0.42, 1).normalize().multiplyScalar(distance).applyAxisAngle(new Vector3(0, 1, 0), heading()).add(seen), target: seen };
+    return { position: VIEW_FROM.clone().normalize().multiplyScalar(distance).applyAxisAngle(new Vector3(0, 1, 0), heading()).add(seen), target: seen };
   }
 
   /** A point before the camera, wherever that is by then. */
@@ -654,14 +687,18 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         // Only the player knows which of their cards became the sapling.
         const cardId = event.cardId ?? (isOwn && leaving.size === 1 ? [...leaving.keys()][0] : null);
         const via = showAt(0, 1, event.cardId === null && cardId !== null);
-        const standing = (y: number): Pose => ({ position: at(x, y, z + 0.9), turned: event.cardId === null && cardId !== null });
+        const { away, scale } = isTreeEvent(event) ? STANDS.tree : STANDS.dweller;
+        const high = CARD.height * scale;
+        const towards = new Vector3(VIEW_FROM.x, 0, VIEW_FROM.z).setLength(away).applyAxisAngle(new Vector3(0, 1, 0), heading());
+        const standing = (y: number): Pose => ({ position: at(x, y, z).add(towards), turned: event.cardId === null && cardId !== null, scale });
         flying.fly(cardId, {
           ...fromHand(cardId),
           steps: [
             { to: via, ms: PLANTED.riseMs },
             { to: via, ms: PLANTED.holdMs },
-            { to: standing(CARD.height / 2), ms: PLANTED.leaveMs, solid: true },
-            { to: standing(-CARD.height * 0.6), ms: PLANTED.sinkMs, solid: true }
+            // On top of all leaves until it stands there; only the ground covers it.
+            { to: standing(high / 2), ms: PLANTED.leaveMs },
+            { to: standing(-high * 0.6), ms: PLANTED.sinkMs, solid: true }
           ],
           onTop: true,
           delay: SHOW_AFTER_MS
@@ -912,6 +949,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       staged = null;
       lingering = false;
       clearStage();
+      clearView();
       if (survey) {
         hold();
       } else {
@@ -959,7 +997,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         lingering = false;
         flying.clear();
         middle?.settle();
-        rig.lock(goalOf(next));
+        hold();
         if (!still) {
           sendCards(next);
         }
@@ -973,6 +1011,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       if (staged) {
         lingering = true;
         clearStage();
+        clearView();
         rig.linger();
         requestRender();
       }

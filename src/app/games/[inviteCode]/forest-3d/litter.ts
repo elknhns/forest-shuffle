@@ -3,19 +3,22 @@ import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Ins
 import type { TreeSpecies } from "../../../../game/engine/cards";
 import type { PlacedTree } from "../../../../game/engine/forest-layout";
 import { hash } from "./hash";
+import { leafColors } from "./leaf-colors";
 import { clock } from "./moving-material";
 import { snowOn, type Snow } from "./snow";
 
 /** What a tree lets fall in autumn: `from` is the height of its lowest leaves, `reach` how far its crown goes. */
 type Fall = { colors: [string, string, string]; kind: "leaf" | "needle"; from: number; reach: number; cone?: string };
 
+const leavesOf = (tree: keyof typeof leafColors): Fall["colors"] => [leafColors[tree].dark, leafColors[tree].light, leafColors[tree].accent];
+
 const falls: Record<TreeSpecies, Fall> = {
-  linden: { colors: ["#c9c04a", "#9db04a", "#e0d060"], kind: "leaf", from: 3.1, reach: 1.25 },
-  oak: { colors: ["#8a5f25", "#b98a3e", "#6f4a1f"], kind: "leaf", from: 3, reach: 1.7 },
-  beech: { colors: ["#b0622a", "#cf8a3c", "#8f8f3c"], kind: "leaf", from: 3.1, reach: 1.4 },
-  sycamore: { colors: ["#b8382a", "#dd6240", "#eba94b"], kind: "leaf", from: 3, reach: 1.4 },
-  "horse-chestnut": { colors: ["#9a5a1c", "#dc9840", "#b9752a"], kind: "leaf", from: 2.9, reach: 1.6 },
-  birch: { colors: ["#e3b93a", "#f2d766", "#b9a93a"], kind: "leaf", from: 2.9, reach: 1.2 },
+  linden: { colors: leavesOf("linden"), kind: "leaf", from: 3.1, reach: 1.25 },
+  oak: { colors: leavesOf("oak"), kind: "leaf", from: 3, reach: 1.7 },
+  beech: { colors: leavesOf("beech"), kind: "leaf", from: 3.1, reach: 1.4 },
+  sycamore: { colors: leavesOf("sycamore"), kind: "leaf", from: 3, reach: 1.4 },
+  "horse-chestnut": { colors: leavesOf("horse-chestnut"), kind: "leaf", from: 2.9, reach: 1.6 },
+  birch: { colors: leavesOf("birch"), kind: "leaf", from: 2.9, reach: 1.2 },
   "silver-fir": { colors: ["#8a7650", "#6fa39a", "#a08a5c"], kind: "needle", from: 2.7, reach: 1.4, cone: "#7c6a4e" },
   "douglas-fir": { colors: ["#8a6238", "#38705f", "#a87a48"], kind: "needle", from: 2.9, reach: 1.4, cone: "#a06a3c" }
 };

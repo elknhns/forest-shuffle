@@ -95,6 +95,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
   const [wantsCards, setWantsCards] = useState<boolean | null>(null);
   const [pulled, setPulled] = useState<Dragged | null>(null);
   const [showingLog, setShowingLog] = useState(false);
+  /** Whoever waits for their turn sees the forests, and their own cards only if they want to. */
+  const [peeks, setPeeks] = useState(false);
   /** The lighter view is offered once, to whose device cannot keep up. */
   const [offered, setOffered] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
@@ -135,6 +137,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
   /** The card can be paid as soon as it is clear where it goes. */
   const bill = !watching && draft?.option && !draft.option.blocked && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId) ? draft.option : null;
   const owes = bill !== null && draft !== null && draft.payment.length < bill.cost;
+  /** The hand comes back when it is needed: to pay for the card in the middle, or after Cancel. */
+  const hidesHand = myTurn ? draft !== null && !watching && !owes : !peeks;
   const besideTree = Boolean(draft?.option?.treeIds) && !draft?.near;
   const prefersCards = wantsCards ?? besideTree;
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
@@ -468,8 +472,9 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
             <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? null : <Hand allowed={onlySome ? allowedParts : undefined} cards={view.hand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand allowed={onlySome ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
+          {finished || myTurn ? null : <button className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</button>}
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => { onLeave?.(); setWantsCards(offersCards); }} type="button">{offersCards ? "Cards view" : "3D view"}</button> : null}
         </div>
       </div>

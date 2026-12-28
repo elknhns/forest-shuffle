@@ -15,6 +15,7 @@ export const clock = { value: 0 };
 const declarations = /* glsl */ `
 uniform float uTime;
 uniform vec4 uWind;   // how far the top bends, height of the plant, phase, trembling of the leaves
+uniform vec2 uWindTo; // where the wind blows, seen from a model that may be turned
 uniform vec4 uLegs;   // height of the hip, how far the legs swing, phase, more than four legs
 uniform vec4 uWings;  // hinge, how far the wings swing, phase, how far up they are held
 uniform vec3 uBody;   // liveliness, phase, how far it winds like a salamander
@@ -55,7 +56,7 @@ const bending = /* glsl */ `
   if (uWind.y > 0.0) {
     float lift = max(0.0, here.y) / uWind.y;
     float gust = 0.35 + sin(uTime * 1.25 + uWind.z) * 0.55 + sin(uTime * 0.53 + uWind.z * 1.7) * 0.4;
-    transformed.xz += vec2(1.0, 0.45) * gust * uWind.x * pow(lift, 1.6);
+    transformed.xz += uWindTo * gust * uWind.x * pow(lift, 1.6);
     transformed += uWind.w * smoothstep(0.36, 0.55, lift) * sin(uTime * 3.6 + vec3(here.y + here.z, here.x * 1.3, here.y + here.x) * 5.0);
   }
   if (uLegs.y > 0.0) {
@@ -127,9 +128,12 @@ export type MovingMaterial = {
   dress(smooth: boolean): void;
   /** `spread` is true for a bird whose model has open wings. */
   pose(pose: Pose, spread?: boolean): void;
+  /** The model is turned by this much, and the wind is not. */
+  turn(angle: number): void;
   dispose(): void;
 };
 
+const WIND = [1, 0.45];
 const bare = { snow: { value: 0 }, spring: { value: 0 } };
 
 /** `height` is that of the plant; `phase` makes neighbours move one after the other. Snow lies on plants, never on animals. */
@@ -141,6 +145,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   const uniforms = {
     uTime: clock,
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
+    uWindTo: { value: [...WIND] },
     uLegs: { value: [walking?.legs.hip ?? 0, 0, 0, walking?.legs.many ? 1 : 0] },
     uWings: { value: [winged?.hinge ?? 0, 0, 0, winged?.flutter ? 0.4 : 0.12] },
     uSnow: motion.kind === "sway" ? snow : { value: 0 },
@@ -180,6 +185,11 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       uniforms.uLegs.value[2] = strideAt % (Math.PI * 2);
       uniforms.uWings.value[1] = flap;
       uniforms.uWings.value[2] = flapAt % (Math.PI * 2);
+    },
+    turn(angle) {
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      uniforms.uWindTo.value[0] = WIND[0] * cos - WIND[1] * sin;
+      uniforms.uWindTo.value[1] = WIND[0] * sin + WIND[1] * cos;
     },
     dispose() {
       picture.dispose();
