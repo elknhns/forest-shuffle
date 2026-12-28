@@ -1,11 +1,11 @@
-/* Both last as long as the scene they belong to: 3.4 seconds, and 6 for the blizzard. */
+/* Both last as long as the scene they belong to: 3.4 seconds, and 6 for the blizzard once everybody has seen its card. */
 .announcement { position: fixed; z-index: 6; right: 16px; bottom: max(190px, 27vh); left: 16px; text-align: center; pointer-events: none; animation: passing 3.4s ease-in-out both; }
 .announcement p { margin: 0; font-size: clamp(2.6rem, 8vmin, 4.4rem); text-shadow: 0 0 18px #fff, 0 0 6px #fff, 0 0 40px #fff; }
 @keyframes passing { 0%, 22% { opacity: 0; transform: translateY(8px); } 45%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* Above everything, dialogs included. */
-.blizzard { position: fixed; z-index: 450; inset: 0; display: grid; place-content: center; overflow: hidden; background: linear-gradient(#e4ecf1, #f3f7f9); text-align: center; animation: storm 6s linear both; }
-.blizzard p { margin: 0; padding: 0 16px; font-size: clamp(3.6rem, 13vmin, 7rem); animation: here 6s ease-in-out both; }
+.blizzard { position: fixed; z-index: 450; inset: 0; display: grid; place-content: center; overflow: hidden; background: linear-gradient(#e4ecf1, #f3f7f9); text-align: center; animation: storm 6s linear var(--after, 0ms) both; }
+.blizzard p { margin: 0; padding: 0 16px; font-size: clamp(3.6rem, 13vmin, 7rem); animation: here 6s ease-in-out var(--after, 0ms) both; }
 /* White within 1.4 seconds, silent for one more, and gone at the end. */
 @keyframes storm { 0% { opacity: 0; } 23%, 86% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes here { 0%, 40% { opacity: 0; } 63%, 86% { opacity: 1; } 100% { opacity: 0; } }

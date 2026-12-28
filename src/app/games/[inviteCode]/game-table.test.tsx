@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { baseCards } from "../../../game/engine/cards";
 import { applyAction } from "../../../game/engine/engine";
 import type { EventView } from "../../../game/engine/events";
+import { playOptions } from "../../../game/engine/options";
 import type { GameState } from "../../../game/engine/state";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
@@ -93,6 +94,24 @@ describe("game table", () => {
     expect(button(/^Budi/).getAttribute("aria-label")).not.toContain("point");
   });
 
+  it("greys out the cards and the halves that an effect does not allow", () => {
+    const pick = cardPicker();
+    const [fox, oak, bird] = [pick.dweller("red-fox", "left"), pick.tree("oak"), pick.dweller("bullfinch", "top")];
+    const free = (tag: "paw" | null) => testGame({ steps: [{ type: "play", reason: "free", tag: tag ?? undefined, remaining: 1, deferred: [] }] } as Partial<GameState>, [fox, oak, bird], [testTree("t1", pick.tree("linden"))]);
+    const blocked = (cardId: string) => [...document.querySelectorAll(`[aria-label="Your hand"] [data-card="${cardId}"] img`)].map((image) => image.hasAttribute("data-blocked"));
+    show(viewGame(free("paw"), "ana"));
+    const halves = playOptions(viewGame(free("paw"), "ana"), fox).map(({ blocked: reason }) => reason !== null);
+    expect(halves).toContain(false);
+    expect(blocked(fox)).toEqual(halves);
+    expect(blocked(oak)).toEqual([true]);
+    expect(blocked(bird)).toEqual([true, true]);
+    expect(button("Oak, not allowed now")).toBeTruthy();
+    cleanup();
+
+    show(viewGame(free(null), "ana"));
+    expect(document.querySelector('[aria-label="Your hand"] [data-blocked]')).toBeNull();
+  });
+
   it("goes to the middle, confirms every card by itself and comes home after the second", async () => {
     const pick = cardPicker();
     const [birch, beech] = [pick.tree("birch"), pick.tree("beech")];
@@ -130,7 +149,7 @@ describe("game table", () => {
   });
 
   it("always offers the way back, which forgets what was chosen", async () => {
-    const server = serve(testGame({ deck: ["birch-1", "birch-2", "birch-3"] }));
+    const server = serve(testGame({ clearing: ["oak-1"], deck: ["birch-1", "birch-2", "birch-3"] }));
     show(viewGame(server.state, "ana"));
     click("Draw cards");
     click(/^Take from the deck/);
@@ -173,12 +192,38 @@ describe("game table", () => {
     expect(screen.getByText(warning)).toBeTruthy();
   });
 
+  it("draws two cards at once from the deck when nothing lies in the clearing", async () => {
+    const pick = cardPicker();
+    const server = serve(testGame({ clearing: [], deck: [pick.tree("oak"), pick.tree("linden"), pick.tree("oak")] }, []));
+    show(viewGame(server.state, "ana"));
+    click("Draw cards");
+    click(/^Take from the deck/);
+    expect(screen.getByText("Top 2 cards of the deck chosen")).toBeTruthy();
+    click("Take 2 cards");
+    await waitFor(() => expect(server.sent).toMatchObject([{ action: { type: "draw", from: ["deck", "deck"] } }]));
+    await waitFor(() => expect(visited).toBe("ana"));
+  });
+
+  it("counts the tree symbols of a forest, and says what a Roe Deer would bring", () => {
+    const pick = cardPicker();
+    const deer = pick.dweller("roe-deer", "right");
+    const symbol = playOptions(viewGame(testGame({}, [deer]), "ana"), deer).find(({ as }) => as === "right")!.face!.symbol;
+    const lit = () => [...document.querySelectorAll('[aria-label="Tree symbols of Ana"] [data-lit="true"]')].map(({ textContent }) => textContent);
+    show(viewGame(testGame({}, [deer, pick.tree("oak"), pick.tree("oak")], [testTree("t1", pick.tree(symbol)), testTree("t2", pick.tree(symbol))]), "ana"));
+    expect(lit()).toEqual([]);
+    click(/Roe Deer/);
+    expect(lit()).toHaveLength(1);
+    click(/^Roe Deer.*Right half/);
+    expect(lit()[0]).toMatch(/2$/);
+    expect(screen.getByText("9 points if played now")).toBeTruthy();
+  });
+
   it("lets the player choose again when the server refuses", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.body ? Response.json({ error: "No" }, { status: 422 }) : new Response(null, { status: 204 })));
     show(viewGame(testGame(), "ana"));
     click("Draw cards");
     click(/^Take from the deck/);
-    click("Take card");
+    click("Take 2 cards");
     await screen.findByRole("alert");
     await waitFor(() => expect(world.pick).toHaveBeenLastCalledWith([]));
     expect(visited).toBe("middle");
@@ -202,20 +247,20 @@ describe("game table", () => {
       const server = serve(state);
       show(viewGame(state, "ana"));
       fireEvent.click(screen.getAllByRole("button", { name: "Oak" })[0]);
-      click(/^Oak.*Tree/);
       return { server, oak, other, birch };
     };
     const zone = () => screen.getByRole("region", { name: "Pay for a card" });
+    const stage = () => within(screen.getByRole("region", { name: "Play a card" }));
     const hand = () => within(screen.getByRole("region", { name: "Your hand" }));
 
     it("lights a leaf for each card with the right symbol, and promises nothing before the last", () => {
       prepare();
-      expect(within(zone()).getByText("Take another turn")).toBeTruthy();
-      expect(within(zone()).getByRole("img", { name: "0 of 2 brown leaves" })).toBeTruthy();
+      expect(stage().getByText("Take another turn")).toBeTruthy();
+      expect(stage().getByRole("img", { name: "0 of 2 brown leaves" })).toBeTruthy();
       expect(within(zone()).getByText("Drop 2 cards here to pay")).toBeTruthy();
       click("Oak");
-      expect(within(zone()).getByRole("img", { name: "1 of 2 brown leaves" })).toBeTruthy();
-      expect(within(zone()).queryByText("You get the bonus")).toBeNull();
+      expect(stage().getByRole("img", { name: "1 of 2 brown leaves" })).toBeTruthy();
+      expect(stage().queryByText("You get the bonus")).toBeNull();
       expect(button("Play card").disabled).toBe(true);
     });
 
@@ -223,7 +268,7 @@ describe("game table", () => {
       const { server, oak, other, birch } = prepare();
       click("Oak");
       click("Birch");
-      expect(within(zone()).getByText("No bonus with these cards")).toBeTruthy();
+      expect(stage().getByText("No bonus with these cards")).toBeTruthy();
       expect(hand().queryByRole("button", { name: "Birch" })).toBeNull();
       click("Take back Birch");
       expect(hand().getByRole("button", { name: "Birch" })).toBeTruthy();
@@ -237,7 +282,7 @@ describe("game table", () => {
     it("takes a card that is dropped on it, and no other", () => {
       prepare();
       Element.prototype.setPointerCapture = vi.fn();
-      vi.spyOn(zone(), "getBoundingClientRect").mockReturnValue({ left: 100, right: 700, top: 80, bottom: 360 } as DOMRect);
+      vi.spyOn(screen.getByRole("region", { name: "Play a card" }), "getBoundingClientRect").mockReturnValue({ left: 100, right: 700, top: 80, bottom: 360 } as DOMRect);
       const drop = (name: string, y: number) => {
         const card = hand().getByRole("button", { name });
         for (const [type, at] of [["pointerdown", 700], ["pointermove", 680], ["pointermove", y], ["pointerup", y]] as const) {
@@ -414,9 +459,10 @@ describe("game table", () => {
     const table = (watching: EventView | null) => <MantineProvider><Table hasPicture struggling={false} view={view} watching={watching} /></MantineProvider>;
     const { rerender } = show(view);
     click("Birch");
-    click(/^Sapling/);
+    click("Flip to sapling");
     rerender(table({ id: 1, version: 1, playerId: "budi", type: "draw", cause: "turn", cards: [{ cardId: null, from: "deck" }] }));
     expect(screen.getByText(/takes 1 card from the deck$/)).toBeTruthy();
+    // The card lies in the hand meanwhile, so that everybody sees the scene.
     expect(button("Birch, playing").getAttribute("aria-disabled")).toBe("true");
     expect((button("Plant sapling") as HTMLButtonElement).disabled).toBe(true);
     rerender(table(null));
@@ -450,7 +496,7 @@ describe("game table", () => {
       const server = serve(state);
       show(viewGame(state, "ana"));
       click("Birch");
-      click(/^Sapling/);
+      click("Flip to sapling");
       const [spots, chosen] = world.markSpots.mock.lastCall!;
       expect(chosen).toBe(spots[0]);
       click("Plant sapling");
@@ -466,16 +512,14 @@ describe("game table", () => {
       pull();
       expect(world.markSpots.mock.lastCall![1]).toBe(3);
       pointer("pointerup", 420, 400);
-      // The click that follows a drop does not put the card back.
-      click("Birch, playing");
-      expect(button(/^Birch.*Tree/)).toBeTruthy();
-      click(/^Sapling/);
+      expect(within(screen.getByRole("region", { name: "Play a card" })).getByRole("heading", { name: "Birch" })).toBeTruthy();
+      click("Flip to sapling");
       click("Plant sapling");
       await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: birch, as: "sapling", spot: 3 } }));
     });
 
-    it("only asks to confirm a sapling when an animal is dropped on open ground", async () => {
-      const { fox, state: withTrees } = withFox();
+    it("lets an animal that is dropped on open ground become a sapling there, or go beside a tree", async () => {
+      const { fox, payment, state: withTrees } = withFox();
       const server = serve(withTrees);
       world.spotAt.mockReturnValue(5);
       show(viewGame(withTrees, "ana"));
@@ -484,8 +528,18 @@ describe("game table", () => {
       for (const [type, y] of [["pointerdown", 700], ["pointermove", 680], ["pointermove", 400], ["pointerup", 400]] as const) {
         fireEvent(card, new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 400, clientY: y }));
       }
-      expect(screen.queryByRole("region", { name: "Play a card" })).toBeNull();
-      expect(screen.getByText("Plant this card face down as a sapling?")).toBeTruthy();
+      // The hand does not take the click that the browser reports after a drop.
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
+      expect(screen.getByText("Press a half to choose it")).toBeTruthy();
+      expect(button("Play card").disabled).toBe(true);
+      click(/^Red Fox.*Left half/);
+      expect(screen.getByText("Now press the tree it belongs to")).toBeTruthy();
+      click("Place on the left of Linden");
+      payment.forEach((_, index) => click(["Birch", "Beech"][index]));
+      expect(button("Play card").disabled).toBe(false);
+      // Turned over it needs no payment, and it still knows where it was dropped.
+      click("Flip to sapling");
+      expect(screen.queryByRole("region", { name: "Pay for a card" })).toBeNull();
       click("Plant sapling");
       await waitFor(() => expect(server.sent[0]).toMatchObject({ action: { cardId: fox, as: "sapling", spot: 5, payment: [] } }));
     });
@@ -518,12 +572,23 @@ describe("game table", () => {
         show(viewGame(withTree, "ana"));
         drop(/^Red Fox/);
         expect(world.markSpots.mock.calls.some(([spots]) => spots?.includes(treeSpot) && spots.length > 1)).toBe(true);
-        // Only what fits beside this tree is offered.
-        expect(screen.queryByRole("button", { name: /^Sapling/ })).toBeNull();
         click(/^Red Fox.*Left half/);
-        expect(button("Play card")).toBeTruthy();
-        expect(document.querySelector("[data-target] [aria-pressed=true]")).toBeTruthy();
+        // The tree is known, so the 3D picture stays and the card can be paid at once.
+        expect(cards()).toBeNull();
+        expect(screen.getByRole("region", { name: "Pay for a card" })).toBeTruthy();
         expect(server.sent).toHaveLength(0);
+      });
+
+      it("plants a card that is flipped after it was dropped on a tree beside that tree", () => {
+        world.spotAt.mockReturnValue(treeSpot);
+        show(viewGame(withTree, "ana"));
+        drop(/^Red Fox/);
+        click("Flip to sapling");
+        const [spots, chosen] = world.markSpots.mock.lastCall!;
+        expect(spots).toContain(chosen);
+        expect(button("Plant sapling").disabled).toBe(false);
+        click("Flip back");
+        expect(screen.getByText("Press a half to choose it")).toBeTruthy();
       });
 
       it("asks nothing when only one half still fits there", () => {
@@ -534,8 +599,8 @@ describe("game table", () => {
         world.spotAt.mockReturnValue(treeSpot);
         show(viewGame({ ...withTree, players: [{ ...me, forest: [full, ...others] }, ...rest] }, "ana"));
         drop(/^Red Fox/);
-        expect(screen.queryByRole("region", { name: "Play a card" })).toBeNull();
-        expect(button("Play card")).toBeTruthy();
+        expect(button(/^Red Fox.*Left half/).getAttribute("aria-pressed")).toBe("true");
+        expect(document.querySelectorAll("[data-stage] button[aria-pressed]:disabled")).toHaveLength(1);
       });
 
       /** Ana's fox in the air above her first tree, which already has dwellers on these sides. */
@@ -603,7 +668,7 @@ describe("game table", () => {
     it("moves the tree to another spot by pressing the ground", () => {
       show(viewGame(state, "ana"));
       click("Birch");
-      click(/^Sapling/);
+      click("Flip to sapling");
       act(() => scene.current.onSpot?.(4));
       expect(world.markSpots.mock.lastCall![1]).toBe(4);
     });
@@ -611,7 +676,7 @@ describe("game table", () => {
     it("plants at the end of the rows in the cards view, where the place is picked by itself", () => {
       show(viewGame(state, "ana"), false);
       click("Birch");
-      click(/^Sapling/);
+      click("Flip to sapling");
       const places = screen.getAllByRole("button", { name: "Plant here" });
       expect(places).toHaveLength(1);
       expect(places[0].getAttribute("aria-pressed")).toBe("true");
@@ -632,7 +697,7 @@ describe("game table", () => {
       vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.body ? Response.json({ error: "Plant next to your forest" }, { status: 422 }) : new Response(null, { status: 204 })));
       show(viewGame(state, "ana"));
       click("Birch");
-      click(/^Sapling/);
+      click("Flip to sapling");
       click("Plant sapling");
       expect((await screen.findByRole("alert")).textContent).toBe("Plant next to your forest");
       expect(world.markSpots).toHaveBeenLastCalledWith(null, null, []);
@@ -670,7 +735,7 @@ describe("game table", () => {
     it("takes the rings away with the table", () => {
       const { unmount } = show(viewGame(state, "ana"));
       click("Birch");
-      click(/^Sapling/);
+      click("Flip to sapling");
       expect(world.markSpots.mock.lastCall![0]).not.toBeNull();
       unmount();
       expect(world.markSpots).toHaveBeenLastCalledWith(null, null);

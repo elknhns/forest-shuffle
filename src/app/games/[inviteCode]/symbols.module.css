@@ -1,0 +1,17 @@
+/* The symbol in the corner of a tree card, 266 px from its left and 36 px from its top; everything follows `--size`. */
+.symbol { display: block; flex: 0 0 auto; width: var(--size); height: var(--size); border-radius: 50%; background-color: var(--white); background-position: calc(var(--size) * -9.29) calc(var(--size) * -.816); background-size: calc(var(--size) * 11.05) auto; }
+
+.counts { --size: 22px; position: absolute; top: calc(100% - 2px); left: 18px; display: flex; gap: 4px; margin: 0; padding: 4px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .8); list-style: none; }
+.counts li { display: flex; align-items: center; gap: 4px; padding: 2px 7px 2px 3px; border-radius: 13px; font-variant-numeric: tabular-nums; }
+.counts li[data-none="true"] { opacity: .42; }
+.counts li[data-lit="true"] { opacity: 1; background: var(--sun); }
+.name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 760px) {
+  .counts { --size: 20px; position: static; flex: 1 0 100%; justify-content: space-between; gap: 0; box-sizing: border-box; padding: 2px; }
+  .counts li { gap: 3px; padding: 1px 4px 1px 2px; }
+}
+/* A phone on its side has no height to spare. */
+@media (max-height: 520px) {
+  .counts { top: auto; bottom: 0; left: 18px; transform: translateY(100%); }
+}

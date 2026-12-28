@@ -69,9 +69,9 @@ const birds = ["great-spotted-woodpecker", "chaffinch", "bullfinch", "tawny-owl"
 type FlyingBird = `${(typeof birds)[number]}-flying`;
 
 /** Models that do not belong to one species. */
-export const otherModels = ["cave", "sapling", ...birds.map((bird) => `${bird}-flying` as const)] as const satisfies string[];
+export const otherModels = ["cave", "sapling", "ant", ...birds.map((bird) => `${bird}-flying` as const)] as const satisfies string[];
 
-export type ModelName = (typeof detailedModels)[keyof typeof detailedModels][number] | "cave" | "sapling" | FlyingBird;
+export type ModelName = (typeof detailedModels)[keyof typeof detailedModels][number] | "cave" | "sapling" | "ant" | FlyingBird;
 
 export const flyingModelFor = (species: SpeciesId): ModelName | null => birds.find((bird) => bird === species) ? (`${species}-flying` as FlyingBird) : null;
 

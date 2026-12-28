@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
+import { BoxGeometry, Vector3, type InstancedMesh, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { baseCards } from "../../../../game/engine/cards";
@@ -252,17 +252,20 @@ describe("life in the forest", () => {
 
   it("shows one pair of eyes in the cave per card", () => {
     start();
-    const eyes = () => {
-      const found: Object3D[] = [];
-      (drawn.scene as Scene).traverse((object) => object.name === "eye" && object.visible && found.push(object));
-      return found.length;
-    };
+    const eyes = () => (find("eyes") as InstancedMesh).count;
+    const size = () => find("eyes")!.parent!.scale.x;
     show(forest(1), 0, true);
     draw(100);
     expect(eyes()).toBe(0);
-    show(forest(1), 3, false);
+    const empty = size();
+    show(forest(1), 13, false);
     draw(100);
-    expect(eyes()).toBe(6);
+    expect(eyes()).toBe(26);
+    // The cave grows little by little to make room for them.
+    const growing = size();
+    draw(4000);
+    expect(growing).toBeLessThan(size());
+    expect(size()).toBeGreaterThan(empty * 1.4);
   });
 
   it("shows everything at once and stands still when the player prefers reduced motion", () => {
@@ -300,13 +303,19 @@ describe("the islands of all players", () => {
   /** Where the camera is as the owner of this tree's island sees it. */
   const cameraFrom = (tree: string) => islandOf(tree).worldToLocal((drawn.camera as PerspectiveCamera).position.clone());
 
+  /** The direction in which the camera looks, seen from above. */
+  const looks = () => {
+    const { x, z } = (drawn.camera as PerspectiveCamera).getWorldDirection(new Vector3());
+    return Math.atan2(x, z);
+  };
+
   it("shows everyone at once, facing outwards, and starts before the visited one", () => {
     start();
     world.show(table(), "ana");
     draw(2000);
     expect(islandOf("a0").position.distanceTo(islandOf("b0").position)).toBeGreaterThan(25);
     expect(cameraFrom("a0").z).toBeGreaterThan(5);
-    // The camera stands at the outer shore, so the clearing and the other forests lie behind the visited one.
+    // The camera stands at the player's own shore, so the clearing and the other forests lie behind their forest.
     expect(cameraFrom("b0").z).toBeLessThan(-20);
   });
 
@@ -318,18 +327,19 @@ describe("the islands of all players", () => {
     expect(find("b0")!.scale.y).toBe(1);
   });
 
-  it("flies around the canyon to another island, also after the player moved the camera", () => {
+  it("floats straight to another island without turning, also after the player moved the camera", () => {
     start();
-    world.show(table(), "ana");
+    world.show(table(), "ana", "ana");
     draw(100);
-    const before = cameraFrom("a0");
+    const before = looks();
     container.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
-    world.show(table(), "budi");
-    draw(1100);
-    const halfway = (drawn.camera as PerspectiveCamera).position;
-    expect(Math.hypot(halfway.x, halfway.z)).toBeGreaterThan(20);
-    draw(2000);
-    expect(cameraFrom("b0").distanceTo(before)).toBeLessThan(0.01);
+    world.show(table(), "budi", "ana");
+    for (let step = 0; step < 30; step += 1) {
+      draw(100);
+      expect(Math.cos(looks() - before)).toBeCloseTo(1, 5);
+    }
+    // Budi's island faces the other way, so its cave is in front now.
+    expect(cameraFrom("b0").z).toBeLessThan(-5);
   });
 
   it("keeps the camera with its island when a neighbour needs more room", () => {
@@ -479,7 +489,7 @@ describe("the middle island", () => {
     expect(looks().opacity).toBeLessThan(0.8);
     expect(looks().transparent).toBe(true);
     draw(2000);
-    for (const name of ["t0", "banner", "eye"]) {
+    for (const name of ["t0", "banner", "eyes"]) {
       expect(seen(find(name)!)).toBe(false);
     }
     expect(seen(lying())).toBe(false);
@@ -967,21 +977,39 @@ describe("winter in the world", () => {
     expect(snowOf(find(trees[0].dwellers[0].key)!)).toBe(0);
   });
 
-  it("melts only the winner's island, everything for the final boards, and comes back", () => {
+  /** Which islands show something, by seat. */
+  const shown = (name: string) => (drawn.scene as Scene).children.filter((child) => child.getObjectByName("t0")).map((island) => Boolean(island.getObjectByName(name)?.visible));
+
+  it("brings spring to the winner's island and hills of snow to all others, and comes back", () => {
     open();
-    world.winter(3);
+    // The deck ran out before the last winter card came.
+    world.winter(1);
     draw(3000);
-    world.melt(["budi"]);
+    expect([shown("snow-hills"), shown("flowers")].flat()).toEqual(Array(6).fill(false));
+    world.bloom(["budi"]);
     draw(3000);
     expect(depths()).toEqual([1, 0, 1]);
-    expect(flakes()).toBeGreaterThan(0);
-    world.melt("all");
-    draw(3000);
-    expect([...depths(), middle()]).toEqual([0, 0, 0, 0]);
+    expect(shown("flowers")).toEqual([false, true, false]);
+    expect(shown("snow-hills")).toEqual([true, false, true]);
     expect(flakes()).toBe(0);
-    world.melt(null);
+    world.bloom(null);
     draw(3000);
-    expect(depths()).toEqual([1, 1, 1]);
+    depths().forEach((depth) => expect(depth).toBeCloseTo(0.45));
+    expect([shown("snow-hills"), shown("flowers")].flat()).toEqual(Array(6).fill(false));
+  });
+
+  it("lets leaves fall until the second winter", () => {
+    open();
+    world.show(forests.map((shown) => ({ ...shown, trees: layoutForest([testTree("t0", cardPicker().tree("oak"))]) })), "ana");
+    draw(3000);
+    const leaves = () => shown("leaves")[0];
+    expect(leaves()).toBe(true);
+    world.winter(1);
+    draw(3000);
+    expect(leaves()).toBe(true);
+    world.winter(2);
+    draw(3000);
+    expect(leaves()).toBe(false);
   });
 
   it("lets as many flakes fall as the graphics level allows, and none with reduced motion", () => {

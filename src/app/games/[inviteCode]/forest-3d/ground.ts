@@ -2,6 +2,7 @@ import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, Ins
 
 import type { Biome } from "./biomes";
 import { createCliffs, edgeOf, plateauOf } from "./cliffs";
+import { hash } from "./hash";
 import { meadowShader, type Patch } from "./meadow";
 import { WIDEST, type Outline } from "./outline";
 import { snowOn, type Snow } from "./snow";
@@ -10,10 +11,6 @@ import { soilNoise } from "./soil-noise";
 /** More trees than any forest has. */
 const MOST_PATCHES = 256;
 
-const hash = (x: number, y: number) => {
-  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
 /** Paints dry, cracked soil and the grass on it. The spots belong to the place, so they stay where they are when the forest grows. */
 const soilPaint = /* glsl */ `
 #include <color_fragment>
@@ -27,15 +24,18 @@ const soilPaint = /* glsl */ `
   // Dry mud breaks into plates; the cracks run between them.
   float crack = 1.0 - smoothstep(0.012, 0.05, plateEdge(at * 1.15 + soilNoise(at * 4.0 + 20.0) * 0.22));
   soil = mix(soil, uCrack, crack * smoothstep(0.42, 0.62, wide) * 0.55);
-  float depth = meadowDepth(at);
+  // In spring there is grass everywhere, and it is as green as nowhere else.
+  float depth = meadowDepth(at) + uSpring * 9.0;
+  vec3 lush = mix(uLush, vec3(0.1, 0.3, 0.045), uSpring);
+  vec3 bright = mix(uBright, vec3(0.28, 0.56, 0.1), uSpring);
   // Soil that roots reach into is darker and has no cracks, long before the first tufts.
   float rooted = smoothstep(-3.6, 0.4, depth + (wide - 0.5) * 2.4);
-  soil = mix(soil, mix(mix(uDamp, uEarth, 0.5), uLush, 0.3 * rooted) * (0.8 + grain * 0.4), rooted * 0.85);
+  soil = mix(soil, mix(mix(uDamp, uEarth, 0.5), lush, 0.3 * rooted) * (0.8 + grain * 0.4), rooted * 0.85);
   // Above 0 grass grows here; right at 0 single blades still let the soil through.
   float turf = depth - meadowStart(at) + (grain - 0.5) * 1.2;
-  vec3 grass = mix(uLush, uBright, (soilNoise(at * 2.4 + 30.0) * 0.6 + soilNoise(at * 0.7 + 10.0) * 0.4) * 0.85) * (0.9 + grain * 0.2);
+  vec3 grass = mix(lush, bright, (soilNoise(at * 2.4 + 30.0) * 0.6 + soilNoise(at * 0.7 + 10.0) * 0.4) * 0.85) * (0.9 + grain * 0.2);
   // Drier where it is thin, but in patches, so that no rim runs around the meadow.
-  grass = mix(grass, mix(uStraw, uLush, 0.45) * (0.8 + grain * 0.3), smoothstep(2.6, -0.6, depth + (soilNoise(at * 1.1 + 130.0) - 0.5) * 2.0) * 0.75);
+  grass = mix(grass, mix(uStraw, lush, 0.45) * (0.8 + grain * 0.3), smoothstep(2.6, -0.6, depth + (soilNoise(at * 1.1 + 130.0) - 0.5) * 2.0) * 0.75);
   soil = mix(soil, grass, smoothstep(-0.9, 1.3, turf));
   diffuseColor.rgb = soil;
 }
@@ -43,6 +43,7 @@ const soilPaint = /* glsl */ `
 const soilShader = /* glsl */ `
 varying vec2 vGround;
 uniform vec3 uEarth, uDry, uDamp, uCrack, uLush, uBright, uStraw;
+uniform float uSpring;
 `;
 const plates = /* glsl */ `
 /** 0 where two plates of dry mud meet. */
@@ -62,11 +63,11 @@ float plateEdge(vec2 p) {
 }
 `;
 
-function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }): MeshStandardMaterial {
+function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }, spring: Snow): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1 });
   material.onBeforeCompile = (shader) => {
     const colors = { uEarth: soil.earth, uDry: soil.dry, uDamp: soil.damp, uCrack: soil.crack, uLush: grass.lush, uBright: grass.bright, uStraw: grass.straw };
-    Object.assign(shader.uniforms, meadow);
+    Object.assign(shader.uniforms, meadow, { uSpring: spring });
     for (const [name, color] of Object.entries(colors)) {
       shader.uniforms[name] = { value: new Color(color) };
     }
@@ -77,10 +78,10 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
 }
 
 /** The ground of one island, with its cliffs and pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Object3D, biome: Biome, outline: Outline, snow: Snow) {
+export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
-  const material = snowOn(soilMaterial(biome, meadow), snow, "soil");
+  const material = snowOn(soilMaterial(biome, meadow, spring), snow, "soil");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   const ground = new Mesh(new BufferGeometry(), material);
   const cliffs = createCliffs(scene, biome, snow);

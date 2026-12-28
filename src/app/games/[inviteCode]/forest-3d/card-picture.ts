@@ -76,6 +76,7 @@ export function cardTexture(cardId: string | null, onLoaded: () => void): Textur
 }
 
 const plane = new PlaneGeometry(CARD.width, CARD.height);
+const haloPlane = new PlaneGeometry(CARD.width + 0.22, CARD.height + 0.22);
 
 /** A card in the world that faces its own z axis, with the back of a card behind it. The pictures are shared; `dispose` keeps them. */
 export function createCard(cardId: string | null, onLoaded: () => void) {
@@ -87,19 +88,30 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
   back.rotation.y = Math.PI;
   back.position.z = -0.012;
   const card = new Group();
-  card.add(front, back);
+  // A cold light behind it, while nobody knows yet what it is.
+  const halo = new Mesh(haloPlane, new MeshBasicMaterial({ color: "#e6f5ff", transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }));
+  halo.position.z = -0.006;
+  halo.visible = false;
+  card.add(front, back, halo);
   return {
     card,
+    glow(strength: number) {
+      halo.visible = strength > 0;
+      halo.material.opacity = strength * 0.6;
+    },
     /** Draws the card after everything else, whatever stands in front of it; null puts it back into the world. */
     putOnTop(order: number | null) {
       for (const side of [front, back]) {
         side.renderOrder = order ?? 0;
         side.material.depthTest = order === null;
       }
+      halo.renderOrder = (order ?? 0) - 1;
+      halo.material.depthTest = order === null;
     },
     dispose() {
       front.material.dispose();
       back.material.dispose();
+      halo.material.dispose();
     }
   };
 }

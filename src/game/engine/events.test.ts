@@ -38,6 +38,19 @@ describe("events", () => {
     expect(typesOf(empty)).toEqual([]);
   });
 
+  it("keeps everybody guessing once two winter cards are out", () => {
+    const drawTwo = (deck: string[], winterCards = 2) => applyAction(testGame({ deck, winterCards }), "ana", deckDraw).events;
+    const [birch, oak] = ["birch-1", "oak-1"];
+    expect(drawTwo([birch, oak], 1)![0]).not.toHaveProperty("tense");
+    expect(drawTwo([birch, oak])).toMatchObject([{ type: "draw", tense: true, cards: [{ cardId: birch }, { cardId: oak }] }]);
+    expect(drawTwo([birch, oak])![0]).not.toHaveProperty("waiting");
+    // Always two cards rise, whatever they turn out to be, and the first one is seen although the second ends the game.
+    expect(drawTwo([birch, "winter-3", oak])).toMatchObject([{ type: "draw", tense: true, waiting: 1, cards: [{ cardId: birch }] }, { type: "winter", stage: 3 }]);
+    expect(drawTwo(["winter-3", birch, oak])).toMatchObject([{ type: "winter", stage: 3, waiting: 1 }]);
+    const planted = applyAction(testGame({ deck: [birch], winterCards: 2 }, [oak]), "ana", { type: "play", cardId: oak, as: "sapling", payment: [] });
+    expect(planted.events!.at(-1)).toMatchObject({ type: "reveal", tense: true });
+  });
+
   it("reports what was planted, how it was paid and what was revealed", () => {
     const cards = cardPicker();
     const [linden, oak] = [cards.tree("linden"), cards.tree("oak")];

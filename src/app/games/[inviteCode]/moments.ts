@@ -1,6 +1,7 @@
 import { cardFace, getCard, getSpecies } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
+import { tenseCards, waitingCards } from "../../../game/scene-time";
 import { cardName } from "./card-art";
 
 /** What happened in one version of the game, watched in one go. */
@@ -154,9 +155,13 @@ function withoutDwellers({ id, slots }: GameView["players"][number]["forest"][nu
   return kept;
 }
 
-/** One line for everybody who watches. */
+/** One line for everybody who watches. Whatever may still be the last winter card sounds the same. */
 export function describe(event: EventView, view: GameView): string {
   const name = view.players.find(({ id }) => id === event.playerId)?.name ?? "Someone";
+  const secret = tenseCards(event) > 0 || waitingCards(event) > 0 ? tenseCards(event) + waitingCards(event) : 0;
+  if (secret > 0) {
+    return `${event.type === "draw" && event.cause === "time" ? "Time is up. " : ""}${name} turns over ${secret === 1 ? "a card" : cards(secret)} from the deck`;
+  }
   switch (event.type) {
     case "plant":
       return event.as === "sapling" || event.cardId === null ? `${name} plants a sapling` : `${name} ${event.as === "tree" ? "plants" : "plays"} ${withArticle(nameOf(event.cardId, event.as))}`;

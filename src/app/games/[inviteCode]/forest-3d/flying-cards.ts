@@ -7,12 +7,14 @@ import { createCard } from "./card-picture";
 const ON_TOP = 15;
 const TURNED = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
+const ROLL = new Vector3(0, 0, 1);
+
 /** How a card is held: without a `quaternion` it faces the camera, and `turned` shows its back instead. */
 export type Pose = { position: Vector3; quaternion?: Quaternion; turned?: boolean; scale?: number };
 /** Somewhere in the world, or somewhere that moves along with the camera. */
 export type Place = Pose | ((camera: Camera) => Pose);
 /** One part of the way: to a place, or along a path of its own. */
-export type Step = { ms: number } & ({ to: Place; /** How far up it bows, compared with the distance. */ arc?: number; /** Goes behind what stands before it, and into the ground. */ solid?: boolean } | { along: (share: number) => Pose });
+export type Step = { ms: number } & ({ to: Place; /** How far up it bows, compared with the distance. */ arc?: number; /** Trembles, more and more. */ shake?: boolean; /** Goes behind what stands before it, and into the ground. */ solid?: boolean } | { along: (share: number) => Pose });
 type FlightOptions = {
   from: Place;
   steps: Step[];
@@ -54,6 +56,11 @@ export function createFlyingCards(scene: Scene, onLoaded: () => void) {
       }
       const share = Math.min(1, left / step.ms);
       const { position, quaternion, scale } = "to" in step ? between(at(start, camera), at(step.to, camera), smooth(share), step.arc ?? 0) : held(step.along(share), camera);
+      if ("to" in step && step.shake) {
+        const force = 0.35 + share * 0.65;
+        quaternion.multiply(new Quaternion().setFromAxisAngle(ROLL, Math.sin(left * 0.055) * 0.055 * force));
+      }
+      card.glow("to" in step && step.shake ? Math.min(1, share * 4) : 0);
       card.card.position.copy(position);
       card.card.quaternion.copy(quaternion);
       card.card.scale.setScalar(Math.max(0.001, scale));

@@ -6,7 +6,7 @@ type Dweller = Exclude<SpeciesId, TreeSpecies>;
 
 /**
  * How large each model is in nature, in metres along its longest side: with antlers, tail or
- * spread wings, and for groups such as mushrooms or the row of ants the whole group.
+ * spread wings, and for groups such as mushrooms or the hill of the ants the whole group.
  */
 export const naturalSize: Record<Dweller, number> = {
   "red-deer": 2.2,
@@ -43,8 +43,8 @@ export const naturalSize: Record<Dweller, number> = {
   "peacock-butterfly": 0.058,
   "stag-beetle": 0.07,
   "violet-carpenter-bee": 0.045,
-  "wood-ant": 0.045,
-  gnat: 0.012,
+  "wood-ant": 0.9,
+  gnat: 0.022,
   fireflies: 0.4,
   "pond-turtle": 0.2,
   "fire-salamander": 0.18,

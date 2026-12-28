@@ -1,8 +1,10 @@
-import type { BufferGeometry, Color } from "three";
+import { Vector3, type BufferGeometry, type Color } from "three";
 
+import { HILL, hillHeight } from "./ant-hill";
 import type { Detail } from "./catalog";
 import { bead, finish, fur, mirrored, noise, sculpt, simplified, smoothstep, type Bone, type Point } from "./sculpt";
 import { ball, blend, rod, sheet, tint } from "./surface";
+import { foliage, randomizer } from "./tree-kit";
 
 const band = (value: number, low: number, high: number, soft: number) => smoothstep(low - soft, low + soft, value) * smoothstep(high + soft, high - soft, value);
 const both = <T>(make: (side: 1 | -1) => T): T[] => [make(1), make(-1)];
@@ -250,36 +252,63 @@ function carpenterBee(detail: Detail): BufferGeometry {
   ]).scale(1.08, 1.08, 1.08);
 }
 
-function woodAnts(detail: Detail): BufferGeometry {
+/** One of the many ants on a hill. */
+export function ant(detail: Detail): BufferGeometry {
   const near = detail === "near";
-  const ant = () => {
-    const bones: Bone[] = [
-      { from: [-0.23, 0.17, 0], to: [-0.16, 0.18, 0], radius: [0.05, 0.068], color: "#241a18", blend: 0.012 },
-      { from: [-0.075, 0.155, 0], to: [-0.07, 0.17, 0], radius: [0.02, 0.022], color: "#9a3d22", blend: 0.012 },
-      { from: [-0.03, 0.15, 0], to: [0.07, 0.165, 0], radius: [0.03, 0.042], color: "#a8432a", blend: 0.018 },
-      { from: [0.145, 0.17, 0], to: [0.185, 0.155, 0], radius: [0.05, 0.037], color: "#7c2f1e", endColor: "#a8432a", blend: 0.012 },
-      ...mirrored([{ from: [0.2, 0.145, 0.022], to: [0.235, 0.135, 0.007], radius: [0.012, 0.006], color: "#5a2114", blend: 0.006 }])
-    ];
-    const body = sculpt(bones, near ? 0.0078 : 0.015, (color, [x], [, ny]) => {
-      color.lerp(tint("#e2a07c"), smoothstep(0.75, 1, ny) * 0.3).lerp(tint("#6d5a50"), x < -0.13 ? smoothstep(0.75, 0.95, Math.sin(x * 130)) * 0.6 : 0);
-    });
-    return finish([
-      body,
-      ...legs([[0.06, 0.14, 0.03, 0.13, 0.15], [0.02, 0.135, 0.03, 0, 0.19], [-0.02, 0.135, 0.028, -0.17, 0.16]], 0.0095, "#5a2114", near, 0, 0.075),
-      ...both((side) => [
-        rod([[0.175, 0.19, 0.022 * side], [0.215, 0.255, 0.06 * side], [0.29, 0.235, 0.085 * side]], 0.007, tint("#5a2114"), near, 0.2),
-        bead([0.155, 0.185, 0.043 * side], [0.012, 0.014, 0.008], "#120c0a", detail)
-      ]).flat()
-    ]);
-  };
-  // Three ants in a row; the middle one carries a pine needle.
-  const [lead, middle, last] = [ant(), ant(), ant()];
-  const needle = rod([[0.24, 0.15, -0.2], [0.26, 0.17, 0], [0.24, 0.15, 0.22]], 0.009, tint("#a88a4e"), near, 0.3);
+  const bones: Bone[] = [
+    { from: [-0.23, 0.17, 0], to: [-0.16, 0.18, 0], radius: [0.05, 0.068], color: "#241a18", blend: 0.012 },
+    { from: [-0.075, 0.155, 0], to: [-0.07, 0.17, 0], radius: [0.02, 0.022], color: "#9a3d22", blend: 0.012 },
+    { from: [-0.03, 0.15, 0], to: [0.07, 0.165, 0], radius: [0.03, 0.042], color: "#a8432a", blend: 0.018 },
+    { from: [0.145, 0.17, 0], to: [0.185, 0.155, 0], radius: [0.05, 0.037], color: "#7c2f1e", endColor: "#a8432a", blend: 0.012 },
+    ...mirrored([{ from: [0.2, 0.145, 0.022], to: [0.235, 0.135, 0.007], radius: [0.012, 0.006], color: "#5a2114", blend: 0.006 }])
+  ];
+  const body = sculpt(bones, near ? 0.011 : 0.022, (color, [x], [, ny]) => {
+    color.lerp(tint("#e2a07c"), smoothstep(0.75, 1, ny) * 0.3).lerp(tint("#6d5a50"), x < -0.13 ? smoothstep(0.75, 0.95, Math.sin(x * 130)) * 0.6 : 0);
+  });
   return finish([
-    lead.rotateY(0.35).translate(0.3, 0, -0.3),
-    finish([middle, needle]).rotateY(-0.1).translate(0, 0, 0.05),
-    last.rotateY(-0.45).translate(-0.33, 0, 0.42)
-  ]).scale(1.12, 1.12, 1.12);
+    body,
+    ...legs([[0.06, 0.14, 0.03, 0.13, 0.15], [0.02, 0.135, 0.03, 0, 0.19], [-0.02, 0.135, 0.028, -0.17, 0.16]], 0.0095, "#5a2114", false, 0, 0.075),
+    ...both((side) => [
+      rod([[0.175, 0.19, 0.022 * side], [0.215, 0.255, 0.06 * side], [0.29, 0.235, 0.085 * side]], 0.007, tint("#5a2114"), false, 0.2),
+      bead([0.155, 0.185, 0.043 * side], [0.012, 0.014, 0.008], "#120c0a", "far")
+    ]).flat()
+  ]);
+}
+
+/** The hill of the wood ants: a heap of needles, twigs and resin with a few ways in. */
+function antHill(detail: Detail): BufferGeometry {
+  const near = detail === "near";
+  const random = randomizer(64);
+  const doors: Array<[number, number]> = [[0.6, 0.27], [-0.5, 0.33], [2.4, 0.24], [3.9, 0.3], [1.5, 0.14]];
+  const heap = sheet(near ? 72 : 24, near ? 30 : 9, (u, v) => {
+    const angle = (u % 1) * Math.PI * 2;
+    const away = v * HILL.radius;
+    const [x, z] = [Math.cos(angle) * away, Math.sin(angle) * away];
+    return [x, hillHeight(away) + (noise(x * 14 + 20, 3, z * 14 + 20) - 0.5) * 0.035 * (1 - v * 0.6) - 0.004, z];
+  }, (u, v) => {
+    const angle = (u % 1) * Math.PI * 2;
+    const [x, z] = [Math.cos(angle) * v * HILL.radius, Math.sin(angle) * v * HILL.radius];
+    const door = Math.min(...doors.map(([turn, out]) => Math.hypot(x - Math.cos(turn) * out, z - Math.sin(turn) * out)));
+    return blend("#5b3f27", "#8a6238", noise(x * 30 + 20, 1, z * 30 + 20)).lerp(tint("#1d130c"), smoothstep(0.05, 0.022, door));
+  });
+  // Needles lie on the slope in every direction.
+  const needles = foliage();
+  for (let index = 0; index < (near ? 2600 : 420); index += 1) {
+    const [angle, away] = [random() * Math.PI * 2, HILL.radius * 1.12 * Math.sqrt(random())];
+    const at = new Vector3(Math.cos(angle) * away, Math.max(0.004, hillHeight(away)) + 0.006 + random() * 0.012, Math.sin(angle) * away);
+    const steep = (hillHeight(away + 0.01) - hillHeight(Math.max(0, away - 0.01))) / 0.02;
+    const up = new Vector3(-Math.cos(angle) * steep, 1, -Math.sin(angle) * steep).normalize();
+    const turn = random() * Math.PI * 2;
+    const direction = new Vector3(Math.cos(turn), 0, Math.sin(turn)).projectOnPlane(up).addScaledVector(up, random() * 0.22).normalize();
+    needles.add(at, direction, up, up, 0.07 + random() * 0.06, blend("#6f4a28", "#c79a5c", random() ** 1.3), [[near ? -0.05 : -0.09, 0], [0, 1], [near ? 0.05 : 0.09, 0]]);
+  }
+  const twigs = Array.from({ length: 13 }, () => {
+    const [angle, away, turn] = [random() * Math.PI * 2, HILL.radius * (0.25 + random() * 0.75), random() * Math.PI];
+    const [x, y, z] = [Math.cos(angle) * away, hillHeight(away) + 0.015, Math.sin(angle) * away];
+    const [dx, dz] = [Math.cos(turn) * 0.075, Math.sin(turn) * 0.075];
+    return rod([[x - dx, Math.max(0.01, hillHeight(Math.hypot(x - dx, z - dz)) + 0.012), z - dz], [x, y + 0.006, z], [x + dx, Math.max(0.01, hillHeight(Math.hypot(x + dx, z + dz)) + 0.012), z + dz]], 0.0085, blend("#6b4a2e", "#94704a", random()), near, 0.35);
+  });
+  return finish([heap, needles.geometry(), ...twigs]);
 }
 
 async function stagBeetle(detail: Detail): Promise<BufferGeometry> {
@@ -355,7 +384,8 @@ export const insectBuilders = {
   "peacock-butterfly": pinned(patterns["peacock-butterfly"]),
   gnat,
   "violet-carpenter-bee": carpenterBee,
-  "wood-ant": woodAnts,
+  "wood-ant": antHill,
+  ant,
   "stag-beetle": stagBeetle,
   fireflies
 };

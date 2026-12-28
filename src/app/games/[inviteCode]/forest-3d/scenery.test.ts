@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
+import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
+import { cardPicker, testTree } from "../../../../game/engine/testing";
+import { antAt, gnatAt } from "./crowd";
+import { hillHeight } from "./detailed/ant-hill";
+import { piecesOf } from "./litter";
+import { huntAt } from "./motion";
+import { outlineOf } from "./outline";
+import { encircles, sproutsOf } from "./plant-ring";
+import { rocksOn } from "./rocks";
+import { flowersOn, hillsOn } from "./season-ground";
+
+const outline = outlineOf(0);
+const pick = cardPicker();
+const trees = layoutForest([testTree("a", pick.tree("birch")), testTree("b", pick.tree("silver-fir")), testTree("c", pick.tree("oak")), { id: "d", cardId: null, slots: { top: [], bottom: [], left: [], right: [] } }]);
+
+describe("rocks", () => {
+  it("lie in many sizes, away from the trees, and boulders never where one can be planted", () => {
+    const rocks = rocksOn(14, outline, trees);
+    const sizes = rocks.map(({ size }) => size);
+    expect(rocks.length).toBeGreaterThan(40);
+    expect(Math.max(...sizes) / Math.min(...sizes)).toBeGreaterThan(3);
+    for (const { x, z, size } of rocks) {
+      expect(Math.hypot(x, z) + size).toBeLessThan(14 * outline(Math.atan2(z, x)));
+      trees.forEach(({ position }) => expect(Math.hypot(x - position[0], z - position[2])).toBeGreaterThan(1.7 + size));
+      for (let spot = 0; size > 0.3 && spot < MAX_SPOTS; spot += 1) {
+        const [atX, atZ] = placeOf(spot);
+        expect(Math.hypot(x - atX, z - atZ)).toBeGreaterThan(0.9 + size);
+      }
+    }
+  });
+
+  it("stay where they are when the island grows", () => {
+    const larger = new Set(rocksOn(18, outline, trees).map(({ x, z }) => `${x},${z}`));
+    expect(rocksOn(10, outline, trees).every(({ x, z }) => larger.has(`${x},${z}`))).toBe(true);
+  });
+});
+
+describe("leaves in autumn", () => {
+  it("have the colours of their tree and lie below it", () => {
+    const [birch, fir, , sapling] = trees;
+    const leaves = piecesOf(birch, "leaves");
+    expect(leaves.some(({ from }) => from === 0)).toBe(true);
+    expect(leaves.some(({ from }) => from > 2)).toBe(true);
+    leaves.forEach(({ x, z }) => expect(Math.hypot(x - birch.position[0], z - birch.position[2])).toBeLessThan(1.9));
+    expect(new Set(piecesOf(fir, "leaves").map(({ color }) => color))).not.toEqual(new Set(leaves.map(({ color }) => color)));
+    expect(piecesOf(birch, "cones")).toHaveLength(0);
+    expect(piecesOf(fir, "cones").length).toBeGreaterThan(0);
+    // Its card is secret, and it has no leaves to spare.
+    expect(piecesOf(sapling, "leaves")).toHaveLength(0);
+  });
+});
+
+describe("the end of the game", () => {
+  it("puts hills of snow between the trees and flowers around them", () => {
+    const hills = hillsOn({ trees, radius: 12 }, outline);
+    expect(hills.length).toBeGreaterThan(trees.length + 8);
+    hills.slice(trees.length).forEach(({ x, z, wide }) => trees.forEach(({ position }) => expect(Math.hypot(x - position[0], z - position[2])).toBeGreaterThan(wide + 1.7)));
+    const flowers = flowersOn({ trees, radius: 12 }, outline);
+    expect(flowers.length).toBeGreaterThan(150);
+    expect(new Set(flowers.map(({ color }) => color)).size).toBeGreaterThan(3);
+    flowers.forEach(({ x, z }) => expect(Math.hypot(x - CAVE.position[0], z - CAVE.position[2])).toBeGreaterThan(2));
+  });
+});
+
+describe("what grows below a tree", () => {
+  it("stands all around the trunk, the first one in front", () => {
+    for (const species of ["tree-ferns", "blackberries", "moss", "wild-strawberries", "fly-agaric"] as const) {
+      expect(encircles(species)).toBe(true);
+      const [first, ...others] = sproutsOf(species);
+      expect(first).toMatchObject({ z: 0, size: 1 });
+      const quarters = new Set(others.map(({ x, z }) => `${x > 0}${z > 0}`));
+      expect(quarters.size).toBe(4);
+      others.forEach(({ x, z }) => expect(Math.hypot(x, z)).toBeGreaterThan(0.45));
+    }
+    expect(encircles("common-toad")).toBe(false);
+  });
+});
+
+describe("the many small ones", () => {
+  it("weave around in one swarm", () => {
+    for (let index = 0; index < 34; index += 1) {
+      const [here, soon] = [gnatAt(index, 40), gnatAt(index, 40.05)];
+      expect(Math.hypot(here.x, here.y, here.z)).toBeLessThan(0.85);
+      expect(Math.hypot(here.x - soon.x, here.y - soon.y, here.z - soon.z)).toBeLessThan(0.15);
+    }
+  });
+
+  it("run on their hill, not through it", () => {
+    for (let index = 0; index < 16; index += 1) {
+      for (let time = 0; time < 30; time += 0.5) {
+        const { x, y, z } = antAt(index, time);
+        expect(y).toBeGreaterThanOrEqual(hillHeight(Math.hypot(x, z)) - 0.001);
+        expect(x).toBeGreaterThan(-0.55);
+      }
+    }
+  });
+
+  it("are visited by bats now and then", () => {
+    const shares = Array.from({ length: 1200 }, (_, step) => huntAt(0.4, 8, step / 10).share);
+    const there = shares.filter((share) => share === 1).length / shares.length;
+    expect(there).toBeGreaterThan(0.03);
+    expect(there).toBeLessThan(0.4);
+    expect(shares[0]).toBe(0);
+    shares.slice(1).forEach((share, index) => expect(Math.abs(share - shares[index])).toBeLessThan(0.1));
+  });
+});

@@ -46,6 +46,16 @@ export const flying: ReadonlySet<SpeciesId> = new Set([
   "fireflies"
 ]);
 
+/** Two common toads may share a tree. Each has a stone there, so an empty one shows that somebody is missing. */
+export const TOAD_NEST = { stones: 2, height: 0.15 };
+const NEST = { radius: 1.05, angle: 0.44 };
+
+/** Where the stone of the first or the second toad lies, as seen from the trunk. */
+export function placeInNest(index: number): Position {
+  const angle = sideAngles.bottom + (index % 2 ? NEST.angle : -NEST.angle);
+  return [Math.cos(angle) * NEST.radius, TOAD_NEST.height, Math.sin(angle) * NEST.radius];
+}
+
 /** The cave has a spot of its own behind the first tree and looks at the player. */
 export const CAVE: { position: Position; rotation: number } = {
   position: [cavePlace[0], 0, cavePlace[1]],
@@ -72,6 +82,10 @@ function placeSide(cardIds: string[], side: Side, perch: { height: number; radiu
     const face = cardFace(getCard(cardId), side);
     if (!face) {
       return [];
+    }
+    if (face.species === "common-toad") {
+      const position = placeInNest(index);
+      return [{ key: cardId, side, face, position, rotation: -Math.atan2(position[2], position[0]), room: { out: 0.5, aside: 0.12 } }];
     }
     const row = Math.floor(index / ROW_SIZE);
     const inRow = Math.min(ROW_SIZE, cardIds.length - row * ROW_SIZE);

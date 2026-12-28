@@ -5,7 +5,7 @@
 .empty { max-width: 40ch; margin: 0; font-size: 1.05rem; }
 
 /* The blizzard takes them away; what comes after it is the final count. */
-.table[data-ending="true"] > :is(.top, .bottom, .panel) { visibility: hidden; transition: visibility 0s 1.4s; }
+.table[data-ending="true"] > :is(.top, .bottom, .panel) { visibility: hidden; transition: visibility 0s calc(1.4s + var(--after, 0ms)); }
 
 .top { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: 8px 18px; padding: 10px 18px; pointer-events: none; }
 .top > a, .top button { pointer-events: auto; }
@@ -64,13 +64,18 @@
 /* The cards of a scene, for whoever looks at cards instead of the 3D world. */
 .shown { --card-w: min(160px, 78vw / max(var(--count), 2)); position: fixed; z-index: 4; top: 46%; left: 50%; display: flex; gap: 12px; padding: 14px; border-radius: 18px; background: rgb(23 48 44 / .82); transform: translate(-50%, -50%); pointer-events: none; animation: rise .5s cubic-bezier(.2, .8, .3, 1.1); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 0) scale(.7); } }
+/* The next card may end the game: it trembles, and then its back turns away. */
+.shown [data-tense] { animation: tremble var(--tremble) linear var(--from) both; }
+.shown [data-tense] > [data-back]:not(:first-child) { position: absolute; inset: 0; animation: reveal var(--flip) ease-in calc(var(--from) + var(--tremble)) both; }
+@keyframes tremble { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: rotate(-2.5deg); box-shadow: 0 0 0 6px rgb(230 245 255 / .5); } 20%, 40%, 60%, 80% { transform: rotate(2.5deg); } }
+@keyframes reveal { to { transform: rotateY(90deg); visibility: hidden; } }
 .caption[hidden] { display: none; }
 .prompt[hidden] { display: none; }
 .prompt span { display: block; color: var(--muted); font-weight: 400; }
 .prompt span[data-warning] { color: var(--danger); font-weight: 700; }
 
-:where(.card, .deck, .place, .option, .trunk, .slot) { font: inherit; color: inherit; cursor: pointer; }
-:where(.card, .deck, .option, .trunk, .slot):disabled { cursor: default; }
+:where(.card, .deck, .place, .trunk, .slot) { font: inherit; color: inherit; cursor: pointer; }
+:where(.card, .deck, .trunk, .slot):disabled { cursor: default; }
 .card, .deck { position: relative; flex: 0 0 auto; width: var(--card-w); aspect-ratio: 300 / 466; padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: 0 1px 5px rgb(23 48 44 / .4); }
 
 .hand { display: flex; justify-content: center; min-height: 100px; padding: 12px 16px 0; }
@@ -93,13 +98,6 @@
 .art img, .tree img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
 .role { position: absolute; inset: auto 0 0; padding: 1px; border-radius: 0 0 7px 7px; color: var(--white); background: rgb(23 48 44 / .9); font-size: .74rem; font-weight: 700; }
 
-.options { display: flex; justify-content: center; gap: 8px; max-width: 100%; }
-.option { display: grid; flex: 0 1 15rem; align-content: start; padding: 9px 12px; border: 1px solid #8ba0a2; border-radius: var(--cut); background: rgb(248 251 250 / .98); line-height: 1.35; text-align: left; }
-.option:not(:disabled):hover { background: var(--leaf); }
-.option strong { font-size: .98rem; }
-.option:disabled { border-color: var(--line); color: var(--muted); }
-.option em { color: var(--danger); font-style: normal; font-weight: 700; }
-.optionMeta { color: var(--muted); }
 
 /* Beside the 3D cards these buttons are only for the keyboard and for screen readers. */
 .clearing { position: fixed; z-index: 2; display: flex; flex-wrap: wrap; place-content: center; gap: 12px; }
@@ -198,8 +196,6 @@
   .hand { grid-area: hand; justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
   .hand .card, .hand .card[data-role] { margin: 0 2px; }
   .hand .card { transform: none; }
-  .options { flex-direction: column; align-items: stretch; width: calc(100vw - 24px); max-height: 46dvh; overflow-y: auto; }
-  .option { flex: 0 0 auto; }
   .cards { padding: 92px 8px 190px; }
   .rowEnd { height: 10px; }
   /* The cards on the island are too small to read here, so they also lie in a row above the hand. */

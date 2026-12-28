@@ -15,14 +15,14 @@ describe("sizes in the forest", () => {
   });
 
   it("keeps the order that the animals have in nature", () => {
-    const order: SpeciesId[] = ["red-deer", "wolf", "red-fox", "european-hare", "red-squirrel", "chaffinch", "peacock-butterfly", "wood-ant"];
+    const order: SpeciesId[] = ["red-deer", "wolf", "red-fox", "european-hare", "red-squirrel", "chaffinch", "peacock-butterfly", "gnat"];
     const lengths = order.map((id) => shown(id));
     expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
   });
 
-  it("makes ants tiny next to a hare and a deer", () => {
-    expect(shown("european-hare") / shown("wood-ant")).toBeGreaterThan(3);
-    expect(shown("red-deer") / shown("wood-ant")).toBeGreaterThan(6);
+  it("makes gnats tiny next to a hare and a deer", () => {
+    expect(shown("european-hare") / shown("gnat")).toBeGreaterThan(3);
+    expect(shown("red-deer") / shown("gnat")).toBeGreaterThan(6);
   });
 
   it("does not depend on how large a recipe is", () => {

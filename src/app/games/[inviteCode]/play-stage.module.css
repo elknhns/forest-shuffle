@@ -1,0 +1,67 @@
+/* Between the names at the top and the hand at the bottom. Only what can be pressed keeps the pointer from the ground. */
+.stage { position: fixed; z-index: 4; top: calc(var(--cover-top, 60px) + 10px); bottom: calc(var(--cover-bottom, 130px) + 12px); left: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: min(400px, 100vw - 24px); pointer-events: none; transform: translateX(-50%); }
+.stage p { margin: 0; }
+
+/* The card gives way when the screen is low; everything else keeps its size. */
+.card { flex: 0 1 330px; min-height: 96px; aspect-ratio: 300 / 466; perspective: 1000px; }
+.turning { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .45s cubic-bezier(.3, .1, .3, 1); }
+.card[data-flipped="true"] .turning { transform: rotateY(180deg); }
+.front, .back { position: absolute; inset: 0; border-radius: 11px; box-shadow: 0 8px 26px rgb(23 48 44 / .5); backface-visibility: hidden; }
+.front > :first-child { border-radius: 11px; }
+.back { width: 100%; height: 100%; object-fit: cover; transform: rotateY(180deg); }
+.half { position: absolute; padding: 0; border: 0; border-radius: 11px; background: none; cursor: pointer; pointer-events: auto; }
+.half:disabled { cursor: not-allowed; }
+.half[data-side="left"] { inset: 0 50% 0 0; border-radius: 11px 0 0 11px; }
+.half[data-side="right"] { inset: 0 0 0 50%; border-radius: 0 11px 11px 0; }
+.half[data-side="top"] { inset: 0 0 50%; border-radius: 11px 11px 0 0; }
+.half[data-side="bottom"] { inset: 50% 0 0; border-radius: 0 0 11px 11px; }
+.half[aria-pressed="true"] { box-shadow: 0 0 0 5px var(--sun); }
+.half:focus-visible { outline: 3px solid var(--ink); outline-offset: 5px; }
+@media (hover: hover) {
+  .half:not(:disabled, [aria-pressed="true"]):hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sun) 70%, transparent); }
+}
+
+.info { flex: 0 0 auto; box-sizing: border-box; max-width: 100%; padding: 9px 18px 10px; border-radius: 13px 10px 14px 9px; background: rgb(248 251 250 / .97); box-shadow: 0 3px 14px rgb(23 48 44 / .28); line-height: 1.3; text-align: center; }
+.info h2 { margin: 0; font-family: inherit; font-size: 1.25rem; line-height: 1.15; }
+.next { color: var(--muted); }
+.worth { margin-top: 7px !important; padding: 5px 12px; border-radius: 9px; color: var(--white); background: var(--moss-dark); }
+.worth strong, .worth span, .bonus strong, .bonus span { display: block; }
+.bonus { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 7px; padding: 6px 12px; border-radius: 10px 8px 11px 7px; color: var(--muted); background: #e4eded; line-height: 1.2; text-align: left; }
+.bonus[data-result="earned"] { color: var(--ribbon-ink); background: var(--ribbon); }
+.bonus[data-result="lost"] p span { text-decoration: line-through; }
+.leaves { --size: 28px; display: flex; gap: 7px; }
+.leaves [data-light="lit"] { box-shadow: 0 0 0 3px var(--ribbon), 0 0 13px 5px color-mix(in srgb, var(--ribbon) 55%, transparent); animation: light .35s ease-out; }
+.leaves [data-light="empty"] { opacity: .5; outline: 2px dashed var(--ribbon); outline-offset: 1px; }
+.leaves [data-light="missed"] { filter: grayscale(1) opacity(.45); outline: 2px solid var(--ink); outline-offset: 1px; }
+@keyframes light { from { transform: scale(1.4); } }
+
+.zone { --slot: min(68px, (100vw - 72px) / var(--count) - 10px); flex: 0 0 auto; display: grid; justify-items: center; gap: 8px; box-sizing: border-box; min-width: min(300px, 100%); padding: 10px 16px 12px; border: 3px dashed transparent; border-radius: 14px 11px 15px 10px; color: var(--white); background: rgb(23 70 56 / .95); box-shadow: 0 3px 14px rgb(23 48 44 / .28); pointer-events: auto; }
+.zone p { font-weight: 700; }
+.zone[data-over="true"] { border-color: var(--sun); background: #2a7557; }
+.slots { display: flex; justify-content: center; gap: 10px; }
+.slot, .empty { box-sizing: border-box; width: var(--slot); aspect-ratio: 300 / 466; padding: 0; border: 0; border-radius: 6px; background: none; }
+.slot { cursor: pointer; }
+.empty { display: grid; place-content: center; border: 2px dashed currentColor; font-size: 1.6rem; }
+
+/* While a tree is to be pressed, the card waits in small below the names. */
+.stage[data-aside="true"] { flex-direction: row; justify-content: center; bottom: auto; height: 104px; }
+.stage[data-aside="true"] .card { flex: 0 0 auto; height: 100%; }
+.stage[data-aside="true"] .info { text-align: left; }
+
+@media (max-width: 760px) {
+  .stage { gap: 8px; }
+  .info { padding: 7px 14px 8px; }
+  .info h2 { font-size: 1.1rem; }
+}
+/* A phone on its side has room for one row only: the card, what it is, and the payment. */
+@media (max-height: 560px) {
+  .stage { display: grid; grid-template: "card info zone" auto / auto auto auto; align-content: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); }
+  .stage .card { grid-area: card; align-self: center; height: min(200px, 100dvh - var(--cover-top, 50px) - var(--cover-bottom, 120px) - 24px); }
+  .info { grid-area: info; align-self: center; max-width: 250px; }
+  .zone { --slot: 38px; grid-area: zone; align-self: center; min-width: 0; padding: 8px 12px; }
+  .zone p { max-width: 200px; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turning { transition: none; }
+  .leaves [data-light="lit"] { animation: none; }
+}

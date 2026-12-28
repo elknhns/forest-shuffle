@@ -52,7 +52,7 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
     const winners = winnersOf(players).map((player) => islandOf(players.indexOf(player)));
     world.current?.lookDown(false);
     world.current?.overview(decided && winners.length === 1 ? { islandId: winners[0] } : "all");
-    world.current?.melt(decided ? winners : null);
+    world.current?.bloom(decided ? winners : null);
   }, [arrived, decided, players, ready, world]);
   useEffect(() => {
     world.current?.highlight(group, group ? Object.fromEntries(scores.map((points, seat) => [islandOf(seat), `+${points[group]}`])) : undefined);

@@ -1,5 +1,7 @@
 import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, type WebGLProgramParametersWithUniforms } from "three";
 
+import type { SpeciesId } from "../../../../game/engine/cards";
+import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
 import type { Motion, Pose } from "./motion";
 import { snowPaint, snowUniforms, type Snow } from "./snow";
 
@@ -16,11 +18,40 @@ uniform vec4 uWind;   // how far the top bends, height of the plant, phase, trem
 uniform vec4 uLegs;   // height of the hip, how far the legs swing, phase, more than four legs
 uniform vec4 uWings;  // hinge, how far the wings swing, phase, how far up they are held
 uniform vec3 uBody;   // liveliness, phase, how far it winds like a salamander
+uniform float uFold;  // how far the spread wings of a bird are folded
+uniform vec4 uChest;  // its middle, where the wings leave the body, and the slope of the body on its seat
+uniform vec2 uNeck;   // from the chest to the head while it sits
+uniform vec2 uShoulder;
+varying float vLift;    // how high on a plant this is, from 0 to 1
+
+vec2 turned(vec2 point, float angle) {
+  return vec2(point.x * cos(angle) - point.y * sin(angle), point.x * sin(angle) + point.y * cos(angle));
+}
+/** From flight to the seat: the body rises around the chest, and the head keeps looking ahead. */
+vec2 seated(vec2 point) {
+  vec2 level = turned(uNeck, -uChest.w);
+  vec2 from = point - uChest.xy;
+  float head = smoothstep(0.35, 0.95, dot(from, level) / dot(uNeck, uNeck));
+  vec2 neck = turned(uNeck, -uChest.w * (1.0 - uFold));
+  return uChest.xy + mix(turned(from, uChest.w * uFold), from - level + neck, head);
+}
+`;
+/** Light falls on folded wings from another side. */
+const turning = /* glsl */ `
+#include <beginnormal_vertex>
+if (uFold > 0.0) {
+  if (abs(position.z) > uChest.z) {
+    float angle = uFold * 1.5708;
+    objectNormal = vec3(objectNormal.x, objectNormal.y * cos(angle), objectNormal.z + sign(position.z) * objectNormal.y * sin(angle));
+  }
+  objectNormal.xy = turned(objectNormal.xy, uChest.w * uFold);
+}
 `;
 const bending = /* glsl */ `
 #include <begin_vertex>
 {
   vec3 here = position;
+  vLift = uWind.y > 0.0 ? here.y / uWind.y : 0.0;
   if (uWind.y > 0.0) {
     float lift = max(0.0, here.y) / uWind.y;
     float gust = 0.35 + sin(uTime * 1.25 + uWind.z) * 0.55 + sin(uTime * 0.53 + uWind.z * 1.7) * 0.4;
@@ -42,6 +73,19 @@ const bending = /* glsl */ `
     transformed.z += sign(here.z) * reach * (cos(angle) - 1.0);
     transformed.y += reach * sin(angle);
   }
+  if (uFold > 0.0) {
+    float reach = abs(here.z) - uChest.z;
+    if (reach > 0.0) {
+      // The span swings backwards along the body while the feathers turn down over its side.
+      float angle = uFold * 1.5708;
+      float span = reach * mix(1.0, 0.66, uFold);
+      float behind = (uShoulder.x - here.x) * mix(1.0, 0.55, uFold);
+      vec3 folded = vec3(uShoulder.x - span * sin(angle) - behind * cos(angle), uShoulder.y - behind * sin(angle), uChest.z + span * cos(angle) + max(0.0, here.y - uShoulder.y) * 0.4 * uFold);
+      float beat = transformed.y - here.y;
+      transformed = vec3(folded.x, folded.y + (here.y - uShoulder.y) * cos(angle) + beat * cos(angle), sign(here.z) * folded.z);
+    }
+    transformed.xy = seated(transformed.xy);
+  }
   if (uBody.x > 0.0) {
     float above = smoothstep(0.12, 0.4, here.y) * uBody.x;
     transformed.y += above * (0.012 * here.y * sin(uTime * 1.9 + uBody.y) + 0.028 * smoothstep(0.2, 0.7, here.x) * sin(uTime * 0.8 + uBody.y * 2.0));
@@ -50,18 +94,47 @@ const bending = /* glsl */ `
 }
 `;
 
+const springUniforms = /* glsl */ `
+uniform float uSpring;
+uniform vec2 uLeafy;    // between these heights the leaves of a plant begin
+varying float vLift;
+`;
+/** In spring whatever was yellow, red or brown is fresh green; bark and needles stay as they are. */
+const springPaint = /* glsl */ `
+if (uSpring > 0.0) {
+  float warm = smoothstep(-0.02, 0.05, diffuseColor.r - diffuseColor.g * 0.72);
+  float light = dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 1.2, 0.2) * light, uSpring * 0.85 * warm * smoothstep(uLeafy.x, uLeafy.y, vLift));
+}
+`;
+/** Trees have a trunk below their leaves, grass has none, and nothing else changes. */
+const leafy = { tree: [0.36, 0.5], grass: [-2, -1], none: [8, 9] };
+
+/** The measurements of a bird as they are in its finished model. */
+function seatOf({ scale, rump, chest, head }: BirdBody) {
+  return {
+    chest: [chest[0] * scale, (chest[1] - GROUND) * scale, Math.max(chest[2] * 0.9, head[2] * 1.15) * scale, Math.atan2(chest[1] - rump[1], chest[0] - rump[0]) * LEVELLING],
+    neck: [(head[0] - chest[0]) * scale, (head[1] - chest[1]) * scale],
+    shoulder: [(chest[0] + SHOULDER.forward) * scale, (chest[1] + chest[2] * SHOULDER.up - GROUND) * scale]
+  };
+}
+
 /** The materials of one thing in the forest, for the picture and for its shadow. */
 export type MovingMaterial = {
   picture: MeshStandardMaterial;
   shadow: MeshDepthMaterial;
   /** `smooth` is false for the simple shapes, which show their facets. */
   dress(smooth: boolean): void;
-  pose(pose: Pose): void;
+  /** `spread` is true for a bird whose model has open wings. */
+  pose(pose: Pose, spread?: boolean): void;
   dispose(): void;
 };
 
+const bare = { snow: { value: 0 }, spring: { value: 0 } };
+
 /** `height` is that of the plant; `phase` makes neighbours move one after the other. Snow lies on plants, never on animals. */
-export function createMovingMaterial(motion: Motion, height: number, phase: number, snow: Snow = { value: 0 }): MovingMaterial {
+export function createMovingMaterial(motion: Motion, height: number, phase: number, { snow, spring }: { snow: Snow; spring: Snow } = bare, species?: SpeciesId, leaves: keyof typeof leafy = "none"): MovingMaterial {
+  const body = species && species in birdBodies ? seatOf(birdBodies[species as keyof typeof birdBodies]) : null;
   const sway = motion.kind === "sway" ? motion.amount : 0;
   const winged = motion.kind === "perch" || motion.kind === "hover" ? motion : null;
   const walking = motion.kind === "walk" ? motion : null;
@@ -71,15 +144,21 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uLegs: { value: [walking?.legs.hip ?? 0, 0, 0, walking?.legs.many ? 1 : 0] },
     uWings: { value: [winged?.hinge ?? 0, 0, 0, winged?.flutter ? 0.4 : 0.12] },
     uSnow: motion.kind === "sway" ? snow : { value: 0 },
-    uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : 1, phase, walking?.wriggle ?? 0] }
+    uSpring: spring,
+    uLeafy: { value: leafy[leaves] },
+    uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : 1, phase, walking?.wriggle ?? 0] },
+    uFold: { value: 0 },
+    uChest: { value: body?.chest ?? [0, 0, 1, 0] },
+    uNeck: { value: body?.neck ?? [0, 1] },
+    uShoulder: { value: body?.shoulder ?? [0, 0] }
   };
   const bend = <T extends Material>(material: T): T => {
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = declarations + shader.vertexShader.replace("#include <begin_vertex>", bending);
+      shader.vertexShader = declarations + shader.vertexShader.replace("#include <beginnormal_vertex>", turning).replace("#include <begin_vertex>", bending);
       // The shadow has no colour, so there is nothing to replace.
       // Without its opacity being fixed to 1, a model can fade at any time without another shader.
-      shader.fragmentShader = snowUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint).replace("#include <opaque_fragment>", "gl_FragColor = vec4(outgoingLight, diffuseColor.a);");
+      shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint + springPaint).replace("#include <opaque_fragment>", "gl_FragColor = vec4(outgoingLight, diffuseColor.a);");
     };
     return material;
   };
@@ -94,7 +173,8 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
         picture.needsUpdate = true;
       }
     },
-    pose({ stride, strideAt, flap, flapAt }) {
+    pose({ stride, strideAt, flap, flapAt, fold }, spread = false) {
+      uniforms.uFold.value = body && spread ? fold : 0;
       // Large numbers lose their precision on phones, so only the angle within one turn is passed on.
       uniforms.uLegs.value[1] = stride;
       uniforms.uLegs.value[2] = strideAt % (Math.PI * 2);

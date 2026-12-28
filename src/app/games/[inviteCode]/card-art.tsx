@@ -29,7 +29,7 @@ export function CardArt({ cardId, side, playable }: CardArtProps) {
   const card = getCard(cardId);
   const axis = card.kind === "split" ? card.axis : "single";
   const played = side && cardFace(card, side)?.image;
-  const open = playable && sides.filter((half) => playable.includes(half)).map((half) => cardFace(card, half)?.image);
+  const open = playable && (["tree", ...sides] as const).filter((half) => playable.includes(half)).map((half) => cardFace(card, half)?.image);
   return (
     <span className={styles.art} data-axis={axis}>
       {card.kind === "winter" ? <Art src={winterImage} /> : cardFaces(cardId).map((face, index) => <Art blocked={open !== undefined && !open.includes(face.image)} faded={played !== undefined && played !== face.image} key={index} src={face.image} />)}

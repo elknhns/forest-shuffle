@@ -93,7 +93,6 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   function openBoards() {
     setShowingBoards(true);
     setVisitedId(ownId ?? null);
-    world.current?.melt("all");
   }
 
   return (

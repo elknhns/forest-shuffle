@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { baseCards } from "./cards";
-import { CAVE, layoutForest, TREE_SPACING, type Position } from "./forest-layout";
+import { CAVE, layoutForest, TOAD_NEST, TREE_SPACING, type Position } from "./forest-layout";
 import { SQUEEZE } from "./forest-spots";
 import { cardPicker, testTree } from "./testing";
 
@@ -53,6 +53,17 @@ describe("3D forest layout", () => {
     const hares = baseCards.flatMap((card) => (card.kind === "split" && card.faces.left?.species === "european-hare" ? [card.id] : []));
     const crowd = layoutForest([testTree("t1", cardPicker().tree("birch"), { left: hares })])[0].dwellers;
     crowd.forEach(({ room }) => expect(room.out).toBeLessThan(alone.room.out / 2));
+  });
+
+  it("gives two toads a stone each, so that one alone leaves the other empty", () => {
+    const pick = cardPicker();
+    const toads = [pick.dweller("common-toad", "bottom"), pick.dweller("common-toad", "bottom")];
+    const [alone] = layoutForest([testTree("t1", pick.tree("oak"), { bottom: toads.slice(0, 1) })])[0].dwellers;
+    const [first, second] = layoutForest([testTree("t1", pick.tree("oak"), { bottom: toads })])[0].dwellers;
+    expect(alone.position).toEqual(first.position);
+    expect(alone.position[0]).not.toBeCloseTo(0);
+    expect(second.position[0]).toBeCloseTo(-first.position[0]);
+    expect(first.position[1]).toBe(TOAD_NEST.height);
   });
 
   it("sits birds lower on a sapling than on a tree", () => {

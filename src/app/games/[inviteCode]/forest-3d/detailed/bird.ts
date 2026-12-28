@@ -1,22 +1,15 @@
 import { Vector3, type BufferGeometry, type Color } from "three";
 
+import { GROUND, LEVELLING, SHOULDER, type BirdBody } from "./bird-bodies";
 import type { Detail } from "./catalog";
 import { bead, eyes, finish, fur, mirrored, sculpt, simplified, skinFromSide, smoothstep, type Bone, type Paint, type Point } from "./sculpt";
 import { mix, sheet, tint } from "./surface";
 import { limb } from "./tree-kit";
 
-type Ball = readonly [x: number, y: number, radius: number];
 export type WingRow = "primary" | "secondary" | "covert" | "lesser";
 
-/** The recipes put the feet at this height; the finished bird is lowered to stand at 0. */
-const GROUND = 0.075;
-
 /** A bird that faces +x. */
-export type Bird = {
-  scale: number;
-  rump: Ball;
-  chest: Ball;
-  head: Ball;
+export type Bird = BirdBody & {
   neck?: number;
   color: string;
   headColor: string;
@@ -162,7 +155,7 @@ export async function bird(shape: Bird, detail: Detail, flying = false): Promise
 
 /** Turns the body around its chest until it lies flat; the head moves along but keeps looking ahead. */
 function levelled(model: BufferGeometry, { rump, chest, head }: Bird): BufferGeometry {
-  const angle = -Math.atan2(chest[1] - rump[1], chest[0] - rump[0]) * 0.85;
+  const angle = -Math.atan2(chest[1] - rump[1], chest[0] - rump[0]) * LEVELLING;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const turn = (x: number, y: number) => [chest[0] + x * cos - y * sin, chest[1] + x * sin + y * cos];
   const [towardsHead, headUp] = [head[0] - chest[0], head[1] - chest[1]];
@@ -185,7 +178,7 @@ function spreadWings({ chest, wing }: Bird, near: boolean): BufferGeometry[] {
   const [columns, rows] = near ? [4, 9] : [2, 3];
   const length = Math.hypot(wing.tip[0] - wing.shoulder[0], wing.tip[1] - wing.shoulder[1]) * 1.35;
   const chord = wing.width * 1.6;
-  const shoulder: Point = [chest[0] + 0.05, chest[1] + chest[2] * 0.5, chest[2] * 0.45];
+  const shoulder: Point = [chest[0] + SHOULDER.forward, chest[1] + chest[2] * SHOULDER.up, chest[2] * 0.45];
   const wrist: Point = [shoulder[0] + 0.06, shoulder[1] + 0.03, shoulder[2] + length * 0.42];
   const hand: Point = [wrist[0] - 0.02, wrist[1] + 0.01, wrist[2] + length * 0.16];
   const pieces: BufferGeometry[] = [];
