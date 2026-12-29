@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { BufferGeometry } from "three";
 
 import { species } from "../../game/engine/cards";
+import type { TreeView } from "../../game/engine/view";
 import { detailedModels, otherModels, type Detail, type ModelName } from "../games/[inviteCode]/forest-3d/detailed/catalog";
 import { loadModel } from "../games/[inviteCode]/forest-3d/model-library";
 import { modelGeometry } from "../games/[inviteCode]/forest-3d/models";
@@ -37,6 +38,14 @@ function shownForests() {
   });
 }
 
+/** The trees that come up one after the other, to watch how they arrive. */
+const latecomers = ["oak", "birch", "silver-fir", "sapling", "horse-chestnut"];
+
+function withOneMore(forest: TreeView[]): TreeView[] {
+  const next = latecomers[forest.length % latecomers.length];
+  return [...forest, ...forestWith([next]).map((tree) => ({ ...tree, id: `late-${forest.length}` }))];
+}
+
 export function ModelGallery() {
   const [id, setId] = useState<DetailedSpecies>("birch");
   const [forests, setForests] = useState<ReturnType<typeof shownForests> | null>(null);
@@ -45,7 +54,10 @@ export function ModelGallery() {
   if (forests) {
     return (
       <main style={{ display: "flex", flexDirection: "column", gap: 8, height: "100dvh", padding: 12 }}>
-        <div><Button onClick={() => setForests(null)} variant="default">Back to the models</Button></div>
+        <Group>
+          <Button onClick={() => setForests(null)} variant="default">Back to the models</Button>
+          <Button onClick={() => setForests(forests.map((forest) => ({ ...forest, forest: withOneMore(forest.forest) })))} variant="default">Plant a tree</Button>
+        </Group>
         <ForestScene onInspect={() => undefined} onVisit={setVisitedId} players={forests} visitedId={visitedId} />
       </main>
     );

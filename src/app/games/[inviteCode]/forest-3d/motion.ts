@@ -9,7 +9,8 @@ export type Motion =
   | { kind: "sway"; amount: number }
   | { kind: "stay" }
   | { kind: "walk"; speed: number; legs: Legs; wriggle?: number }
-  | { kind: "hop"; leap: number; height: number }
+  /** `upright` ones sit on their hind legs and lean forward to hop; `manners` is how much they look around, stand up and feed while they rest. */
+  | { kind: "hop"; leap: number; height: number; upright?: boolean; manners: number }
   /** Sits on the branch most of the time. `lands` pays the ground a visit; the others only fly a round. */
   | { kind: "perch"; speed: number; flaps: number; hinge: number; lands: boolean; flutter: number }
   | { kind: "hover"; speed: number; flaps: number; hinge: number; flutter: number };
@@ -46,10 +47,10 @@ export const motions: Record<SpeciesId, Motion> = {
   "beech-marten": walk(0.6, 0.18),
   hedgehog: walk(0.2, 0.1),
   "european-fat-dormouse": walk(0.25, 0.12),
-  "european-hare": { kind: "hop", leap: 0.42, height: 0.2 },
-  "red-squirrel": { kind: "hop", leap: 0.3, height: 0.13 },
-  "common-toad": { kind: "hop", leap: 0.2, height: 0.09 },
-  "tree-frog": { kind: "hop", leap: 0.28, height: 0.2 },
+  "european-hare": { kind: "hop", leap: 0.42, height: 0.2, manners: 1 },
+  "red-squirrel": { kind: "hop", leap: 0.3, height: 0.13, upright: true, manners: 0.45 },
+  "common-toad": { kind: "hop", leap: 0.2, height: 0.09, manners: 0.15 },
+  "tree-frog": { kind: "hop", leap: 0.28, height: 0.2, manners: 0.15 },
   mole: { kind: "stay" },
   "fire-salamander": walk(0.13, 0.1, { wriggle: 0.09 }),
   "pond-turtle": walk(0.08, 0.1),
@@ -86,6 +87,23 @@ export const motions: Record<SpeciesId, Motion> = {
 
 export const saplingMotion: Motion = { kind: "sway", amount: 0.09 };
 
+/** How an animal with joints bends. All are 0 while it simply sits; angles are in radians. */
+export type Limbs = {
+  /** Pressed towards the ground, and stretched to its full length. */
+  press: number;
+  stretch: number;
+  /** Below 0 the legs point backwards. */
+  hind: number;
+  front: number;
+  /** Below 0 the head goes down. */
+  nod: number;
+  look: number;
+  /** Ears laid back. */
+  ears: number;
+  /** Its front rises from the ground. */
+  rear: number;
+};
+
 /** Seen from its place: `out` leads away from the trunk, `aside` to the side, and a turn of 0 faces outwards. */
 export type Pose = {
   out: number;
@@ -102,6 +120,7 @@ export type Pose = {
   flapAt: number;
   /** How far a bird holds its wings against its body, from 0 to 1. */
   fold: number;
+  limbs: Limbs;
 };
 
 /** What a dweller may do: its room beside the tree, how high its place is, and a number from 0 to 1 that makes it differ from others. */
@@ -110,6 +129,8 @@ export type Place = { room: { out: number; aside: number }; height: number; seed
 const TAU = Math.PI * 2;
 /** Whoever sits on a stone hops down from it; from a branch nobody does. */
 const stoneOf = ({ height }: Place) => (height < 0.5 ? height : 0);
+/** Whoever cannot fly stays on its branch. */
+const isOnBranch = ({ height }: Place) => height > 0.5;
 /** With less room than this, it stays in its place. */
 const TOO_NARROW = 0.3;
 /** Rising from a seat and settling on it, and how long wings take to open or close there, in seconds. */
@@ -122,7 +143,8 @@ const ease = (value: number) => {
 const vary = (seed: number, turn: number) => (Math.sin(seed * 91.7 + turn * 47.3) * 4375.85) % 1;
 const between = (low: number, high: number, seed: number, turn: number) => low + (high - low) * Math.abs(vary(seed, turn));
 
-const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0, fold: 1 };
+const relaxed: Limbs = { press: 0, stretch: 0, hind: 0, front: 0, nod: 0, look: 0, ears: 0, rear: 0 };
+const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0, fold: 1, limbs: relaxed };
 
 /** A drop-shaped round: at 0 and 1 it is home, at 0.5 it is furthest away. */
 function round(progress: number, out: number, aside: number, side: number) {
@@ -147,6 +169,111 @@ function stepAt(durations: number[], time: number) {
   return { step, share: clamp(left / durations[step]), cycle: Math.floor(time / total) };
 }
 
+type Keys = [at: number, value: number][];
+/** Goes from one value to the next without a jerk. */
+function through(keys: Keys, at: number) {
+  const next = keys.findIndex(([moment]) => moment >= at);
+  if (next <= 0) {
+    return next === 0 ? keys[0][1] : keys[keys.length - 1][1];
+  }
+  const [[from, low], [to, high]] = [keys[next - 1], keys[next]];
+  return low + (high - low) * ease((at - from) / (to - from));
+}
+
+/** One hop: it crouches, pushes off with its hind legs, flies stretched out, lands on its front paws and gathers itself again. */
+const HOP = {
+  up: [[0.18, 0], [0.32, 0.45], [0.52, 1], [0.7, 0.5], [0.82, 0]],
+  tilt: [[0, 0], [0.18, -0.05], [0.36, 0.3], [0.55, 0], [0.76, -0.3], [0.9, -0.06], [1, 0]],
+  press: [[0, 0], [0.18, 1], [0.36, -0.35], [0.62, 0], [0.8, 0.1], [0.91, 0.75], [1, 0]],
+  stretch: [[0, 0], [0.18, -0.6], [0.42, 1], [0.58, 0.8], [0.82, -0.8], [1, 0]],
+  hind: [[0, 0], [0.18, 0.12], [0.42, -1.1], [0.58, -0.9], [0.82, 0.5], [0.92, 0.2], [1, 0]],
+  front: [[0, 0], [0.18, -0.12], [0.34, -0.7], [0.56, 0.75], [0.76, 0.5], [0.9, -0.15], [1, 0]],
+  ears: [[0, 0], [0.18, 0.08], [0.46, 0.5], [0.7, 0.3], [0.88, -0.22], [1, 0]]
+} satisfies Record<string, Keys>;
+
+/** `share` is how much of the hop is over, and `force` how big it is. */
+function hopAt(motion: Motion & { kind: "hop" }, share: number, force = 1) {
+  const at = (keys: Keys) => through(keys, share) * force;
+  const tilt = at(HOP.tilt);
+  return {
+    up: at(HOP.up) * motion.height,
+    tilt,
+    along: ease((share - 0.2) / 0.66),
+    limbs: {
+      ...relaxed,
+      press: at(HOP.press),
+      stretch: at(HOP.stretch),
+      hind: at(HOP.hind),
+      front: at(HOP.front),
+      ears: at(HOP.ears),
+      // Its eyes stay on the horizon.
+      nod: tilt * -0.7
+    }
+  };
+}
+
+/** Whoever sits upright stays on all fours from the first hop to the last. */
+const lean = (motion: Motion & { kind: "hop" }, hopsDone: number, hopsLeft: number) => (motion.upright ? -0.75 * ease(Math.min(hopsDone, hopsLeft) / 0.7) : 0);
+
+/** Seconds that a resting animal spends on one thing. */
+const MOOD = 5.5;
+/** Turning on the spot takes a little hop, in seconds. */
+const SHUFFLE = 0.7;
+
+/** What it does while it sits: it feeds, looks around, stands up to see further, and now and then turns with a little hop. `calm` is 0 when it is about to leave. */
+function idleAt(motion: Motion & { kind: "hop" }, seed: number, time: number, calm = 1): Pick<Pose, "turn" | "up" | "tilt" | "limbs"> {
+  const mood = Math.floor(time / MOOD);
+  const since = time - mood * MOOD;
+  const facing = (index: number) => (index < 1 ? 0 : (index % 2 ? 1 : -1) * between(0.12, 0.5, seed, index * 1.7));
+  const shuffle = clamp(since / SHUFFLE);
+  const hop = hopAt(motion, mood > 0 ? shuffle : 0, 0.3 * calm);
+  const choice = mood < 1 ? 0.5 : Math.abs(vary(seed, mood * 3.1 + 5));
+  const amount = calm * motion.manners * ease((since - 0.8) / 0.7) * ease((MOOD - since) / 0.7);
+  const glance = Math.sin(time * 0.9 + seed * 9) * 0.5 + Math.sin(time * 0.37 + seed * 4) * 0.5;
+  const doing: Partial<Limbs> =
+    choice < 0.42
+      ? // Feeding, with its head going up a little to chew.
+        { nod: -1.05 + 0.12 * Math.sin(time * 5.2) * ease(Math.sin(time * 1.1) + 0.4), press: 0.25, look: glance * 0.25, ears: 0.25 }
+      : choice < 0.72
+        ? { look: glance * 0.9, nod: 0.08, ears: -0.18 }
+        : { rear: 0.62, nod: -0.4 + 0.08 * glance, look: glance * 0.7, press: -0.15, ears: -0.2 };
+  // An ear flicks for no reason at all.
+  const flick = Math.max(0, Math.sin(time * 1.7 + seed * 20) - 0.93) * 6 * Math.sin(time * 26) * calm * motion.manners;
+  const limbs = Object.fromEntries(Object.entries(hop.limbs).map(([part, value]) => [part, value + (doing[part as keyof Limbs] ?? 0) * amount])) as Limbs;
+  return { up: hop.up, tilt: hop.tilt, turn: (facing(mood - 1) + (facing(mood) - facing(mood - 1)) * hop.along) * calm, limbs: { ...limbs, ears: limbs.ears + flick } };
+}
+
+type Outing = { step: number; share: number; cycle: number; seconds: number; out: number; aside: number; speed: number };
+
+/** Hops away from its place, rests there and comes back: 0 and 3 are the rests, 1 and 5 the turns, 2 and 4 the ways. */
+function hoppingAt(motion: Motion & { kind: "hop" }, place: Place, { step, share, cycle, seconds, out, aside, speed }: Outing): Pose {
+  const { seed } = place;
+  const side = cycle % 2 ? -1 : 1;
+  const at = (progress: number) => round(progress, out, aside, side);
+  if (step === 0 || step === 3) {
+    const since = share * seconds;
+    const idle = idleAt(motion, seed + cycle * 0.31 + step * 0.17, since, ease((seconds - since) / 0.9));
+    const spot = step === 0 ? resting : { ...resting, ...at(0.5), up: -stoneOf(place) };
+    return { ...spot, ...idle, turn: spot.turn + idle.turn, up: spot.up + idle.up };
+  }
+  if (step === 1 || step === 5) {
+    // Two little hops on the spot instead of turning like a figure on a music box.
+    const [from, to] = step === 1 ? [0, at(0).turn] : [at(1).turn, side * TAU];
+    const [first, second] = [hopAt(motion, clamp(share * 2), 0.35), hopAt(motion, clamp(share * 2 - 1), 0.35)];
+    const { up, tilt, limbs } = share < 0.5 ? first : second;
+    return { ...resting, up, tilt, limbs, turn: from + ((to - from) * (first.along + second.along)) / 2 };
+  }
+  const base = step === 2 ? 0 : 0.5;
+  const hops = Math.max(1, Math.round((out + aside * 1.2) / speed / (motion.leap / speed)));
+  const index = Math.min(hops - 1, Math.floor(share * hops));
+  // No two hops are alike.
+  const force = between(0.72, 1.12, seed, index + cycle * 11 + step * 3);
+  const { along, up, tilt, limbs } = hopAt(motion, share * hops - index, force);
+  const progress = base + (index + along) / hops / 2;
+  const spot = at(progress);
+  return { ...resting, ...spot, up: up - stoneOf(place) * ease((1 - Math.abs(progress * 2 - 1)) * hops), tilt, limbs: { ...limbs, rear: lean(motion, share * hops, (1 - share) * hops) } };
+}
+
 /** What it is doing after `time` seconds in its place. The same input always gives the same pose. */
 export function poseAt(motion: Motion, place: Place, time: number): Pose {
   const { room, seed } = place;
@@ -158,41 +285,37 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       return { ...resting, turn: glance };
     case "walk":
     case "hop": {
-      if (room.out < TOO_NARROW) {
-        return { ...resting, turn: glance * 2 };
+      if (room.out < TOO_NARROW || isOnBranch(place)) {
+        return motion.kind === "hop" ? { ...resting, ...idleAt(motion, seed, time) } : { ...resting, turn: glance * 2 };
       }
       // Slow animals do not get as far.
       const speed = motion.kind === "walk" ? motion.speed : motion.leap * 1.7;
       const out = Math.min(room.out, speed * 4);
       const aside = Math.min(room.aside, out * 0.7);
       const half = (out + aside * 1.2) / speed;
-      const { step, share, cycle } = stepAt([between(4, 12, seed, 1), 0.9, half, between(3, 8, seed, 2), half, 0.9], time);
+      const durations = [between(4, 12, seed, 1), 0.9, half, between(3, 8, seed, 2), half, 0.9];
+      const { step, share, cycle } = stepAt(durations, time);
       const side = cycle % 2 ? -1 : 1;
       const home = round(0, out, aside, side).turn;
       const legs = { stride: 0, strideAt: 0 };
+      if (motion.kind === "hop") {
+        return hoppingAt(motion, place, { step, share, cycle, seconds: durations[step], out, aside, speed });
+      }
       if (step === 0) {
         return { ...resting, turn: glance };
       }
       if (step === 1 || step === 5) {
         const [from, to] = step === 1 ? [0, home] : [round(1, out, aside, side).turn, side * TAU];
-        return { ...resting, turn: from + (to - from) * ease(share) + glance, stride: motion.kind === "walk" ? Math.sin(share * Math.PI) * 0.45 : 0, strideAt: share * TAU * 1.5 };
+        return { ...resting, turn: from + (to - from) * ease(share) + glance, stride: Math.sin(share * Math.PI) * 0.45, strideAt: share * TAU * 1.5 };
       }
       if (step === 3) {
-        return { ...resting, ...round(0.5, out, aside, side), up: motion.kind === "hop" ? -stoneOf(place) : 0, turn: round(0.5, out, aside, side).turn + glance };
+        return { ...resting, ...round(0.5, out, aside, side), turn: round(0.5, out, aside, side).turn + glance };
       }
       const base = step === 2 ? 0 : 0.5;
-      if (motion.kind === "walk") {
-        legs.stride = Math.min(1, Math.sin(share * Math.PI) * 1.6);
-        legs.strideAt = ease(share) * half * TAU * 1.3;
-        const at = round(base + ease(share) / 2, out, aside, side);
-        return { ...resting, ...at, turn: at.turn + glance, ...legs, up: Math.abs(Math.sin(legs.strideAt)) * 0.012 * legs.stride };
-      }
-      const hops = Math.max(1, Math.round((half * speed) / motion.leap));
-      const hop = Math.min(hops - 1, Math.floor(share * hops));
-      const inHop = clamp((share * hops - hop - 0.3) / 0.7);
-      const progress = base + (hop + ease(inHop)) / hops / 2;
-      const at = round(progress, out, aside, side);
-      return { ...resting, ...at, turn: at.turn + glance, up: Math.sin(inHop * Math.PI) * motion.height - stoneOf(place) * ease((1 - Math.abs(progress * 2 - 1)) * hops), tilt: Math.sin(inHop * TAU) * 0.28 };
+      legs.stride = Math.min(1, Math.sin(share * Math.PI) * 1.6);
+      legs.strideAt = ease(share) * half * TAU * 1.3;
+      const at = round(base + ease(share) / 2, out, aside, side);
+      return { ...resting, ...at, turn: at.turn + glance, ...legs, up: Math.abs(Math.sin(legs.strideAt)) * 0.012 * legs.stride };
     }
     case "perch": {
       const flapAt = time * motion.flaps * TAU;
@@ -300,13 +423,18 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
     case "walk":
     case "hop": {
       const [walking, turning] = [clamp(progress / 0.75), ease((progress - 0.75) / 0.25)];
-      const far = motion.kind === "walk" ? Math.min(2.2, motion.speed * 4) : motion.leap * 5;
+      const onBranch = isOnBranch(place);
+      // On a branch it comes from the trunk, everywhere else from the edge of the clearing.
+      const far = onBranch ? -0.7 : motion.kind === "walk" ? Math.min(2.2, motion.speed * 4) : motion.leap * 5;
       const size = Math.max(0.001, ease(progress / 0.2));
-      const turn = Math.PI + Math.PI * turning;
+      const turn = onBranch ? 0 : Math.PI + Math.PI * turning;
       if (motion.kind === "hop") {
         const hop = Math.min(4, Math.floor(walking * 5));
-        const inHop = clamp((walking * 5 - hop - 0.2) / 0.8);
-        return { pose: { ...resting, out: far * (1 - (hop + ease(inHop)) / 5), up: Math.sin(inHop * Math.PI) * motion.height - stoneOf(place) * (hop < 4 ? 1 : 1 - ease(inHop)), tilt: Math.sin(inHop * TAU) * 0.28, turn }, across: size, high: size, done };
+        const { along, up, tilt, limbs } = hopAt(motion, clamp(walking * 5 - hop));
+        const spin = hopAt(motion, progress < 0.75 ? 0 : (progress - 0.75) / 0.25, 0.35);
+        const spot = { out: far * (1 - (hop + along) / 5), turn: onBranch ? 0 : Math.PI + Math.PI * spin.along };
+        const body = progress < 0.75 ? { up, tilt, limbs: { ...limbs, rear: lean(motion, 1, 5 - walking * 5) } } : { up: spin.up, tilt: spin.tilt, limbs: spin.limbs };
+        return { pose: { ...resting, ...spot, ...body, up: body.up - stoneOf(place) * (hop < 4 ? 1 : 1 - along) }, across: size, high: size, done };
       }
       return { pose: { ...resting, out: far * (1 - ease(walking)), turn, stride: progress < 0.75 ? Math.sin(walking * Math.PI) : Math.sin(turning * Math.PI) * 0.45, strideAt: progress * 18 }, across: size, high: size, done };
     }

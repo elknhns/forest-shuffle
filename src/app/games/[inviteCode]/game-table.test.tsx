@@ -47,7 +47,7 @@ function Table({ view, hasPicture, struggling, watching, waiting = false, movesI
   const handlers = useRef<SceneHandlers>({});
   scene = handlers;
   visited = visitedId;
-  return <GameTable graphics={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling, movesIn3d, onLighten: lighten }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} onLeave={leave} playing={watching !== null || waiting} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
+  return <GameTable settings={{ open: graphicsOpen, onToggle: setGraphicsOpen, struggling, movesIn3d, onLighten: lighten }} game={{ ...game, view: current! }} hasPicture={hasPicture} onCover={() => undefined} onResults={back} onVisit={visit} scene={handlers} visitedId={visitedId} onLeave={leave} playing={watching !== null || waiting} watching={watching} world={useRef(world as unknown as ForestWorld)} />;
 }
 function show(view: ReturnType<typeof viewGame>, hasPicture = true, struggling = false, watching: EventView | null = null) {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -472,11 +472,11 @@ describe("game table", () => {
   it("shows either the log or the graphics settings", () => {
     show(viewGame(testGame(), "ana"));
     click("Log");
-    click("Graphics");
-    expect(button("Graphics").getAttribute("aria-expanded")).toBe("true");
+    click("Settings");
+    expect(button("Settings").getAttribute("aria-expanded")).toBe("true");
     expect(button("Log").getAttribute("aria-expanded")).toBe("false");
     click("Log");
-    expect(button("Graphics").getAttribute("aria-expanded")).toBe("false");
+    expect(button("Settings").getAttribute("aria-expanded")).toBe("false");
   });
 
   describe("planting", () => {

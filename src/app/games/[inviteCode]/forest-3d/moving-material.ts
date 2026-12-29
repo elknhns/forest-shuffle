@@ -2,6 +2,7 @@ import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, typ
 
 import type { SpeciesId } from "../../../../game/engine/cards";
 import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
+import { jointsOf, limbUniforms } from "./limbs";
 import type { Motion, Pose } from "./motion";
 import { snowPaint, snowUniforms, type Snow } from "./snow";
 
@@ -36,7 +37,7 @@ vec2 seated(vec2 point) {
   vec2 neck = turned(uNeck, -uChest.w * (1.0 - uFold));
   return uChest.xy + mix(turned(from, uChest.w * uFold), from - level + neck, head);
 }
-`;
+${limbUniforms}`;
 /** Light falls on folded wings from another side. */
 const turning = /* glsl */ `
 #include <beginnormal_vertex>
@@ -46,6 +47,10 @@ if (uFold > 0.0) {
     objectNormal = vec3(objectNormal.x, objectNormal.y * cos(angle), objectNormal.z + sign(position.z) * objectNormal.y * sin(angle));
   }
   objectNormal.xy = turned(objectNormal.xy, uChest.w * uFold);
+}
+if (uLimber > 0.0) {
+  vec3 at = position;
+  limber(at, objectNormal);
 }
 `;
 const bending = /* glsl */ `
@@ -97,7 +102,18 @@ const bending = /* glsl */ `
     transformed.y += above * (0.012 * here.y * sin(uTime * 1.9 + uBody.y) + 0.028 * smoothstep(0.2, 0.7, here.x) * sin(uTime * 0.8 + uBody.y * 2.0));
     transformed.z += above * 0.05 * smoothstep(-0.3, -0.9, here.x) * sin(uTime * 2.3 + uBody.y);
   }
+  if (uLimber > 0.0) {
+    vec3 unused = vec3(0.0);
+    limber(transformed, unused);
+  }
 }
+`;
+/** Shadows are drawn less often than the picture, so an animal that sinks would dive into its own old shadow. Looking for shade just above it leaves only that of others. */
+const shade = /* glsl */ `
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+worldPosition.y += 0.5 * uLimber;
+#endif
+#include <shadowmap_vertex>
 `;
 
 const springUniforms = /* glsl */ `
@@ -147,7 +163,16 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   const sway = motion.kind === "sway" ? motion.amount : 0;
   const winged = motion.kind === "perch" || motion.kind === "hover" ? motion : null;
   const walking = motion.kind === "walk" ? motion : null;
+  const joints = species && jointsOf[species];
   const uniforms = {
+    uLimber: { value: joints ? 1 : 0 },
+    uGait: { value: [0, 0, 0, 0] },
+    uMien: { value: [0, 0, 0, 0] },
+    uSpine: { value: joints ? [...joints.back, ...joints.shoulder] : [0, 0, 0, 0] },
+    uSkull: { value: joints ? [...joints.head, ...joints.hip] : [0, 0, 0, 0] },
+    uEars: { value: joints ? joints.ears.flat() : [0, 0, 0, 0] },
+    uFeet: { value: joints ? [...joints.hindFoot, ...joints.frontFoot] : [0, 0, 0, 0] },
+    uSplit: { value: joints?.split ?? 0 },
     uTime: clock,
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
     uWindTo: { value: [...WIND] },
@@ -156,7 +181,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uSnow: motion.kind === "sway" ? snow : { value: 0 },
     uSpring: spring,
     uLeafy: { value: leafy[leaves] },
-    uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : 1, phase, walking?.wriggle ?? 0] },
+    uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : joints ? 0.4 : 1, phase, walking?.wriggle ?? 0] },
     uFold: { value: 0 },
     uChest: { value: body?.chest ?? [0, 0, 1, 0] },
     uNeck: { value: body?.neck ?? [0, 1] },
@@ -165,7 +190,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   const bend = <T extends Material>(material: T): T => {
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = declarations + shader.vertexShader.replace("#include <beginnormal_vertex>", turning).replace("#include <begin_vertex>", bending);
+      shader.vertexShader = declarations + shader.vertexShader.replace("#include <beginnormal_vertex>", turning).replace("#include <begin_vertex>", bending).replace("#include <shadowmap_vertex>", shade);
       // The shadow has no colour, so there is nothing to replace.
       // Without its opacity being fixed to 1, a model can fade at any time without another shader.
       shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint + springPaint).replace("#include <opaque_fragment>", "gl_FragColor = vec4(outgoingLight, diffuseColor.a);");
@@ -183,7 +208,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
         picture.needsUpdate = true;
       }
     },
-    pose({ stride, strideAt, flap, flapAt, fold }, spread = false) {
+    pose({ stride, strideAt, flap, flapAt, fold, limbs }, spread = false) {
+      uniforms.uGait.value = [limbs.press, limbs.stretch, limbs.hind, limbs.front];
+      uniforms.uMien.value = [limbs.nod, limbs.look, limbs.ears, limbs.rear];
       uniforms.uFold.value = body && spread ? fold : 0;
       // Large numbers lose their precision on phones, so only the angle within one turn is passed on.
       uniforms.uLegs.value[1] = stride;

@@ -71,9 +71,9 @@ describe("room", () => {
     localStorage.clear();
     render(room());
     await started();
-    fireEvent.click(screen.getByRole("button", { name: "Graphics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     act(() => handlers().onPace?.({ rate: 41, level: "medium", struggling: false }));
-    expect(screen.getByRole("complementary", { name: "Graphics" }).textContent).toContain("Now: Medium.");
+    expect(screen.getByRole("complementary", { name: "Settings" }).textContent).toContain("Now: Medium.");
     expect(screen.queryByText("41 fps")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Low" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Show frame rate" }));

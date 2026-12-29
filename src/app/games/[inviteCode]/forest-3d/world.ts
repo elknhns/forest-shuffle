@@ -128,6 +128,8 @@ export type ForestWorld = {
   leave(cardId: string, from: OnScreen): void;
   /** The marked spot nearest to this point of the window, a full tree right there, or null beyond the ground of the own island. */
   spotAt(clientX: number, clientY: number): number | null;
+  /** Where an animal is, as somebody hears it who stands at the camera: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
+  hear(islandId: string, dwellerId: string): { pan: number; near: number } | null;
   /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
   watch(watched: Watched, ms: number): Promise<void>;
   /** Stays where the last scene was, because the same player goes on; the viewer may look around meanwhile. */
@@ -1070,6 +1072,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       requestRender();
     },
     spotAt,
+    hear(islandId, dwellerId) {
+      const animal = berths.get(islandId)?.island.group.getObjectByName(dwellerId);
+      if (!animal) {
+        return null;
+      }
+      const at = camera.worldToLocal(animal.getWorldPosition(new Vector3()));
+      return { pan: at.x / Math.max(1, Math.hypot(at.x, at.z) * 0.6), near: 1 - Math.min(1, Math.max(0, (at.length() - 7) / 45)) };
+    },
     graphics: applySettings,
     watch(next, ms) {
       if (!above) {

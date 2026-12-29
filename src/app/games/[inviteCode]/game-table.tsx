@@ -20,7 +20,7 @@ import type { ForestWorld, Insets } from "./forest-3d/world";
 import styles from "./game-table.module.css";
 import { Fading } from "./fading";
 import { Gliding } from "./gliding";
-import { GraphicsButton } from "./graphics-panel";
+import { SettingsButton } from "./settings-panel";
 import { Hand, type DragPhase, type DragPoint, type HandRole } from "./hand";
 import { LogPanel } from "./log-panel";
 import { describe } from "./moments";
@@ -61,7 +61,7 @@ type GameTableProps = {
   onCover: (insets: Insets) => void;
   /** From the final boards back to the results; there is no hand any more. */
   onResults: () => void;
-  graphics: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean; movesIn3d: boolean; /** Stays in the cards view for good, for a device that is slow. */ onLighten: () => void };
+  settings: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean; movesIn3d: boolean; /** Stays in the cards view for good, for a device that is slow. */ onLighten: () => void };
 };
 
 const tagNames: Record<Tag, string> = {
@@ -88,7 +88,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, settings }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -148,7 +148,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   const besideTree = Boolean(draft?.option?.treeIds) && !draft?.near;
   const prefersCards = wantsCards ?? besideTree;
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
-  const borrowed = playing && graphics.movesIn3d;
+  const borrowed = playing && settings.movesIn3d;
   const showingCards = !hasPicture || (prefersCards && !borrowed);
   /** What the switch offers. While nothing moves but more is to come, it leads straight back to the cards. */
   const offersCards = !prefersCards || (borrowed && !watching);
@@ -410,9 +410,9 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
       {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded onTake={choose} view={view} /> : null}
 
       <TopBar
-        graphics={hasPicture ? <GraphicsButton onClick={() => { graphics.onToggle(!graphics.open); setShowingLog(false); }} open={graphics.open} /> : null}
+        settings={<SettingsButton onClick={() => { settings.onToggle(!settings.open); setShowingLog(false); }} open={settings.open} />}
         logOpen={showingLog}
-        onLog={() => { setShowingLog(!showingLog); graphics.onToggle(false); }}
+        onLog={() => { setShowingLog(!showingLog); settings.onToggle(false); }}
         lit={visitedId === ownId ? wanted : []} onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
@@ -440,10 +440,10 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
-          {graphics.struggling && !offered && hasPicture && !prefersCards ? (
+          {settings.struggling && !offered && hasPicture && !prefersCards ? (
             <div className={styles.offer} role="status">
               <p>The 3D picture is slow on this device. Cards view is lighter.</p>
-              <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); graphics.onLighten(); }} type="button">Use cards view</button>
+              <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); settings.onLighten(); }} type="button">Use cards view</button>
               <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
             </div>
           ) : null}

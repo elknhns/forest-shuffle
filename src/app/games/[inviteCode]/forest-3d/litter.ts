@@ -29,13 +29,86 @@ const NEEDLES = { lying: 240, falling: 12 };
 const CONES = { lying: 7, falling: 1 };
 /** Seconds between two falls of the same leaf, and for the fall itself. */
 const [ROUND, FALL] = [[17, 34], 5.2];
-/** Seconds until the pile of a new tree is complete. */
-const PILE_GROWS = 26;
+/** Seconds for which a leaf stays in the crown before it lets go. */
+const HANG = 1.1;
+/** The pile of a new tree falls from its crown leaf by leaf: when the first one comes, and how long it takes, in seconds. */
+const PILE = { first: 1.6, grows: 24 };
+/** Leaves that a new tree throws up as it shoots out of the ground. The air slows them down by `drag`; `rests` is how long they lie, in seconds. */
+const THROW = { drag: 2.2, leaves: 110, needles: 150, sapling: 22, rests: [3, 12] };
+/** A new tree is an old one after so many seconds. */
+const SETTLED = 60;
+/** For trees that were there before, and for one whose model is still on its way. */
+const [LONG_AGO, NOT_YET] = [-1, -2];
+/** A sapling keeps its species a secret. */
+const SAPLING_GREENS = ["#6f9a3a", "#93bd50", "#b5d06a"];
 /** Seconds after which the clock of the world starts again. */
 const CLOCK = 10_000;
 
 /** One thing that lies or falls. All of its movement happens on the graphics card. */
-export type Piece = { x: number; y: number; z: number; width: number; length: number; from: number; round: number; phase: number; sway: number; rank: number; turn: number; tilt: number; color: string };
+export type Piece = {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  length: number;
+  /** The height it falls from, and the seconds between two falls; 0 when it falls only once. */
+  from: number;
+  round: number;
+  phase: number;
+  sway: number;
+  rank: number;
+  turn: number;
+  tilt: number;
+  color: string;
+  /** Thrown up from its place: how far it gets, and when it lands. */
+  thrown?: { x: number; y: number; z: number; lands: number };
+};
+
+/** Where a thrown leaf is after `time` seconds, as the graphics card has it. */
+export function thrownAt({ x, y, z, from, thrown }: Piece, time: number): [x: number, y: number, z: number] {
+  const passed = Math.min(time, thrown?.lands ?? 0);
+  const burst = 1 - Math.exp(-THROW.drag * passed);
+  const { x: outX, y: up, z: outZ } = thrown ?? { x: 0, y: 0, z: 0 };
+  return [x + outX * burst, y + up * burst - from * (passed - burst / THROW.drag), z + outZ * burst];
+}
+
+/** The leaves that fly up and to all sides when a tree appears. Here `from` is how fast one sinks, `round` how long it lies and `phase` when it leaves. */
+export function throwOf({ id, face, position: [x, , z] }: PlacedTree): Piece[] {
+  const fall = face && falls[face.species as TreeSpecies];
+  const seed = [...id].reduce((sum, character) => (sum * 31 + character.charCodeAt(0)) % 997, 11) + z;
+  const isNeedle = fall?.kind === "needle";
+  const [middle, wide, strength] = fall ? [fall.from + 0.9, fall.reach * 0.6, 1] : [0.9, 0.2, 0.4];
+  return Array.from({ length: !fall ? THROW.sapling : isNeedle ? THROW.needles : THROW.leaves }, (_, index) => {
+    const [a, b, c, d, e] = [1, 2, 3, 4, 5].map((salt) => hash(seed + salt * 17, index * 1.3 + salt));
+    const angle = a * Math.PI * 2;
+    // Some go almost straight up and others far to the side.
+    const out = (0.6 + b * 3) * strength;
+    const piece: Piece = {
+      x: x + Math.cos(angle) * wide * c,
+      // A fir throws its sprigs from all along the stem.
+      y: middle + (isNeedle ? d * 2.6 : (d - 0.5) * 1.2 * strength),
+      z: z + Math.sin(angle) * wide * c,
+      width: fall ? (isNeedle ? 0.07 : 0.17 + e * 0.07) : 0.09,
+      length: fall ? (isNeedle ? 0.3 : 0.22 + e * 0.09) : 0.13,
+      from: 0.95 + e * 0.6,
+      round: THROW.rests[0] + c * (THROW.rests[1] - THROW.rests[0]),
+      phase: 0.35 + d * 0.35,
+      sway: isNeedle ? 0.08 : 0.22,
+      rank: 0,
+      turn: e * Math.PI * 2,
+      tilt: (c - 0.5) * 0.6,
+      color: (fall?.colors ?? SAPLING_GREENS)[Math.floor(d * 2.999)]
+    };
+    const thrown = { x: Math.cos(angle) * out, y: (1.2 + (1 - b) * 2 + c * 1.3) * (fall ? 1 : 0.75), z: Math.sin(angle) * out, lands: 30 };
+    // The way down is steady, so halving the time finds where it ends.
+    let [early, late] = [0.5, 30];
+    for (let step = 0; step < 20; step += 1) {
+      const half = (early + late) / 2;
+      [early, late] = thrownAt({ ...piece, thrown }, half)[1] > 0.03 ? [half, late] : [early, half];
+    }
+    return { ...piece, thrown: { ...thrown, lands: late } };
+  });
+}
 
 /** Everything that lies and falls below one tree; the same for every player. `kind` tells leaves from cones. */
 export function piecesOf({ id, face, position: [x, , z] }: PlacedTree, kind: "leaves" | "cones"): Piece[] {
@@ -59,8 +132,8 @@ export function piecesOf({ id, face, position: [x, , z] }: PlacedTree, kind: "le
       z: z + Math.sin(angle) * away,
       width,
       length,
-      from: falling ? fall.from + c * 1.1 : 0,
-      round: ROUND[0] + d * (ROUND[1] - ROUND[0]),
+      from: fall.from + 0.3 + c * 0.9,
+      round: falling ? ROUND[0] + d * (ROUND[1] - ROUND[0]) : 0,
       // At the first moment everything lies, and the falls begin one after the other.
       phase: 0.35 + e * 0.62,
       sway: kind === "cones" ? 0 : fall.kind === "needle" ? 0.12 : 0.42,
@@ -86,31 +159,55 @@ uniform float uTime, uLitter, uShown;
 attribute vec4 aPlace;  // where it lies, and how far its way down swings
 attribute vec4 aFall;   // height it falls from, seconds per round, phase, how late it goes when winter comes
 attribute vec4 aShape;  // width, length, turn, tilt
-attribute float aSince; // when its tree was planted
+attribute vec4 aThrow;  // for a thrown leaf: how far it gets, and after how many seconds it lands
+attribute float aSince; // when its tree came up; -1 long ago, -2 not yet
 `;
 const falling = /* glsl */ `
 #include <begin_vertex>
 {
-  float share = 1.0;
-  float shown = smoothstep(aFall.w, aFall.w + 0.12, uLitter * 1.13);
-  shown *= smoothstep(0.0, 1.5, mod(uTime - aSince, ${CLOCK.toFixed(1)}) - 3.0 - aFall.w * ${PILE_GROWS.toFixed(1)});
-  shown *= smoothstep(aFall.w * 0.8, aFall.w * 0.8 + 0.2, uShown);
-  if (aFall.x > 0.0) {
-    float at = fract(uTime / aFall.y + aFall.z);
-    share = min(1.0, at * aFall.y / ${FALL.toFixed(1)});
-    // It appears in the crown and is gone again before its next round.
-    shown *= smoothstep(0.0, 0.02, at) * (1.0 - smoothstep(0.95, 1.0, at));
+  // A tree may be about to come up, so a little less than nothing is no full turn of the clock.
+  float age = aSince < -1.5 ? -1.0 : aSince < 0.0 ? 1000.0 : mod(uTime - aSince + 5.0, ${CLOCK.toFixed(1)}) - 5.0;
+  float shown = smoothstep(aFall.w * 0.8, aFall.w * 0.8 + 0.2, uShown);
+  // How much of its way is left, and seconds in which it still tumbles.
+  float left = 0.0;
+  float tumble = 0.0;
+  vec3 at = aPlace.xyz;
+  if (aThrow.w > 0.0) {
+    float since = age - aFall.z;
+    float time = clamp(since, 0.0, aThrow.w);
+    float burst = 1.0 - exp(-${THROW.drag.toFixed(1)} * time);
+    left = 1.0 - time / aThrow.w;
+    tumble = aThrow.w - time;
+    at += aThrow.xyz * burst;
+    at.y -= aFall.x * (time - burst / ${THROW.drag.toFixed(1)});
+    at.xz += vec2(sin(tumble * 2.9 + aShape.z), cos(tumble * 2.3 + aShape.z)) * aPlace.w * min(1.0, time) * min(1.0, tumble);
+    shown *= smoothstep(0.0, 0.12, since) * (1.0 - smoothstep(aThrow.w + aFall.y, aThrow.w + aFall.y + 3.0, since));
+  } else {
+    shown *= smoothstep(aFall.w, aFall.w + 0.12, uLitter * 1.13);
+    float since;
+    if (aFall.y > 0.0) {
+      since = fract(uTime / aFall.y + aFall.z) * aFall.y;
+      // Those of a new tree wait for their next round, and it sinks into the grass before each one.
+      shown *= step(${PILE.first.toFixed(1)}, age - since) * (1.0 - smoothstep(aFall.y - 3.5, aFall.y - 0.2, since));
+    } else {
+      since = age - ${PILE.first.toFixed(1)} - pow(aFall.w, 1.5) * ${PILE.grows.toFixed(1)};
+    }
+    // It turns up among the leaves of the crown, hangs there for a moment and lets go slowly.
+    shown *= smoothstep(0.0, ${HANG.toFixed(1)}, since);
+    float way = clamp((since - ${HANG.toFixed(1)}) / ${FALL.toFixed(1)}, 0.0, 1.0);
+    left = 1.0 - way;
+    tumble = left * ${FALL.toFixed(1)};
+    // Leaves swing down, cones simply drop.
+    float down = aPlace.w > 0.0 ? way * way * (1.8 - 0.8 * way) : min(1.0, way * way * 9.0);
+    at.xz += vec2(sin(left * 13.0 + aShape.z), cos(left * 11.0 + aShape.z)) * aPlace.w * sin(left * 3.14159);
+    at.y += (aFall.x - at.y) * (1.0 - down);
   }
-  float left = 1.0 - share;
-  float spin = aShape.z + left * 7.0 * step(0.01, aPlace.w);
-  float tilt = aShape.w + sin(left * 19.0 + aShape.z) * 0.9 * left;
+  float spin = aShape.z + tumble * 1.4 * step(0.01, aPlace.w);
+  float tilt = aShape.w + sin(tumble * 3.7 + aShape.z) * 1.1 * min(1.0, tumble);
   transformed *= vec3(aShape.x, aShape.x, aShape.y) * shown;
   transformed.yz = vec2(transformed.y * cos(tilt) - transformed.z * sin(tilt), transformed.y * sin(tilt) + transformed.z * cos(tilt));
   transformed.xz = vec2(transformed.x * cos(spin) - transformed.z * sin(spin), transformed.x * sin(spin) + transformed.z * cos(spin));
-  // Leaves swing down, cones simply drop.
-  float down = aPlace.w > 0.0 ? left : 1.0 - share * share;
-  transformed += aPlace.xyz + vec3(sin(left * 13.0 + aShape.z), 0.0, cos(left * 11.0 + aShape.z)) * aPlace.w * sin(left * 3.14159);
-  transformed.y += aFall.x * down;
+  transformed += at;
 }
 `;
 
@@ -128,7 +225,10 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
     { kind: "leaves" as const, shape: leafShape() },
     { kind: "cones" as const, shape: cone }
   ];
+  /** When each tree came up, in seconds. */
   const since = new Map<string, number>();
+  /** Which tree each piece of a mesh belongs to. */
+  const owners = new Map<InstancedMesh, string[]>();
   let meshes: InstancedMesh[] = [];
   let shownTrees = "";
   let isFirst = true;
@@ -141,9 +241,19 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
       mesh.dispose();
     });
     meshes = [];
+    owners.clear();
+  }
+  const isNew = (id: string) => since.get(id) !== LONG_AGO;
+
+  function writeSince() {
+    for (const [mesh, ids] of owners) {
+      const attribute = mesh.geometry.getAttribute("aSince");
+      ids.forEach((id, index) => attribute.setX(index, since.get(id)!));
+      attribute.needsUpdate = true;
+    }
   }
   return {
-    /** The first piles are simply there, and with `calm` all are; otherwise that of a new tree grows. */
+    /** The first piles are simply there, and with `calm` all are; a new tree waits for its `start`. */
     show(trees: PlacedTree[], calm: boolean) {
       const names = trees.map(({ id, face }) => `${id}:${face?.species}`).join();
       if (names === shownTrees) {
@@ -152,13 +262,13 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
       shownTrees = names;
       for (const { id } of trees) {
         if (!since.has(id)) {
-          since.set(id, calm || still || isFirst ? clock.value - CLOCK / 2 : clock.value);
+          since.set(id, calm || still || isFirst ? LONG_AGO : NOT_YET);
         }
       }
       isFirst = false;
       clear();
       meshes = kinds.flatMap(({ kind, shape }) => {
-        const pieces = trees.flatMap((tree) => piecesOf(tree, kind).map((piece) => ({ ...piece, since: since.get(tree.id)! })));
+        const pieces = trees.flatMap((tree) => [...piecesOf(tree, kind), ...(kind === "leaves" && isNew(tree.id) ? throwOf(tree) : [])].map((piece) => ({ ...piece, tree: tree.id })));
         if (pieces.length === 0) {
           return [];
         }
@@ -167,7 +277,8 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
         attribute("aPlace", 4, ({ x, y, z, sway }) => [x, y, z, sway]);
         attribute("aFall", 4, ({ from, round, phase, rank }) => [from, round, phase, rank]);
         attribute("aShape", 4, ({ width, length, turn, tilt }) => [width, length, turn, tilt]);
-        attribute("aSince", 1, (piece) => [piece.since]);
+        attribute("aThrow", 4, ({ thrown }) => (thrown ? [thrown.x, thrown.y, thrown.z, thrown.lands] : [0, 0, 0, 0]));
+        attribute("aSince", 1, ({ tree }) => [since.get(tree)!]);
         const mesh = new InstancedMesh(geometry, material, pieces.length);
         mesh.instanceMatrix.array.fill(0);
         const color = new Color();
@@ -181,15 +292,30 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
         mesh.receiveShadow = true;
         // The places are only known to the graphics card.
         mesh.frustumCulled = false;
+        owners.set(mesh, pieces.map(({ tree }) => tree));
         parent.add(mesh);
         return [mesh];
       });
       this.tend(tended);
     },
+    /** A new tree comes up in so many seconds; its leaves go along. */
+    start(id: string, delay: number) {
+      if (since.get(id) === NOT_YET) {
+        since.set(id, (clock.value + delay + CLOCK) % CLOCK);
+        writeSince();
+      }
+    },
     /** From afar nobody would see it. */
     tend(isTended: boolean) {
       tended = isTended;
-      meshes.forEach((mesh) => (mesh.visible = tended && amount.value > 0));
+      const grown = [...since].filter(([, at]) => at >= 0 && (clock.value - at + CLOCK) % CLOCK > SETTLED && (clock.value - at + CLOCK) % CLOCK < CLOCK - 5);
+      if (grown.length > 0) {
+        grown.forEach(([id]) => since.set(id, LONG_AGO));
+        writeSince();
+      }
+      // A tree throws its leaves in winter, too.
+      const isThrowing = [...since.values()].some((at) => at >= 0);
+      meshes.forEach((mesh) => (mesh.visible = tended && (amount.value > 0 || isThrowing)));
     },
     /** Leaves go along with the tree that they belong to, from 1 to 0. */
     fade(share: number) {

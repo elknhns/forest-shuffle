@@ -13,7 +13,7 @@ export const detailedModels = {
   sycamore: ["sycamore"],
   "douglas-fir": ["douglas-fir"],
   "horse-chestnut": ["horse-chestnut"],
-  "european-hare": ["hare-sitting", "hare-alert", "hare-grazing"],
+  "european-hare": ["hare-sitting"],
   "fallow-deer": ["fallow-deer"],
   wolf: ["wolf"],
   "red-fox": ["red-fox"],

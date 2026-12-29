@@ -28,8 +28,6 @@ export const modelBuilders: Record<ModelName, (detail: Detail) => BufferGeometry
   birch,
   cave,
   sapling,
-  "hare-sitting": (detail) => scaled(hare("sitting", detail), 1.3),
-  "hare-alert": (detail) => scaled(hare("alert", detail), 1.3),
-  "hare-grazing": (detail) => scaled(hare("grazing", detail), 1.3),
+  "hare-sitting": (detail) => scaled(hare(detail), 1.3),
   "fallow-deer": (detail) => scaled(fallowDeer(detail), 0.85)
 };

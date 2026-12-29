@@ -266,6 +266,9 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     moving.dress(look.smooth);
     if (item.bornAt === "waiting") {
       item.bornAt = now + item.delay + Math.min(started * ARRIVE_STAGGER_MS, 1800);
+      if (item.counted === "trees") {
+        litter.start(item.key, (item.bornAt - now) / 1000);
+      }
     }
     // Whatever was there before the player looked does not arrive again.
     const age = Math.max(0, (now - item.bornAt) / 1000);
