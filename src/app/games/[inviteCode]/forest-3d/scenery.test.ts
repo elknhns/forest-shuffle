@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
 import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
-import { antAt, gnatAt } from "./crowd";
+import { antAt, flockOf, flutterAt, gnatAt } from "./crowd";
 import { hillHeight } from "./detailed/ant-hill";
 import { leafColors } from "./leaf-colors";
 import { piecesOf } from "./litter";
@@ -96,6 +96,26 @@ describe("the many small ones", () => {
       expect(Math.hypot(here.x, here.y, here.z)).toBeLessThan(0.85);
       expect(Math.hypot(here.x - soon.x, here.y - soon.y, here.z - soon.z)).toBeLessThan(0.15);
     }
+  });
+
+  it("make every butterfly card a flock of two or three", () => {
+    const sizes = Array.from({ length: 60 }, (_, index) => flockOf(index / 60));
+    expect(new Set(sizes)).toEqual(new Set([2, 3]));
+  });
+
+  it("circle around the branch, clear of the trunk, the leaves and whoever sits there", () => {
+    for (const seed of [0.02, 0.31, 0.64, 0.97]) {
+      for (let time = 0; time < 40; time += 0.25) {
+        const [here, soon] = [flutterAt(0, time, seed), flutterAt(0, time + 0.05, seed)];
+        // The branch is 1.96 high, leaves begin at 2.85 and the trunk is one step behind.
+        expect(Math.hypot(here.y, here.z)).toBeGreaterThan(0.24);
+        expect(Math.abs(here.y)).toBeLessThan(0.65);
+        expect(here.x).toBeGreaterThan(-0.05);
+        expect(Math.abs(here.z)).toBeLessThan(0.7);
+        expect(Math.hypot(here.x - soon.x, here.y - soon.y, here.z - soon.z)).toBeLessThan(0.08);
+      }
+    }
+    expect(flutterAt(0, 5, 0.2)).not.toEqual(flutterAt(0, 5, 0.7));
   });
 
   it("run on their hill, not through it", () => {

@@ -12,7 +12,7 @@ import { createGround } from "./ground";
 import { createLitter } from "./litter";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
 import { caveLook, lookOf, memberLook } from "./model-library";
-import { arrivalAt, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
+import { arrivalAt, fluttering, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { nestShape } from "./nest";
@@ -71,7 +71,7 @@ export type Item = {
   bornAt: number | "waiting";
   arrived: boolean;
   airborne: boolean;
-  /** The other ants or gnats of the same card. */
+  /** The other ants, gnats or butterflies of the same card. */
   crowd: Crowd | null;
   /** What a tree adds to the meadow; `from` is when it starts to spread. */
   grass: { mesh: Mesh; patch: Patch; countAt(grown: number): number; from: number | null } | null;
@@ -299,7 +299,10 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     item.airborne = current.airborne;
     if (item.crowd) {
       const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : look.geometry;
-      item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended && item.inPicture);
+      item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended && item.inPicture, {
+        ...(item.arrived ? { out: current.out, up: current.up, aside: current.aside } : { out: 0, up: 0, aside: 0 }),
+        turn: heading - rotation
+      });
     }
     return true;
   }
@@ -376,7 +379,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     mesh.rotation.order = "YZX";
     mesh.scale.setScalar(0.001);
     group.add(mesh);
-    const crowd = face && createCrowd(face.species, mesh);
+    const crowd = face && createCrowd(face.species, mesh, place.seed);
     lightItem({ moving, crowd, counted });
     fadeItem({ mesh, moving, crowd, shown: 1 });
     return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true };
@@ -410,7 +413,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     return item;
   }
 
-  function placeDweller(tree: PlacedTree, { key, side, face, position: placed, rotation: placedTurn, room }: PlacedDweller, isNewTree: boolean): Item {
+  function placeDweller(tree: PlacedTree, { key, side, face, position: placed, rotation: placedTurn, room, aloft }: PlacedDweller, isNewTree: boolean): Item {
     // Whoever sits in the tree goes where its branch is; all others stay on the side that their card is on.
     const turn = side === "top" ? perchOf(turnOf(tree.id, tree.position, tree.face === null), tree.face === null) : 0;
     const position = new Vector3(...placed).applyAxisAngle(UP, turn).toArray();
@@ -419,7 +422,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     // What grows all around the trunk stands where the tree does.
     const [x, z] = encircles(face.species) ? [0, 0] : [position[0], position[2]];
     const home: Position = [tree.position[0] + x, position[1], tree.position[2] + z];
-    const item = items.get(key) ?? add(key, tree.id, face, groupOfSide[side], motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
+    const item = items.get(key) ?? add(key, tree.id, face, groupOfSide[side], aloft ? fluttering : motions[face.species], place, home, 0.9, isNewTree ? DWELLER_DELAY_MS : 0);
     // A newcomer on the same side makes the others move up.
     const moved = item.home.some((value, axis) => value !== home[axis]) || item.place.room.out !== room.out || item.place.room.aside !== room.aside;
     if (moved && item.bornAt !== "waiting" && !still) {

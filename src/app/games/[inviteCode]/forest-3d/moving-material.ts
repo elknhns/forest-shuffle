@@ -70,7 +70,12 @@ const bending = /* glsl */ `
   if (uWings.y > 0.0) {
     float reach = max(0.0, abs(here.z) - uWings.x);
     // The tip follows a little later than the shoulder.
-    float angle = (sin(uWings.z - reach * 1.1) * 0.75 + uWings.w) * uWings.y;
+    float beat = uWings.z;
+    #ifdef USE_INSTANCING
+    // No two of a swarm beat their wings together.
+    beat += float(gl_InstanceID) * 2.4;
+    #endif
+    float angle = (sin(beat - reach * 1.1) * 0.75 + uWings.w) * uWings.y;
     transformed.z += sign(here.z) * reach * (cos(angle) - 1.0);
     transformed.y += reach * sin(angle);
   }

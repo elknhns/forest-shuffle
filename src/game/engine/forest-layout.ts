@@ -11,6 +11,8 @@ export type PlacedDweller = {
   rotation: number;
   /** How far it may roam from its place: away from the trunk, and to either side. */
   room: { out: number; aside: number };
+  /** In the air, because everybody else on its branch has taken the seats. */
+  aloft?: boolean;
 };
 export type PlacedTree = {
   id: string;
@@ -25,6 +27,10 @@ export const TREE_SPACING = 3.92;
 
 /** The top of the bare branch that every tree has, and of the twig of a sapling. */
 const PERCH = { tree: { height: 1.96, radius: 1 }, sapling: { height: 1.02, radius: 0.5 } };
+/** Where the next ones sit when several cards share the top: along the branch, which rises outwards by this much. */
+const SEATS = { steps: [0, 0.3, -0.28], slope: { tree: 0.23, sapling: 0.24 } };
+/** Whoever finds no seat flies this far above the branch and to either side of it. */
+const ALOFT = { height: 0.35, aside: 0.4 };
 const FLYING_HEIGHT = 1.4;
 const ROW_SIZE = 4;
 const ROW_ARC = Math.PI * 0.7;
@@ -71,13 +77,24 @@ export function layoutForest(forest: TreeView[]): PlacedTree[] {
       id: tree.id,
       face: tree.cardId ? (cardFace(getCard(tree.cardId), "tree") ?? null) : null,
       position: [x, 0, z],
-      dwellers: sides.flatMap((side) => placeSide(tree.slots[side], side, tree.cardId ? PERCH.tree : PERCH.sapling))
+      dwellers: sides.flatMap((side) => placeSide(tree.slots[side], side, tree.cardId ? "tree" : "sapling"))
     };
   });
 }
 
+/** The first one sits in the middle of the branch and never has to make room for those that come later. */
+function seatAt(index: number, kind: keyof typeof PERCH): Pick<PlacedDweller, "position" | "rotation" | "room" | "aloft"> {
+  const { height, radius } = PERCH[kind];
+  const aloft = index >= SEATS.steps.length;
+  // The twig of a sapling is half as long.
+  const step = SEATS.steps[index % SEATS.steps.length] * radius;
+  const aside = aloft ? (index % 2 ? 1 : -1) * ALOFT.aside : 0;
+  const position: Position = [aside, height + step * SEATS.slope[kind] + (aloft ? ALOFT.height : 0), radius + step];
+  return { position, rotation: -sideAngles.top, room: { out: REACH - radius - step, aside: 0.8 }, ...(aloft ? { aloft } : {}) };
+}
+
 /** Fans the cards of one side out around the trunk, in rows that move outwards. */
-function placeSide(cardIds: string[], side: Side, perch: { height: number; radius: number }): PlacedDweller[] {
+function placeSide(cardIds: string[], side: Side, kind: keyof typeof PERCH): PlacedDweller[] {
   return cardIds.flatMap((cardId, index) => {
     const face = cardFace(getCard(cardId), side);
     if (!face) {
@@ -87,12 +104,15 @@ function placeSide(cardIds: string[], side: Side, perch: { height: number; radiu
       const position = placeInNest(index);
       return [{ key: cardId, side, face, position, rotation: -Math.atan2(position[2], position[0]), room: { out: 0.5, aside: 0.12 } }];
     }
+    if (side === "top") {
+      return [{ key: cardId, side, face, ...seatAt(index, kind) }];
+    }
     const row = Math.floor(index / ROW_SIZE);
     const inRow = Math.min(ROW_SIZE, cardIds.length - row * ROW_SIZE);
     const offset = inRow === 1 ? 0 : ((index % ROW_SIZE) / (inRow - 1) - 0.5) * ROW_ARC + (row % 2) * ROW_STAGGER;
     const angle = sideAngles[side] + offset;
-    const radius = side === "top" ? perch.radius : cardIds.length > ROW_SIZE ? ROWS.first + row * ROWS.step : ROWS.only;
-    const height = side === "top" ? perch.height : flying.has(face.species) ? FLYING_HEIGHT : 0;
+    const radius = cardIds.length > ROW_SIZE ? ROWS.first + row * ROWS.step : ROWS.only;
+    const height = flying.has(face.species) ? FLYING_HEIGHT : 0;
     // Somebody in the next row, or on either side, leaves less room to roam.
     const room = { out: cardIds.length > ROW_SIZE ? 0.2 : REACH - radius, aside: inRow > 1 ? 0.25 : 0.8 };
     return [{ key: cardId, side, face, position: [Math.cos(angle) * radius, height, Math.sin(angle) * radius], rotation: -angle, room }];

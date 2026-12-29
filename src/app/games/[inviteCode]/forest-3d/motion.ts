@@ -17,6 +17,8 @@ export type Motion =
 const walk = (speed: number, hip: number, more: { many?: boolean; wriggle?: number } = {}): Motion => ({ kind: "walk", speed, legs: { hip, many: more.many }, wriggle: more.wriggle });
 const bird = (flaps: number, lands: boolean): Motion => ({ kind: "perch", speed: 1.5, flaps, hinge: 0.15, lands, flutter: 0 });
 const butterfly: Motion = { kind: "perch", speed: 0.75, flaps: 5.5, hinge: 0.03, lands: true, flutter: 0.12 };
+/** For butterflies that have no seat, or that dance around one that does. */
+export const fluttering: Motion = { kind: "hover", speed: 0.5, flaps: 4.5, hinge: 0.03, flutter: 0.06 };
 const bat: Motion = { kind: "hover", speed: 1.1, flaps: 3.2, hinge: 0.1, flutter: 0.05 };
 const tree: Motion = { kind: "sway", amount: 0.13 };
 const mushroom: Motion = { kind: "sway", amount: 0.012 };

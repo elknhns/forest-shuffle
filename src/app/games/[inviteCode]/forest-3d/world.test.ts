@@ -30,8 +30,10 @@ vi.mock("three", async (importOriginal) => ({
   }
 }));
 const box = new BoxGeometry(1, 1, 1);
-vi.mock("./model-library", () => ({ lookOf: () => ({ geometry: box, smooth: true, scale: 1 }), caveLook: () => box }));
+box.computeBoundingBox();
+vi.mock("./model-library", () => ({ lookOf: (species: string | null) => ({ geometry: box, smooth: true, scale: species === "peacock-butterfly" ? 0.1 : 1 }), caveLook: () => box }));
 
+const onPick = vi.fn();
 const onVisit = vi.fn();
 const onReady = vi.fn();
 const onTake = vi.fn();
@@ -55,12 +57,13 @@ function start(reducedMotion = false, showcase?: Showcase) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick: () => undefined, onVisit, onReady, onTake, onSpot, onPace }, showcase);
+  world = createForestWorld(container, { onPick, onVisit, onReady, onTake, onSpot, onPace }, showcase);
 }
 
 beforeEach(() => {
   now = 0;
   frames = [];
+  onPick.mockClear();
   onVisit.mockClear();
   onReady.mockClear();
   onTake.mockClear();
@@ -1157,5 +1160,48 @@ describe("the final count in the world", () => {
     draw(3000);
     expect(position().distanceTo(home)).toBeLessThan(0.01);
     expect(tags().map(([, value]) => value)).toEqual(expect.arrayContaining([9]));
+  });
+});
+
+describe("a flock of butterflies", () => {
+  const oneCard = () => {
+    const pick = cardPicker();
+    start();
+    Object.defineProperty(container, "clientWidth", { value: 800 });
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    show(layoutForest([testTree("t0", pick.tree("oak"), { top: [pick.dweller("peacock-butterfly", "top")] })]), 0, true);
+    draw(3500);
+    const flock = (drawn.scene as Scene).getObjectByName("crowd") as InstancedMesh;
+    const placeOfFirst = () => {
+      const matrix = flock.matrix.clone();
+      flock.updateWorldMatrix(true, false);
+      flock.getMatrixAt(0, matrix);
+      return flock.localToWorld(new Vector3().setFromMatrixPosition(matrix));
+    };
+    return { flock, placeOfFirst, first: flock.parent! };
+  };
+
+  it("belongs to one card, and stays at the branch while the first of them flies off", () => {
+    const { flock, placeOfFirst, first } = oneCard();
+    expect(flock.count).toBeGreaterThanOrEqual(1);
+    const seat = first.getWorldPosition(new Vector3());
+    let furthest = 0;
+    for (let step = 0; step < 300; step += 1) {
+      draw(100, 50);
+      furthest = Math.max(furthest, first.getWorldPosition(new Vector3()).distanceTo(seat));
+      expect(placeOfFirst().distanceTo(seat)).toBeLessThan(1.1);
+    }
+    expect(furthest).toBeGreaterThan(1.5);
+  });
+
+  it("opens its card when any of them is clicked", () => {
+    const { placeOfFirst } = oneCard();
+    const canvas = container.querySelector("canvas")!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const { x, y } = placeOfFirst().project(drawn.camera as PerspectiveCamera);
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: ((x + 1) / 2) * 800, clientY: ((1 - y) / 2) * 600 }));
+    }
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ species: "peacock-butterfly" }));
   });
 });
