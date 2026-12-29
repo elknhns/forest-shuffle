@@ -56,11 +56,13 @@
 
 /* Above the hand, but not part of what the camera has to make room for. */
 .prompts { position: absolute; bottom: calc(100% + 10px); left: 50%; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); transform: translateX(-50%); }
+/* While a card is being played, a message takes room of its own, instead of lying below that card. */
+.table:has([data-stage]) .prompts:has(> :not([hidden])) { position: static; grid-column: 1 / -1; order: -1; justify-self: center; transform: none; }
 .prompt { margin: 0; padding: 7px 14px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .96); font-weight: 700; text-align: center; }
 .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 14px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .97); }
 .offer p { margin: 0; font-weight: 700; }
 /* What everybody is watching. */
-.caption { position: fixed; z-index: 4; top: 66px; left: 50%; width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; transform: translateX(-50%); pointer-events: none; }
+.caption { position: fixed; z-index: 4; top: max(66px, var(--cover-top, 0px) + 4px); left: 50%; width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; transform: translateX(-50%); pointer-events: none; }
 /* The cards of a scene, for whoever looks at cards instead of the 3D world. */
 .shown { --card-w: min(160px, 78vw / max(var(--count), 2)); position: fixed; z-index: 4; top: 46%; left: 50%; display: flex; gap: 12px; padding: 14px; border-radius: 18px; background: rgb(23 48 44 / .82); transform: translate(-50%, -50%); pointer-events: none; animation: rise .5s cubic-bezier(.2, .8, .3, 1.1); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 0) scale(.7); } }
@@ -178,7 +180,7 @@
 }
 
 @media (max-width: 760px) {
-  .caption { top: 100px; }
+  .caption { top: calc(var(--cover-top, 96px) + 4px); }
   .hand > .held { margin-right: 6px; padding: 4px 6px; font-size: .88rem; }
   .graphicsButton { min-width: 44px; padding: 0 10px; }
   .graphicsButton span { display: none; }
@@ -198,11 +200,45 @@
   .hand { grid-area: hand; justify-content: safe center; padding: 18px 4px 4px; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
   .hand .card, .hand .card[data-role] { margin: 0 2px; }
   .hand .card { transform: none; }
-  .cards { padding: 92px 8px 190px; }
+  .cards { padding: calc(var(--cover-top, 84px) + 8px) 8px 190px; }
   .rowEnd { height: 10px; }
   /* The cards on the island are too small to read here, so they also lie in a row above the hand. */
-  .clearing[data-alone="true"] { --card-w: 82px; padding: 84px 12px 190px; }
-  .clearing[data-alone="false"], .clearing[data-alone="false"]:not(:focus-within) { --card-w: 62px; top: 92px; right: 10px; left: 10px; flex-wrap: nowrap; justify-content: safe center; width: auto; max-width: none; height: auto; padding: 6px; overflow-x: auto; clip-path: none; transform: none; }
+  .clearing[data-alone="true"] { --card-w: 82px; padding: calc(var(--cover-top, 76px) + 8px) 12px 190px; }
+  .clearing[data-alone="false"], .clearing[data-alone="false"]:not(:focus-within) { --card-w: 62px; top: calc(var(--cover-top, 88px) + 4px); right: 10px; left: 10px; flex-wrap: nowrap; justify-content: safe center; width: auto; max-width: none; height: auto; padding: 6px; overflow-x: auto; clip-path: none; transform: none; }
+}
+/* The narrowest phones: what a player holds goes below the winter, not the buttons below both. */
+@media (max-width: 374px) {
+  .facts { flex: 1 1 0; min-width: 0; }
+}
+/* A phone on its side: two low rows above, and the buttons beside the hand, so that something is left between them. */
+@media (max-height: 560px) {
+  .top { flex-wrap: wrap; gap: 3px 10px; padding: 3px 10px; }
+  .top :global(.brand) { display: none; }
+  .places { flex: 1 1 calc(100% - 200px); }
+  .facts { flex: 0 0 auto; order: 1; font-size: .8rem; }
+  .bottom { grid-template: "moves hand views" auto / minmax(222px, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 6px 10px; padding-inline: 10px; }
+  .moves { grid-area: moves; flex-wrap: wrap-reverse; gap: 6px; }
+  .bottom > .views { grid-area: views; }
+  .hand { grid-area: hand; justify-content: safe center; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+}
+/* While a card is being played on a small screen, those behind it step back; a tree that has to be pressed stays clear. */
+@media (max-width: 760px), (max-height: 560px) {
+  .cards { transition: opacity .2s; }
+  .table:has([data-stage][data-aside="false"]) .cards:not(:has(.plot)) { opacity: .35; }
+  /* Every tree can be scrolled out from below the card that waits for one. */
+  .table:has([data-stage][data-aside="true"]) .cards { padding-top: calc(var(--cover-top, 84px) + 150px); }
+  .table:has([data-stage]) .prompts:has(> :not([hidden])) { grid-area: prompts; }
+}
+@media (max-width: 760px) and (min-height: 561px) {
+  .table:has([data-stage]) .bottom:has(.prompts > :not([hidden])) { grid-template: "prompts prompts" auto "moves views" auto "hand hand" auto / 1fr auto; }
+}
+/* On the lowest of these the card itself makes room for the message. */
+@media (max-width: 760px) and (min-height: 561px) and (max-height: 620px) {
+  .table:has([data-stage]) .prompt { padding: 4px 10px; font-size: .82rem; line-height: 1.2; }
+  .table:has(.prompts > :not([hidden])) [data-stage][data-paying="true"] > [data-card] { height: 60px; min-height: 0; }
+}
+@media (max-height: 560px) {
+  .table:has([data-stage]) .bottom:has(.prompts > :not([hidden])) { grid-template: "prompts prompts prompts" auto "moves hand views" auto / minmax(222px, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .hand, .hand[data-hidden], .hand .card { transition: none; }
