@@ -60,8 +60,14 @@ const bending = /* glsl */ `
   vLift = uWind.y > 0.0 ? here.y / uWind.y : 0.0;
   if (uWind.y > 0.0) {
     float lift = max(0.0, here.y) / uWind.y;
-    float gust = 0.35 + sin(uTime * 1.25 + uWind.z) * 0.55 + sin(uTime * 0.53 + uWind.z * 1.7) * 0.4;
+    // Grass is light and follows every breath, in waves over the meadow; a tree is heavy and slow.
+    float tall = smoothstep(0.4, 4.0, uWind.y);
+    float pace = mix(2.1, 0.8, tall);
+    float phase = uWind.z + (here.x * 0.55 + here.z * 0.35) * (1.0 - tall);
+    float gust = 0.35 + sin(uTime * pace + phase) * 0.55 + sin(uTime * pace * 0.42 + phase * 1.7) * 0.4;
     transformed.xz += uWindTo * gust * uWind.x * pow(lift, 1.6);
+    // The branches of a crown rise and sink one after the other, the more the further out.
+    transformed.y += uWind.x * 0.35 * tall * smoothstep(0.42, 0.62, lift) * length(here.xz) * sin(uTime * 1.05 + uWind.z + here.x * 0.9 + here.z * 0.7);
     transformed += uWind.w * smoothstep(0.36, 0.55, lift) * sin(uTime * 3.6 + vec3(here.y + here.z, here.x * 1.3, here.y + here.x) * 5.0);
   }
   if (uLegs.y > 0.0) {
@@ -129,6 +135,21 @@ if (uSpring > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 1.2, 0.2) * light, uSpring * 0.85 * warm * smoothstep(uLeafy.x, uLeafy.y, vLift));
 }
 `;
+/** Only a little snow sticks to a trunk; on its spreading roots it would lie in stripes. */
+const treeSnow = snowPaint.replace("* uSnow", "* uSnow * (uLeafy.x > 0.0 && uLeafy.x < 1.0 ? mix(0.15, 1.0, smoothstep(uLeafy.x - 0.12, uLeafy.x, vLift)) : 1.0)");
+/** Leaves let some of the sun through: they glow against the light, and never get quite dark on their far side. */
+const glowing = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 toSun = directionalLights[0].direction;
+  vec3 toEye = normalize(vViewPosition);
+  float against = pow(max(0.0, dot(toEye, -toSun)), 2.0) * (0.35 + pow(1.0 - abs(dot(toEye, normal)), 1.5));
+  float behind = max(0.0, 0.25 - dot(normal, toSun)) * 0.35;
+  outgoingLight += diffuseColor.rgb * vec3(1.25, 1.1, 0.45) * directionalLights[0].color * smoothstep(uLeafy.x, uLeafy.y, vLift) * (against + behind) * 0.36;
+}
+#endif
+gl_FragColor = vec4(outgoingLight, diffuseColor.a);
+`;
 /** Trees have a trunk below their leaves, grass has none, and nothing else changes. */
 const leafy = { tree: [0.36, 0.5], grass: [-2, -1], none: [8, 9] };
 
@@ -193,7 +214,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       shader.vertexShader = declarations + shader.vertexShader.replace("#include <beginnormal_vertex>", turning).replace("#include <begin_vertex>", bending).replace("#include <shadowmap_vertex>", shade);
       // The shadow has no colour, so there is nothing to replace.
       // Without its opacity being fixed to 1, a model can fade at any time without another shader.
-      shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", snowPaint + springPaint).replace("#include <opaque_fragment>", "gl_FragColor = vec4(outgoingLight, diffuseColor.a);");
+      shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", treeSnow + springPaint).replace("#include <opaque_fragment>", glowing);
     };
     return material;
   };

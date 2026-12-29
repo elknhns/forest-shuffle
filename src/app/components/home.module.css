@@ -5,23 +5,23 @@
   height: 100dvh;
   min-height: 460px;
   overflow: hidden;
-  background: linear-gradient(#c9dce2, #e3ebe6 55%, #a9bcc0);
+  background: linear-gradient(#9d9bab, #d4b8a4);
 }
 .home > * { position: relative; }
 .forest, .mist { position: absolute !important; inset: 0; pointer-events: none; }
 .forest canvas { display: block; }
 
 /* Three banks of mist. They part outwards, the nearest one first, as if the camera flew through them. */
-.mist { background: rgb(222 233 234 / .55); transition: background 3.4s ease .6s; }
+.mist { background: rgb(222 204 192 / .55); transition: background 3.4s ease .6s; }
 .mist i {
   position: absolute;
   inset: -30%;
   background:
-    radial-gradient(closest-side, rgb(246 250 249 / .98), transparent) 8% 20% / 62% 60%,
-    radial-gradient(closest-side, rgb(214 227 229 / .98), transparent) 92% 34% / 66% 66%,
-    radial-gradient(closest-side, rgb(238 244 243 / .98), transparent) 30% 92% / 74% 62%,
-    radial-gradient(closest-side, rgb(226 236 237 / .98), transparent) 74% 88% / 70% 58%,
-    radial-gradient(closest-side, rgb(242 247 246 / .98), transparent) 52% 44% / 78% 74%;
+    radial-gradient(closest-side, rgb(247 233 220 / .98), transparent) 8% 20% / 62% 60%,
+    radial-gradient(closest-side, rgb(206 188 184 / .98), transparent) 92% 34% / 66% 66%,
+    radial-gradient(closest-side, rgb(238 220 206 / .98), transparent) 30% 92% / 74% 62%,
+    radial-gradient(closest-side, rgb(222 202 192 / .98), transparent) 74% 88% / 70% 58%,
+    radial-gradient(closest-side, rgb(244 229 216 / .98), transparent) 52% 44% / 78% 74%;
   background-repeat: no-repeat;
   transition: transform 3.6s cubic-bezier(.5, 0, .7, 1), opacity 3.2s ease-in;
   animation: drift 16s ease-in-out infinite alternate;
@@ -40,7 +40,7 @@
   font-size: clamp(5rem, 19vmin, 11rem);
   line-height: .8;
   text-align: center;
-  text-shadow: 0 0 28px rgb(240 246 245 / .9), 0 0 6px rgb(240 246 245 / .8);
+  text-shadow: 0 0 28px rgb(250 238 226 / .9), 0 0 6px rgb(250 238 226 / .8);
   transform: translateY(calc(50dvh - 60% - 72px)) scale(1.25);
   transition: transform 3s cubic-bezier(.6, 0, .2, 1) .3s;
 }
@@ -51,7 +51,7 @@
   position: absolute;
   z-index: -1;
   inset: -45% -22% -30%;
-  background: radial-gradient(closest-side, rgb(236 243 243 / .92) 30%, rgb(236 243 243 / .6) 65%, transparent);
+  background: radial-gradient(closest-side, rgb(247 233 220 / .92) 30%, rgb(247 233 220 / .6) 65%, transparent);
 }
 @media (min-width: 700px) {
   .title { width: auto; white-space: nowrap; }

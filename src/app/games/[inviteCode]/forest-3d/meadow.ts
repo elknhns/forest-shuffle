@@ -70,6 +70,8 @@ float meadowStart(vec2 at) {
 }
 uniform highp sampler2D uPatches;
 uniform int uPatchCount;
+/** Below 1 at the foot of a tree, where little light gets to. */
+float footShade = 1.0;
 float meadowDepth(vec2 at) {
   float sum = 1e-6;
   for (int index = 0; index < uPatchCount; index++) {
@@ -78,6 +80,7 @@ float meadowDepth(vec2 at) {
     if (grown <= 0.0) continue;
     vec2 along = (ends.zw - ends.xy) * grown;
     vec2 away = at - ends.xy;
+    footShade *= 1.0 - 0.5 * grown * exp(-dot(away, away) * 1.1);
     float part = clamp(dot(away, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
     float round_ = ${PATCH_RADIUS.toFixed(2)} * grown - length(away);
     float strip = ${STRIP_RADIUS.toFixed(2)} * grown - length(away - along * part);

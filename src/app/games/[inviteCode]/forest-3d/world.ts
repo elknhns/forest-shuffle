@@ -1,6 +1,5 @@
 import {
-  AmbientLight,
-  Color,
+  ACESFilmicToneMapping,
   DirectionalLight,
   Frustum,
   HemisphereLight,
@@ -25,6 +24,7 @@ import type { EventView } from "../../../../game/engine/events";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { DEAL, dealtAt, endsGame, landingMs, leavesAt, MOST_CARDS, NEXT_CARD_MS, openingsOf, PLANTED, REDRAW, redrawnAt, ROW_CARDS, rowsOf, SHOW_AFTER_MS, SHOWN, slotsOf, STORM, TURN, WIND, WINTER, type Opening } from "../../../../game/scene-time";
+import { createAir, gloomAfter, moodAt } from "./air";
 import { berthsFor, type Berth } from "./archipelago";
 import { GLIDE_MS, createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
@@ -66,7 +66,10 @@ const FAN = { width: 1.1, turn: 0.045, low: 0.3, across: 0.9 };
 const FAN_LEAVES_MS = 260;
 const LAST_WINTER = 3;
 const UPRIGHT = new Vector3(0, 0, 1);
-const [WARM, COLD] = [new Color("#fff1d6"), new Color("#dbe7ff")];
+/** Where the low sun stands, seen from the middle of an island with a radius of 1. */
+const LOW_SUN = new Vector3(-1, 0.68, 0.35);
+/** Compared with the width of the shadow map. */
+const SHADOW_BLUR = 3.5 / 2048;
 /** Beyond this the mist would swallow the islands. */
 const FURTHEST = 330;
 /** The models take this long to fade, and the camera to rise above the ground behind the cards. */
@@ -170,6 +173,8 @@ type Handlers = {
 /** Owns everything three.js. Throws when the browser cannot create a WebGL context. */
 export function createForestWorld(container: HTMLElement, { onPick, onVisit, onReady, onTake, onSpot, onPace, onLost }: Handlers, showcase?: Showcase): ForestWorld {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.7;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   // Shadows are redrawn at their own, slower pace.
@@ -185,18 +190,21 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   controls.enabled = !showcase;
   controls.screenSpacePanning = false;
 
-  const sun = new DirectionalLight("#fff1d6", 2.6);
+  const sun = new DirectionalLight();
   sun.castShadow = true;
   sun.shadow.normalBias = 0.05;
-  const sky = new HemisphereLight("#eaf4ff", "#8a9a5b", 1.6);
-  scene.add(sun, sun.target, sky, new AmbientLight("#ffffff", 0.3));
+  sun.shadow.bias = -0.0005;
+  const sky = new HemisphereLight();
+  scene.add(sun, sun.target, sky);
+  const air = createAir(scene);
 
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const device = coarse ? "coarse" : "fine";
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const mist = createMist(scene);
-  /** Snow on the rocks in the canyon, on the island in the middle, and how cold the light is. */
-  const [rocks, centreSnow, cold] = [createCover(), createCover(), createCover()];
+  /** Snow on the rocks in the canyon, on the island in the middle, and how much of the dusk is gone. */
+  const [rocks, centreSnow, gloom] = [createCover(), createCover(), createCover()];
+  let paintedGloom: number | null = null;
   const flakes = createFlakes(scene);
   const stacks = createStacks(scene, rocks.snow);
   const berths = new Map<string, Moored>();
@@ -248,6 +256,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     level = next;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, levels[level].pixels));
     sun.shadow.mapSize.setScalar(levels[level].shadowMap);
+    // Clouds blur the edge of a shadow, equally wide at every level.
+    sun.shadow.radius = SHADOW_BLUR * levels[level].shadowMap;
+    mist.layer(levels[level].veils);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     shadowsAt = -Infinity;
@@ -281,8 +292,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     const now = calm || still || above;
     centreSnow.turn(everywhere, 0, now);
     rocks.turn(everywhere, 0.5, now);
-    // The sun is back as soon as somebody has won.
-    cold.turn(blooming ? 0.15 : everywhere, 0, now);
+    // The dusk is back as soon as somebody has won.
+    gloom.turn(blooming ? 0 : gloomAfter[stageNow()], 0, now);
     berths.forEach(({ berth, season }, id) => season.turn(stageNow(), blooming?.includes(id) ?? false, Math.hypot(berth.x, berth.z) / furthest, now));
     container.dataset.winter = String(stageNow());
     fall();
@@ -295,11 +306,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   }
 
   function weather(now: number) {
-    [rocks, centreSnow, cold, ...[...berths.values()].map(({ season }) => season)].forEach((cover) => cover.update(now));
-    const share = cold.snow.value;
-    sun.color.copy(WARM).lerp(COLD, share);
-    sun.intensity = 2.6 - 0.8 * share;
-    sky.intensity = 1.6 - 0.15 * share;
+    [rocks, centreSnow, gloom, ...[...berths.values()].map(({ season }) => season)].forEach((cover) => cover.update(now));
+    if (paintedGloom !== gloom.snow.value) {
+      paintedGloom = gloom.snow.value;
+      const mood = moodAt(paintedGloom);
+      sun.color.copy(mood.colors.sun);
+      sun.intensity = mood.sunStrength;
+      sky.color.copy(mood.colors.sky);
+      sky.groundColor.copy(mood.colors.soil);
+      sky.intensity = mood.skyStrength;
+      air.paint(mood);
+    }
   }
 
   /** Lets the models come or go; returns whether that still takes a while. */
@@ -403,7 +420,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       const radius = visited?.radius() ?? MIDDLE_RADIUS;
       const { position } = (visited ?? middle!).group;
       sun.target.position.copy(position);
-      sun.position.copy(position).add(new Vector3(-radius, radius * 1.4 + 6, radius).applyAxisAngle(new Vector3(0, 1, 0), heading()));
+      const towards = LOW_SUN.clone().applyAxisAngle(new Vector3(0, 1, 0), heading());
+      // Far enough for the tallest trees at the edge to stand between it and the ground.
+      sun.position.copy(position).addScaledVector(towards, radius + 8);
+      air.aim(towards);
       Object.assign(sun.shadow.camera, { left: -radius - 2, right: radius + 2, top: radius + 4, bottom: -radius - 2, near: 0.1, far: radius * 5 + 20 });
       sun.shadow.camera.updateProjectionMatrix();
       shadowsAt = -Infinity;
@@ -448,6 +468,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       renderer.shadowMap.needsUpdate = true;
       shadowsAt = now;
     }
+    air.look(camera.position.distanceTo(controls.target));
     renderer.render(scene, camera);
     if (!ready && berths.get(focusId ?? "")?.island.isLoaded()) {
       ready = true;
@@ -1166,6 +1187,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       controls.dispose();
       berths.forEach(({ island }) => island.dispose());
       mist.dispose();
+      air.dispose();
       middle?.dispose();
       marks.dispose();
       flying.clear();

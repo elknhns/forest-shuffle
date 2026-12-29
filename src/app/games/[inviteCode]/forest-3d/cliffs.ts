@@ -6,6 +6,7 @@ import type { Biome } from "./biomes";
 import { hash } from "./hash";
 import { MIST_LEVEL, mistShader, mistUniforms } from "./mist";
 import type { Outline } from "./outline";
+import { rockRelief } from "./rock-relief";
 import { snowOn, type Snow } from "./snow";
 import { soilNoise } from "./soil-noise";
 
@@ -30,15 +31,47 @@ const rockPaint = /* glsl */ `
   vec3 rock = mix(uDamp, uEarth, smoothstep(0.2, 0.5, layer));
   rock = mix(rock, uDry, smoothstep(0.55, 0.8, layer) * 0.8);
   rock *= 0.8 + 0.35 * soilNoise(vec2(along * 9.0, vRock.y * 5.0) + 120.0);
-  diffuseColor.rgb = rock * (1.0 - seam * 0.35);
+  // Little light gets into the cracks.
+  diffuseColor.rgb = rock * (1.0 - seam * 0.35) * mix(0.5, 1.15, smoothstep(0.2, 0.75, layRelief()));
 }
 `;
+/**
+ * The relief laid on from three sides, by the way a facet looks. `rockSide` is the normal of that facet, seen from the island.
+ * Large blocks give the shape, the same relief again in small makes the surface rough.
+ */
+const reliefShader = /* glsl */ `
+uniform sampler2D uRelief;
+uniform mat3 normalMatrix;
+vec3 rockSide;
+vec3 rockSlope;
+vec4 reliefAt(vec2 at) {
+  vec4 large = texture2D(uRelief, at * 0.13);
+  vec4 small = texture2D(uRelief, at * 0.47 + 0.37);
+  return vec4((large.xy * 2.0 - 1.0) + (small.xy * 2.0 - 1.0) * 0.6, 0.0, large.a * 0.65 + small.a * 0.35);
+}
+float layRelief() {
+  rockSide = normalize(cross(dFdx(vRock), dFdy(vRock)));
+  vec3 share = pow(abs(rockSide), vec3(4.0));
+  share /= share.x + share.y + share.z;
+  vec4 x = reliefAt(vRock.zy);
+  vec4 y = reliefAt(vRock.xz);
+  vec4 z = reliefAt(vRock.xy);
+  rockSlope = vec3(0.0, x.y, x.x) * share.x + vec3(y.x, 0.0, y.y) * share.y + vec3(z.x, z.y, 0.0) * share.z;
+  return x.a * share.x + y.a * share.y + z.a * share.z;
+}
+`;
+/** The low sun would turn every facet either white or black; leaning them all upwards brings them closer together. */
+const weathered = /* glsl */ `
+#include <normal_fragment_maps>
+normal = normalize(normalMatrix * (normalize(rockSide + vec3(0.0, 0.45, 0.0)) + rockSlope * 0.9));
+`;
+/** After everything else, so that the rock ends in exactly the colour of the mist beside it. */
 const sinking = /* glsl */ `
-#include <opaque_fragment>
+#include <fog_fragment>
 {
   float cloud = mistCloud(vMist.xz);
   float sunk = smoothstep(-5.0, ${(MIST_LEVEL + 5.5).toFixed(1)}, vMist.y - (cloud - 0.5) * 6.0);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, mistColor(cloud), max(sunk, smoothstep(${(MIST_LEVEL + 2).toFixed(1)}, ${MIST_LEVEL.toFixed(1)}, vMist.y)));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(mistColor(cloud), 1.0)).rgb, max(sunk, smoothstep(${(MIST_LEVEL + 2).toFixed(1)}, ${MIST_LEVEL.toFixed(1)}, vMist.y)));
 }
 `;
 
@@ -91,16 +124,18 @@ export function plateauOf(edge: Array<[number, number]>, height = 0): BufferGeom
 function rockMaterial(soil: { earth: string; dry: string; damp: string }, snow: Snow): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1, flatShading: true });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, mistUniforms);
+    Object.assign(shader.uniforms, mistUniforms, { uRelief: { value: rockRelief() } });
     for (const [name, color] of Object.entries({ uEarth: soil.earth, uDry: soil.dry, uDamp: soil.damp })) {
       shader.uniforms[name] = { value: new Color(color) };
     }
     shader.vertexShader = `varying vec3 vRock;\nvarying vec3 vMist;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRock = position;\nvMist = (modelMatrix * vec4(position, 1.0)).xyz;")}`;
-    shader.fragmentShader = `varying vec3 vRock;\nvarying vec3 vMist;\nuniform vec3 uEarth, uDry, uDamp;\n${soilNoise}${mistShader}${shader.fragmentShader
+    shader.fragmentShader = `varying vec3 vRock;\nvarying vec3 vMist;\nuniform vec3 uEarth, uDry, uDamp;\n${soilNoise}${mistShader}${reliefShader}${shader.fragmentShader
       .replace("#include <color_fragment>", rockPaint)
-      .replace("#include <opaque_fragment>", sinking)}`;
+      .replace("#include <normal_fragment_maps>", weathered)
+      .replace("#include <fog_fragment>", sinking)}`;
   };
-  return snowOn(material, snow, "rock");
+  // On single facets of a wall snow would look like shards.
+  return snowOn(material, snow, "rock", 0.7);
 }
 
 /** The steep wall below one island. */

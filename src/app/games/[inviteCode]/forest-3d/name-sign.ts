@@ -1,6 +1,7 @@
-import { BufferAttribute, CanvasTexture, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Sprite, SpriteMaterial, type Texture } from "three";
+import { BufferAttribute, CanvasTexture, Color, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Sprite, SpriteMaterial, type Texture } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { asPrinted } from "./card-picture";
 import { clock } from "./moving-material";
 
 const FONT = "700 64px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif";
@@ -65,6 +66,8 @@ export function createBanner(name: string, color: string) {
     context.fillText(fitted(context, name, 450), 256, 99);
   });
   const fabric = new MeshStandardMaterial({ map: texture, color: texture ? "#ffffff" : color, roughness: 1, side: FrontSide });
+  // The low sun shines through the cloth, so the name can be read from its dark side too.
+  Object.assign(fabric, { emissive: new Color(texture ? "#ffffff" : color), emissiveMap: texture, emissiveIntensity: 0.38 });
   fabric.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock;
     shader.vertexShader = `uniform float uTime;\n${shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -101,7 +104,7 @@ export function createNameTag(name: string, color: string) {
   const texture = drawn(512, 112, (fresh) => {
     context = fresh;
   });
-  const material = new SpriteMaterial({ map: texture, sizeAttenuation: false, depthTest: false, transparent: true, opacity: texture ? 1 : 0 });
+  const material = new SpriteMaterial({ ...asPrinted, map: texture, sizeAttenuation: false, depthTest: false, transparent: true, opacity: texture ? 1 : 0 });
   const tag = new Sprite(material);
   tag.name = "name-tag";
   tag.scale.set(0.125, 0.125 * (112 / 512), 1);

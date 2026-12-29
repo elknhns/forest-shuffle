@@ -116,8 +116,10 @@ export const leafShapes = {
   maple: symmetric([[0, 0], [0.42, -0.02], [0.3, 0.2], [0.62, 0.48], [0.28, 0.52], [0.24, 0.72], [0, 1.05]]),
   /** Five leaflets that spread like fingers. */
   fingers: symmetric([[0, 0], [0.5, 0.05], [0.2, 0.22], [0.62, 0.55], [0.2, 0.42], [0.2, 0.8], [0, 1.1]]),
-  /** A flat conifer twig with needles on both sides. */
-  spray: symmetric([[0, 0], [0.2, 0.12], [0.08, 0.2], [0.27, 0.36], [0.09, 0.42], [0.23, 0.6], [0.07, 0.64], [0.13, 0.84], [0, 1]])
+  /** A narrow conifer twig from afar. */
+  sprig: symmetric([[0, 0], [0.17, 0.4], [0, 1]]),
+  /** A conifer twig with needles on both sides. */
+  spray: symmetric([[0, 0], [0.14, 0.2], [0.05, 0.22], [0.17, 0.46], [0.05, 0.48], [0.14, 0.72], [0.03, 0.74], [0, 1]])
 } satisfies Record<string, LeafShape>;
 
 export function foliage() {
@@ -136,7 +138,7 @@ export function foliage() {
         normals.push(...outward.toArray());
         colors.push(color.r * shade, color.g * shade, color.b * shade);
       };
-      if (shape === leafShapes.simple) {
+      if (shape.length === leafShapes.simple.length) {
         shape.forEach(([u, v]) => put(at(u, v, 0), 0.88 + v * 0.2));
         faces.push(...(sign > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((corner) => first + corner));
         return;
@@ -271,15 +273,17 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
   const twigs = foliage();
 
   const core = [crown.base + 0.25, (crown.base + height) / 2, height - 0.25].map((y) => new Vector3(0, y, 0));
-  pieces.push(limb(core, (along) => crown.width * 0.42 * (1 - along * 0.95), near ? 10 : 4, near ? 12 : 7, () => dark.clone().multiplyScalar(0.4)));
+  pieces.push(limb(core, (along) => crown.width * 0.17 * (1 - along * 0.9), near ? 10 : 4, near ? 12 : 7, () => dark.clone().multiplyScalar(0.6)));
 
   for (let level = 0; level < crown.levels; level += 1) {
     const share = level / (crown.levels - 1);
-    const y = crown.base + share * (height - crown.base - 0.12);
+    const levelY = crown.base + share * (height - crown.base - 0.12);
     const around = Math.round(9 - share * 4);
     for (let branch = 0; branch < around; branch += 1) {
       const angle = (branch / around) * Math.PI * 2 + level * 1.13 + random() * 0.35;
-      const length = (crown.width * (1 - share) ** 0.85 + 0.16) * (0.82 + random() * 0.28);
+      const length = (crown.width * (1 - share) ** 0.85 + 0.16) * (0.68 + random() * 0.44);
+      // Branches of one level start at different heights, or the crown looks like stacked plates.
+      const y = levelY + (random() - 0.5) * 0.2 * (1 - share);
       const outward = new Vector3(Math.cos(angle), 0, Math.sin(angle));
       const across = new Vector3().crossVectors(UP, outward);
       const droop = crown.droop * (1 - share * 1.5);
@@ -289,21 +293,30 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
       if (!inPerchSpace(points[2])) {
         pieces.push(limb(points, (along) => 0.026 * (1 - along * 0.8), near ? 8 : 3, near ? 5 : 3, bark));
       }
-      const pairs = near ? Math.max(3, Math.round(length * 6.5)) : Math.max(2, Math.round(length * 3.4));
+      const pairs = near ? Math.max(4, Math.round(length * 9)) : Math.max(3, Math.round(length * 6));
       for (let twig = 0; twig <= pairs; twig += 1) {
         const along = 0.16 + (twig / pairs) * 0.84;
         const from = curve.getPoint(along);
         for (const side of twig === pairs ? [0] : [-1, 1]) {
           const tint = random();
-          const reach = (near ? 0.34 : 0.46) * (0.6 + 0.4 * (1 - along)) * (0.4 + Math.min(0.8, length * 0.62)) * (0.85 + random() * 0.3);
-          const direction = outward.clone().multiplyScalar(0.75).addScaledVector(across, side * 0.9).addScaledVector(UP, -crown.droop * 0.7 + random() * 0.16);
+          const reach = (near ? 0.36 : 0.42) * (0.6 + 0.4 * (1 - along)) * (0.4 + Math.min(0.8, length * 0.62)) * (0.85 + random() * 0.3);
+          const direction = outward.clone().multiplyScalar(0.75).addScaledVector(across, side * 0.9).addScaledVector(UP, -crown.droop * 0.9 - random() * 0.3 + 0.14);
           if (inPerchSpace(from.clone().addScaledVector(direction.clone().normalize(), reach * 0.7))) {
             continue;
           }
           const normal = outward.clone().multiplyScalar(0.7).addScaledVector(UP, 0.75).normalize();
-          const facing = UP.clone().addScaledVector(outward, 0.35).addScaledVector(across, side * 0.3).normalize();
-          const color = dark.clone().lerp(light, along * 0.55 + tint * 0.4).lerp(tip, smoothstep(0.75, 1, along) * 0.45).multiplyScalar(0.62 + along * 0.42);
-          twigs.add(from, direction, facing, normal, reach * (near ? 1.25 : 1.2), color, near ? leafShapes.spray : leafShapes.simple);
+          // Every twig is rolled by another angle, so from any side some of them show their face.
+          const roll = (side === 0 ? 0.5 : side) * (0.35 + random() * 0.95);
+          const facing = UP.clone().addScaledVector(outward, 0.35).normalize().applyAxisAngle(direction.clone().normalize(), roll);
+          const color = dark.clone().lerp(light, along * 0.55 + tint * 0.4).lerp(tip, smoothstep(0.7, 1, along) * 0.5).multiplyScalar(0.8 + along * 0.4);
+          twigs.add(from, direction, facing, normal, reach * 1.25, color, near ? leafShapes.spray : leafShapes.sprig);
+          // A smaller twig hangs below every other one and closes the gap to the next level.
+          if (side !== 0 && twig % 2 === 0) {
+            const hang = outward.clone().multiplyScalar(0.45).addScaledVector(across, side * 0.35).addScaledVector(UP, -0.75).normalize();
+            if (!inPerchSpace(from.clone().addScaledVector(hang, reach * 0.7))) {
+              twigs.add(from, hang, outward, normal, reach * 0.95, color.clone().multiplyScalar(0.75), near ? leafShapes.spray : leafShapes.sprig);
+            }
+          }
         }
       }
     }

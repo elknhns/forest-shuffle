@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat } from "three";
 
 import type { Biome } from "./biomes";
+import { bumps } from "./bumps";
 import { createCliffs, edgeOf, plateauOf } from "./cliffs";
 import { hash } from "./hash";
 import { meadowShader, type Patch } from "./meadow";
@@ -37,8 +38,13 @@ const soilPaint = /* glsl */ `
   // Drier where it is thin, but in patches, so that no rim runs around the meadow.
   grass = mix(grass, mix(uStraw, lush, 0.45) * (0.8 + grain * 0.3), smoothstep(2.6, -0.6, depth + (soilNoise(at * 1.1 + 130.0) - 0.5) * 2.0) * 0.75);
   soil = mix(soil, grass, smoothstep(-0.9, 1.3, turf));
-  diffuseColor.rgb = soil;
+  diffuseColor.rgb = soil * footShade;
 }
+`;
+/** Crumbs of earth that catch the low sun; from far away they would only flicker. */
+const crumbs = /* glsl */ `
+#include <normal_fragment_maps>
+normal = bumped(normal, (soilNoise(vGround * 7.0) * 0.05 + soilNoise(vGround * 24.0 + 9.0) * 0.02) * smoothstep(40.0, 8.0, length(vViewPosition)));
 `;
 const soilShader = /* glsl */ `
 varying vec2 vGround;
@@ -72,7 +78,7 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
       shader.uniforms[name] = { value: new Color(color) };
     }
     shader.vertexShader = `varying vec2 vGround;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;")}`;
-    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + shader.fragmentShader.replace("#include <color_fragment>", soilPaint);
+    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + shader.fragmentShader.replace("void main() {", `${bumps}void main() {`).replace("#include <color_fragment>", soilPaint).replace("#include <normal_fragment_maps>", crumbs);
   };
   return material;
 }
