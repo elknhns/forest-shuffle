@@ -12,12 +12,23 @@ const become = (element: Element | null) => act(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"].forEach((name) => Reflect.deleteProperty(document, name));
   Reflect.deleteProperty(document.documentElement, "requestFullscreen");
 });
 
 describe("full screen button", () => {
-  it("is not there when the browser cannot do it", () => {
+  it("tells how to get it when the browser cannot do it", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    render(<FullscreenButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    expect(screen.getByRole("complementary", { name: "Full screen" }).textContent).toContain("Add to Home Screen");
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("is not needed when the game was opened from the home screen", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     render(<FullscreenButton />);
     expect(screen.queryByRole("button")).toBeNull();
   });

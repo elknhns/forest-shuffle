@@ -10,6 +10,7 @@ import { cardPicker, testGame } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
 import { defaultSettings } from "../../../game/room";
 import { MistProvider } from "../../components/mist";
+import { SoundProvider } from "../../sound/sound-provider";
 import { createForestWorld } from "./forest-3d/world";
 import { Room } from "./room";
 
@@ -46,9 +47,9 @@ const table = { inviteCode: "MOSS42", hostDisplayName: "Ana", players, settings:
 const user = (id: string) => ({ id, displayName: "Ana", avatarCard: "birch" as const, isGuest: true });
 const room = (props: Partial<React.ComponentProps<typeof Room>> = {}) => (
   <MantineProvider>
-    <MistProvider>
+    <SoundProvider><MistProvider>
       <Room header={<nav><Link href="/games">Rooms</Link></nav>} table={table} user={user("user-1")} view={null} {...props} />
-    </MistProvider>
+    </MistProvider></SoundProvider>
   </MantineProvider>
 );
 const mist = () => screen.getByText("Growing the forest").closest("[data-parted]")!;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SpeciesId } from "../../../../game/engine/cards";
+import type { SpeciesId } from "../../game/engine/cards";
 import { createChorus, type Singer } from "./chorus";
 import { voices } from "./voices";
 

@@ -2,6 +2,7 @@
 .table { --card-w: 78px; font-size: .88rem; }
 .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .small { min-height: 34px; padding: 0 14px; font-size: .88rem; white-space: nowrap; }
+.small[data-plain] { padding: 0 8px; }
 .empty { max-width: 40ch; margin: 0; font-size: 1.05rem; }
 
 /* While a card may be the last winter there is nothing else to look at; what is under them keeps its place. After the storm the final count comes. */
@@ -51,6 +52,8 @@
 .check { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--moss-dark); }
 .settingsButton svg { display: none; }
+.hint { position: fixed; z-index: 8; inset: auto 12px max(16px, env(safe-area-inset-bottom)); display: grid; gap: 10px; justify-items: end; max-width: 26rem; margin: 0 auto; padding: 14px 16px; border-radius: 16px 12px 18px 11px; color: #17302c; background: #f8fbfa; box-shadow: 0 10px 30px rgb(23 48 44 / .35); }
+.hint p { margin: 0; line-height: 1.4; }
 .iconButton { display: inline-grid; place-items: center; min-width: 40px; padding: 0 10px; }
 
 .bottom { position: fixed; z-index: 3; inset: auto 0 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: end; gap: 8px 16px; padding: 0 18px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
@@ -218,7 +221,7 @@
   /* Whoever is visited, the buttons beside it never move. */
   .facts { display: grid; flex: 1 1 0; gap: 0; justify-content: start; min-width: 0; line-height: 1.25; }
   .visited { display: flex; min-width: 0; font-size: .78rem; white-space: pre; }
-  .visited span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .visited span { min-width: 3.5ch; overflow: hidden; text-overflow: ellipsis; }
   .place { gap: 6px; padding: 0 9px; }
   .place span { max-width: 9ch; }
   .facts { font-size: .8rem; }

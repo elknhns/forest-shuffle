@@ -12,6 +12,7 @@ import { Mist } from "../../components/mist";
 import { rememberCount, wasCounted } from "./count-timeline";
 import { FinalCount } from "./final-count";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
+import { useSound } from "../../sound/sound-provider";
 import { FullscreenButton } from "./fullscreen-button";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
@@ -118,7 +119,8 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
-  const { settings: sound, change: changeSound } = useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, ownTurn: splash?.name === null ? splash.turn : null, still });
+  const sounds = useSound();
+  useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, ownTurn: splash?.name === null ? splash.turn : null, still });
   const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
 
   function openBoards() {
@@ -152,7 +154,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
           <RoomPanel onCover={cover} table={table} user={user} />
         </>
       )}
-      {showingSettings && graphics && sound ? <SettingsPanel graphics={picture === "missing" ? null : graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingSettings(false)} onSound={changeSound} sound={sound} /> : null}
+      {showingSettings && graphics && sounds?.settings ? <SettingsPanel graphics={picture === "missing" ? null : graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingSettings(false)} onSound={sounds.change} sound={sounds.settings} /> : null}
       {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
       {view?.status === "active" && view.winterCards >= 2 ? <Frost /> : null}
       {watching ? null : <TurnSplash splash={splash} />}

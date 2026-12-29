@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 
 import type { Graphics, Level } from "./forest-3d/graphics";
 import styles from "./game-table.module.css";
-import type { SoundSettings } from "./sound/settings";
+import type { SoundSettings } from "../../sound/settings";
 
 const qualities: Array<[Graphics["quality"], string]> = [["auto", "Auto"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
 const frameRates: Array<[Graphics["frameRate"], string]> = [[30, "30"], [60, "60"], [null, "No limit"]];

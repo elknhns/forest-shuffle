@@ -1,0 +1,14 @@
+import type { MetadataRoute } from "next";
+
+/** Opened from the home screen of a phone, the game has the whole screen. */
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "Forest Shuffle",
+    short_name: "Forest Shuffle",
+    start_url: "/",
+    display: "standalone",
+    background_color: "#c9dce2",
+    theme_color: "#c9dce2",
+    icons: [{ src: "/apple-icon.png", sizes: "180x180", type: "image/png" }]
+  };
+}

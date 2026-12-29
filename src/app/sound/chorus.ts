@@ -1,4 +1,4 @@
-import type { SpeciesId } from "../../../../game/engine/cards";
+import type { SpeciesId } from "../../game/engine/cards";
 import { voices } from "./voices";
 
 export type Singer = { id: string; species: SpeciesId };

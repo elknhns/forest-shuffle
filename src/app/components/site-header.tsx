@@ -4,6 +4,7 @@ import React from "react";
 import type { SignedInUser } from "../../auth/service";
 import { leaveAccount } from "../games/actions";
 import { CardAvatar } from "./card-avatar";
+import { SoundButton } from "./sound-button";
 
 /** `bare` leaves out the name of the site, for the home page that already shows it. */
 export function SiteHeader({ user, bare = false }: { user: SignedInUser | null; bare?: boolean }) {
@@ -24,6 +25,7 @@ export function SiteHeader({ user, bare = false }: { user: SignedInUser | null; 
         ) : (
           <Link href="/login">Sign in</Link>
         )}
+        <SoundButton />
       </nav>
     </header>
   );
