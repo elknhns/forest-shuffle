@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type InstancedMesh, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
+import { BoxGeometry, Vector3, type DirectionalLight, type FogExp2, type InstancedMesh, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { baseCards } from "../../../../game/engine/cards";
@@ -8,6 +8,7 @@ import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-la
 import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { landingMs, openingsOf, sceneMs, STORM } from "../../../../game/scene-time";
+import { asPrinted } from "./card-picture";
 import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
@@ -639,6 +640,13 @@ describe("the graphics settings of the world", () => {
     }
   });
 
+  it.each([["low", 1], ["medium", 2], ["high", 3]] as const)("draws the canyon at %s with %s banks of mist", (quality, banks) => {
+    start();
+    world.graphics({ quality, frameRate: 60, showRate: false });
+    draw(50);
+    expect((drawn.scene as Scene).children.filter(({ name, visible }) => name === "veil" && visible)).toHaveLength(banks);
+  });
+
   it("lowers the detail by itself when the picture is slow, and says which one it uses", () => {
     start();
     framed(1);
@@ -1013,6 +1021,37 @@ describe("winter in the world", () => {
     world.winter(stage);
     draw(3000);
     expect([...depths(), middle(), snowOf(find("stacks")!)]).toEqual(Array(5).fill(depth));
+  });
+
+  it("takes the gold out of the light with every winter card, and out of the haze with it", () => {
+    open();
+    const light = () => {
+      const { color, intensity } = (drawn.scene as Scene).children.find((child) => (child as DirectionalLight).isDirectionalLight) as DirectionalLight;
+      const haze = ((drawn.scene as Scene).fog as FogExp2).color;
+      return { warmth: color.r - color.b, intensity, haze: haze.r - haze.b };
+    };
+    const seen = [light(), ...[1, 2, 3].map((stage) => {
+      world.winter(stage);
+      draw(3000);
+      return light();
+    })];
+    for (const [earlier, later] of [[0, 1], [1, 2], [2, 3]]) {
+      expect(seen[later].warmth).toBeLessThan(seen[earlier].warmth);
+      expect(seen[later].intensity).toBeLessThan(seen[earlier].intensity);
+      expect(seen[later].haze).toBeLessThan(seen[earlier].haze);
+    }
+    expect(seen[0].warmth).toBeGreaterThan(0);
+    expect(seen[3].warmth).toBeLessThan(0);
+  });
+
+  it("never colours the name of a player", () => {
+    open();
+    const labels: Material[] = [];
+    (drawn.scene as Scene).traverse((thing) => {
+      if ((thing as Object3D & { isSprite?: boolean }).isSprite) labels.push((thing as Mesh).material as Material);
+    });
+    expect(labels.length).toBeGreaterThan(0);
+    labels.forEach((material) => expect(material).toMatchObject(asPrinted));
   });
 
   it("is there at once when a game is opened in winter", () => {

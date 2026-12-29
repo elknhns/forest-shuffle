@@ -3,10 +3,10 @@ export type Level = "low" | "medium" | "high";
 export type Graphics = { quality: "auto" | Level; frameRate: 30 | 60 | null; showRate: boolean; /** Moves are watched in the 3D view, also by whoever plays in the cards view. */ movesIn3d: boolean };
 
 /** What may be spared. Trees, animals, names and cards never are: they are part of the game. */
-export const levels: Record<Level, { pixels: number; shadowMap: number; shadowMs: number; closeUp: number; flakes: readonly [number, number] }> = {
-  low: { pixels: 1, shadowMap: 1024, shadowMs: 250, closeUp: 6, flakes: [250, 600] },
-  medium: { pixels: 1.5, shadowMap: 1024, shadowMs: 90, closeUp: 10, flakes: [500, 1200] },
-  high: { pixels: 2, shadowMap: 2048, shadowMs: 30, closeUp: 18, flakes: [900, 2200] }
+export const levels: Record<Level, { pixels: number; shadowMap: number; shadowMs: number; closeUp: number; flakes: readonly [number, number]; /** Banks of mist above the canyon. */ veils: number }> = {
+  low: { pixels: 1, shadowMap: 1024, shadowMs: 250, closeUp: 6, flakes: [250, 600], veils: 1 },
+  medium: { pixels: 1.5, shadowMap: 1024, shadowMs: 90, closeUp: 10, flakes: [500, 1200], veils: 2 },
+  high: { pixels: 2, shadowMap: 2048, shadowMs: 30, closeUp: 18, flakes: [900, 2200], veils: 3 }
 };
 
 const KEY = "forest-shuffle:graphics";

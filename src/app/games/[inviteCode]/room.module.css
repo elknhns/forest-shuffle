@@ -1,4 +1,4 @@
-.world { position: fixed; inset: 0; background: linear-gradient(#cfe0e6, #e6ece4); }
+.world { position: fixed; inset: 0; background: linear-gradient(#9d9bab, #d4b8a4); }
 /* The scene fills whatever it is put into. */
 .world > div { height: 100%; border-radius: 0; }
 
@@ -14,7 +14,7 @@
 /* Below the cards, which have no frame rate. */
 .rate { position: fixed; z-index: 0; right: 18px; bottom: 64px; padding: 2px 8px; border-radius: 7px; color: var(--white); background: rgb(23 48 44 / .8); font-size: .8rem; font-variant-numeric: tabular-nums; pointer-events: none; }
 
-.cards { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; background: linear-gradient(#cfe0e6, #e6ece4); }
+.cards { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; background: linear-gradient(#9d9bab, #d4b8a4); }
 .cards p { max-width: 40ch; margin: 0; font-size: 1.15rem; }
 
 /* The panel already says who is who. */

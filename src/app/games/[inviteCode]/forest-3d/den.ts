@@ -32,7 +32,7 @@ const openness = (pair: number, now: number) => (Math.abs(((now / 1000 + pair * 
 
 /** The eyes in the dark of a cave, all in one draw call. */
 export function createEyes(cave: Object3D) {
-  const [shape, material] = [new SphereGeometry(0.03, 10, 8), new MeshBasicMaterial({ color: "#ffd873" })];
+  const [shape, material] = [new SphereGeometry(0.03, 10, 8), new MeshBasicMaterial({ color: "#ffd873", toneMapped: false })];
   const eyes = new InstancedMesh(shape, material, MOST_PAIRS * 2);
   eyes.name = "eyes";
   eyes.count = 0;

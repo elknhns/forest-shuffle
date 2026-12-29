@@ -75,6 +75,9 @@ export function cardTexture(cardId: string | null, onLoaded: () => void): Textur
   return texture;
 }
 
+/** Cards, names and marks keep their own colours in any light and any haze. */
+export const asPrinted = { toneMapped: false, fog: false } as const;
+
 const plane = new PlaneGeometry(CARD.width, CARD.height);
 const haloPlane = new PlaneGeometry(CARD.width + 0.22, CARD.height + 0.22);
 
@@ -82,14 +85,14 @@ const haloPlane = new PlaneGeometry(CARD.width + 0.22, CARD.height + 0.22);
 export function createCard(cardId: string | null, onLoaded: () => void) {
   const paint = (id: string | null) => {
     const map = cardTexture(id, onLoaded);
-    return new MeshBasicMaterial({ map, color: map ? "#ffffff" : "#dfe7dd", transparent: true, alphaTest: 0.5 });
+    return new MeshBasicMaterial({ ...asPrinted, map, color: map ? "#ffffff" : "#dfe7dd", transparent: true, alphaTest: 0.5 });
   };
   const [front, back] = [new Mesh(plane, paint(cardId)), new Mesh(plane, paint(null))];
   back.rotation.y = Math.PI;
   back.position.z = -0.012;
   const card = new Group();
   // A cold light behind it, while nobody knows yet what it is.
-  const halo = new Mesh(haloPlane, new MeshBasicMaterial({ color: "#e6f5ff", transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }));
+  const halo = new Mesh(haloPlane, new MeshBasicMaterial({ ...asPrinted, color: "#e6f5ff", transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }));
   halo.position.z = -0.006;
   halo.visible = false;
   card.add(front, back, halo);
@@ -126,7 +129,7 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
 
 /** A rim around a card: golden for one that may be taken. */
 export function createRim(color = "#f4bb3a", width = 0.18) {
-  const material = new MeshBasicMaterial({ color, side: DoubleSide });
+  const material = new MeshBasicMaterial({ ...asPrinted, color, side: DoubleSide });
   const geometry = new PlaneGeometry(CARD.width + width, CARD.height + width);
   return { geometry, material };
 }

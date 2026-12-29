@@ -72,7 +72,13 @@ export function boulder(seed = 1): IcosahedronGeometry {
 
 export function createRocks(parent: Object3D, biome: Biome, outline: Outline, snow: Snow) {
   const shape = boulder();
-  const material = snowOn(new MeshStandardMaterial({ roughness: 1, flatShading: true }), snow, "rocks");
+  const stone = new MeshStandardMaterial({ roughness: 1, flatShading: true });
+  stone.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying float vAbove;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAbove = (instanceMatrix * vec4(position, 1.0)).y;")}`;
+    // Darker where it sinks into the ground, so it lies there and does not float.
+    shader.fragmentShader = `varying float vAbove;\n${shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(0.5, 1.0, smoothstep(-0.02, 0.2, vAbove));")}`;
+  };
+  const material = snowOn(stone, snow, "rocks");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   let mesh: InstancedMesh | null = null;
   let shown = "";
