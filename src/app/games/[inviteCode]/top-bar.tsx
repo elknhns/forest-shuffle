@@ -3,6 +3,7 @@ import React from "react";
 
 import type { TreeSpecies } from "../../../game/engine/cards";
 import type { GameView, PlayerView } from "../../../game/engine/view";
+import { FullscreenButton } from "./fullscreen-button";
 import { biomeOf } from "./forest-3d/biomes";
 import { MIDDLE } from "./forest-3d/middle";
 import { HandCount } from "./hand-count";
@@ -19,12 +20,12 @@ type TopBarProps = {
   logOpen: boolean;
   onLog: () => void;
   /** Absent without a 3D picture. */
-  graphics?: React.ReactNode;
+  settings?: React.ReactNode;
   ref?: React.Ref<HTMLElement>;
 };
 
 /** Everybody at the table. Pressing a name brings you to their island. */
-export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, graphics, ref }: TopBarProps) {
+export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, settings, ref }: TopBarProps) {
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
@@ -56,11 +57,12 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, gra
       </nav>
       {view.status === "active" ? <div className={styles.facts}>
         <span className={styles.winter}>Winter {view.winterCards} of 3</span>
-        {visited ? <span className={styles.visited}>{visited.id === view.viewerId ? "You have" : `${visited.name} has`} {countOf(visited)}</span> : null}
+        {visited ? <span className={styles.visited}><span>{visited.id === view.viewerId ? "You" : visited.name}</span>{visited.id === view.viewerId ? " have " : " has "}{countOf(visited)}</span> : null}
       </div> : null}
       {view.status === "active" && view.winterCards === 2 ? <p className={styles.warning}><span aria-hidden="true">❄</span> The next winter card ends the game</p> : null}
       <div className={styles.tools}>
-        {graphics}
+        <FullscreenButton />
+        {settings}
         <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>
       </div>
       {visited && view.status === "active" ? <SymbolCounts forest={visited.forest} lit={lit} owner={visited.name} /> : null}

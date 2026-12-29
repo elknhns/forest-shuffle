@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
 import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
-import { antAt, gnatAt } from "./crowd";
+import { antAt, flockOf, flutterAt, gnatAt } from "./crowd";
 import { hillHeight } from "./detailed/ant-hill";
 import { leafColors } from "./leaf-colors";
-import { piecesOf } from "./litter";
+import { piecesOf, throwOf, thrownAt } from "./litter";
 import { huntAt } from "./motion";
 import { outlineOf } from "./outline";
 import { encircles, sproutsOf } from "./plant-ring";
@@ -43,14 +43,38 @@ describe("leaves in autumn", () => {
   it("have the colours of their tree and lie below it", () => {
     const [birch, fir, , sapling] = trees;
     const leaves = piecesOf(birch, "leaves");
-    expect(leaves.some(({ from }) => from === 0)).toBe(true);
-    expect(leaves.some(({ from }) => from > 2)).toBe(true);
+    // Most fall once and stay, a few fall again and again, and all of them come out of the crown.
+    expect(leaves.filter(({ round }) => round === 0).length).toBeGreaterThan(100);
+    expect(leaves.some(({ round }) => round > 0)).toBe(true);
+    leaves.forEach(({ from }) => expect(from).toBeGreaterThan(3));
     leaves.forEach(({ x, z }) => expect(Math.hypot(x - birch.position[0], z - birch.position[2])).toBeLessThan(1.9));
     expect(new Set(piecesOf(fir, "leaves").map(({ color }) => color))).not.toEqual(new Set(leaves.map(({ color }) => color)));
     expect(piecesOf(birch, "cones")).toHaveLength(0);
     expect(piecesOf(fir, "cones").length).toBeGreaterThan(0);
     // Its card is secret, and it has no leaves to spare.
     expect(piecesOf(sapling, "leaves")).toHaveLength(0);
+  });
+});
+
+describe("the leaves that a new tree throws", () => {
+  it("fly up and to all sides, and come down gently on the ground", () => {
+    for (const tree of trees) {
+      const [x, , z] = tree.position;
+      const leaves = throwOf(tree);
+      const quarters = new Set<string>();
+      for (const leaf of leaves) {
+        const heights = Array.from({ length: 200 }, (_, step) => thrownAt(leaf, step / 20)[1]);
+        expect(Math.max(...heights)).toBeGreaterThan(leaf.y + 0.25);
+        const [endX, endY, endZ] = thrownAt(leaf, 60);
+        expect(endY).toBeCloseTo(0.03, 1);
+        expect(leaf.thrown!.lands).toBeLessThan(13);
+        expect(Math.hypot(endX - x, endZ - z)).toBeLessThan(5);
+        quarters.add(`${endX > x}${endZ > z}`);
+      }
+      expect(quarters.size).toBe(4);
+    }
+    const [birch, , , sapling] = trees;
+    expect(throwOf(sapling).length).toBeLessThan(throwOf(birch).length);
   });
 });
 
@@ -96,6 +120,26 @@ describe("the many small ones", () => {
       expect(Math.hypot(here.x, here.y, here.z)).toBeLessThan(0.85);
       expect(Math.hypot(here.x - soon.x, here.y - soon.y, here.z - soon.z)).toBeLessThan(0.15);
     }
+  });
+
+  it("make every butterfly card a flock of two or three", () => {
+    const sizes = Array.from({ length: 60 }, (_, index) => flockOf(index / 60));
+    expect(new Set(sizes)).toEqual(new Set([2, 3]));
+  });
+
+  it("circle around the branch, clear of the trunk, the leaves and whoever sits there", () => {
+    for (const seed of [0.02, 0.31, 0.64, 0.97]) {
+      for (let time = 0; time < 40; time += 0.25) {
+        const [here, soon] = [flutterAt(0, time, seed), flutterAt(0, time + 0.05, seed)];
+        // The branch is 1.96 high, leaves begin at 2.85 and the trunk is one step behind.
+        expect(Math.hypot(here.y, here.z)).toBeGreaterThan(0.24);
+        expect(Math.abs(here.y)).toBeLessThan(0.65);
+        expect(here.x).toBeGreaterThan(-0.05);
+        expect(Math.abs(here.z)).toBeLessThan(0.7);
+        expect(Math.hypot(here.x - soon.x, here.y - soon.y, here.z - soon.z)).toBeLessThan(0.08);
+      }
+    }
+    expect(flutterAt(0, 5, 0.2)).not.toEqual(flutterAt(0, 5, 0.7));
   });
 
   it("run on their hill, not through it", () => {

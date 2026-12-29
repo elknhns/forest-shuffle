@@ -38,10 +38,11 @@ export function sampleForest(): TreeView[] {
   });
 }
 
-/** One tree for each of these species, or a sapling for "sapling", to watch them closely. */
+/** One tree for each of these species, or a sapling for "sapling", to watch them closely; "gnat.gnat" lets several share a spot. */
 export function forestWith(wanted: string[]): TreeView[] {
   const used = new Set<string>();
-  return wanted.flatMap((name, index): TreeView[] => {
+  return wanted.flatMap((group, index): TreeView[] => {
+    const [name, ...others] = group.split(".");
     const tree = baseCards.find((card) => card.kind === "tree" && !used.has(card.id) && (card.face.species === name || !treeSpecies.some((id) => id === name)));
     const empty = { top: [], bottom: [], left: [], right: [] };
     if (!tree) {
@@ -53,6 +54,13 @@ export function forestWith(wanted: string[]): TreeView[] {
     if (card) {
       used.add(card.id);
     }
-    return [{ id: `watched-${index}`, cardId: name === "sapling" ? null : tree.id, slots: card && side ? { ...empty, [side]: [card.id] } : empty }];
+    const sharing = others.flatMap((other) => {
+      const next = side && baseCards.find((candidate) => candidate.kind === "split" && !used.has(candidate.id) && candidate.faces[side]?.species === other);
+      if (next) {
+        used.add(next.id);
+      }
+      return next ? [next.id] : [];
+    });
+    return [{ id: `watched-${index}`, cardId: name === "sapling" ? null : tree.id, slots: card && side ? { ...empty, [side]: [card.id, ...sharing] } : empty }];
   });
 }

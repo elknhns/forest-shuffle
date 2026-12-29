@@ -3,8 +3,8 @@
 .world > div { height: 100%; border-radius: 0; }
 
 /* Everything between the links lets the world behind it be dragged. */
-.header { display: flex; align-items: center; padding-right: 20px; position: relative; z-index: 2; pointer-events: none; background: linear-gradient(rgb(240 246 246 / .94) 45%, rgb(240 246 246 / 0)); }
-.header > button { pointer-events: auto; }
+.header { display: flex; align-items: center; gap: 8px; padding-right: 20px; position: relative; z-index: 2; pointer-events: none; background: linear-gradient(rgb(240 246 246 / .94) 45%, rgb(240 246 246 / 0)); }
+.header button { pointer-events: auto; }
 .header :global(.site-header) { flex: 1; min-width: 0; padding: 10px 20px; }
 .header :global(.site-header) > * { pointer-events: auto; }
 
@@ -18,6 +18,8 @@
 @media (max-width: 700px) {
   .header :global(.site-header) { flex-wrap: nowrap; padding: 6px 14px; }
   .header { padding-right: 14px; }
+  /* The links need the room; it is there again during the game. */
+  .wide { display: none; }
   .rate { right: 10px; bottom: auto; top: 122px; }
   .header :global(.site-links) { flex-wrap: nowrap; gap: 4px 12px; font-size: .88rem; white-space: nowrap; }
   .header :global(.brand) { font-size: 1.5rem; white-space: nowrap; }

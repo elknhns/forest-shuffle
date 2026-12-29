@@ -22,7 +22,10 @@ describe("how the forest moves", () => {
     const poses = film(id, place);
     const most = (value: (pose: Pose, before: Pose) => number) => poses.reduce((highest, pose, index) => Math.max(highest, value(pose, poses[Math.max(0, index - 1)])), -Infinity);
 
-    expect(poses.every((pose) => Object.values(pose).every((value) => typeof value === "boolean" || Number.isFinite(value)))).toBe(true);
+    expect(poses.every(({ limbs, ...pose }) => [...Object.values(pose), ...Object.values(limbs)].every((value) => typeof value === "boolean" || Number.isFinite(value)))).toBe(true);
+    const bent = (part: keyof Pose["limbs"]) => most((pose, before) => Math.abs(pose.limbs[part] - before.limbs[part]));
+    expect(Math.max(bent("hind"), bent("front"), bent("press"), bent("stretch"))).toBeLessThan(0.75);
+    expect(Math.max(bent("nod"), bent("look"), bent("rear"))).toBeLessThan(0.3);
     expect(most((pose) => Math.hypot(pose.out, pose.aside))).toBeLessThan(TREE_SPACING / 2 - 0.4);
     expect(most((pose) => -pose.out)).toBeLessThan(0.01);
     expect(most((pose) => -(place.height + pose.up))).toBeLessThan(0.001);
@@ -86,6 +89,34 @@ describe("how the forest moves", () => {
   it("keeps dwellers of a crowded tree in their own places", () => {
     const poses = film("european-hare", { room: { out: 0.2, aside: 0.25 }, height: 0, seed: 0.2 });
     expect(poses.every((pose) => pose.out === 0 && pose.aside === 0)).toBe(true);
+  });
+
+  it("lets a hare push off, stretch out and gather itself again", () => {
+    const poses = film("european-hare");
+    const highest = poses.reduce((best, pose) => (pose.up > best.up ? pose : best));
+    expect(highest.limbs.stretch).toBeGreaterThan(0.5);
+    expect(highest.limbs.hind).toBeLessThan(-0.5);
+    expect(poses.some(({ up, limbs }) => up === 0 && limbs.press > 0.6)).toBe(true);
+    // The feet are never dragged over the ground: it only gets anywhere during a hop.
+    expect(poses.every((pose, index) => index === 0 || moved(pose, poses[index - 1]) < 1e-6 || pose.limbs.stretch !== 0)).toBe(true);
+  });
+
+  it("keeps whoever cannot fly on its branch", () => {
+    for (const id of ["red-squirrel", "european-fat-dormouse"] as const) {
+      const place: Place = { room: { out: 0.81, aside: 0.8 }, height: 1.96, seed: 0.4 };
+      expect(film(id, place).every((pose) => pose.out === 0 && pose.aside === 0 && pose.up >= 0)).toBe(true);
+      expect(Array.from({ length: 60 }, (_, step) => arrivalAt(motions[id], place, step / 25).pose.out).every((out) => out <= 0)).toBe(true);
+    }
+  });
+
+  it("gives a resting hare something to do, also without room to hop", () => {
+    const crowd = [0.2, 0.5, 0.8].map((seed) => film("european-hare", { room: { out: 0.2, aside: 0.25 }, height: 0, seed }));
+    const poses = crowd.flat();
+    expect(poses.some(({ limbs }) => limbs.nod < -0.8)).toBe(true);
+    expect(poses.some(({ limbs }) => limbs.rear > 0.5)).toBe(true);
+    expect(poses.some(({ limbs }) => Math.abs(limbs.look) > 0.4)).toBe(true);
+    // It turns with a little hop and not like a figure on a music box.
+    expect(crowd[0].every((pose, index) => index === 0 || turned(pose, crowd[0][index - 1]) < 1e-6 || pose.limbs.press !== 0 || pose.up > 0)).toBe(true);
   });
 
   it("does not move two hares in step", () => {

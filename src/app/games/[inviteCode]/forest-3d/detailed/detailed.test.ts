@@ -38,9 +38,7 @@ describe("detailed models", () => {
     expect(Object.keys(detailedModels).sort()).toEqual(Object.keys(species).sort());
   });
 
-  it("keeps the pose of a card but varies it between cards", () => {
-    const poses = Array.from({ length: 12 }, (_, index) => modelFor("european-hare", `hare-${index}`));
-    expect(new Set(poses).size).toBe(3);
-    expect(modelFor("european-hare", "hare-4")).toBe(poses[4]);
+  it("shows a card always with the same model", () => {
+    expect(modelFor("european-hare", "hare-4")).toBe("hare-sitting");
   });
 });

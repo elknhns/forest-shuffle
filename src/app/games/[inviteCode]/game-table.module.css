@@ -35,8 +35,12 @@
 .panelTitle h2 { margin: 0; font-size: 1rem; }
 .log { margin: 0; padding: 0 8px 0 0; overflow-y: auto; list-style: none; }
 .log li { padding: 3px 0; }
-.graphics { overflow-y: auto; padding-right: 8px; }
-.graphics p { margin: 6px 0 14px; color: var(--muted); line-height: 1.35; }
+.settings { overflow-y: auto; padding-right: 8px; }
+.settings h3 { margin: 4px 0 8px; font-size: 1rem; }
+.settings p + h3 { padding-top: 14px; border-top: 1px solid #c9cfc0; }
+.volume { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.volume input { flex: 1; min-width: 0; height: 32px; accent-color: var(--moss-dark); }
+.settings p { margin: 6px 0 14px; color: var(--muted); line-height: 1.35; }
 .choice { display: flex; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .choice legend { padding: 0 0 5px; font-weight: 700; }
 .choice label { position: relative; flex: 1 1 auto; cursor: pointer; }
@@ -46,7 +50,8 @@
 .choice input:focus-visible + span { outline: 3px solid var(--sun); outline-offset: 2px; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--moss-dark); }
-.graphicsButton svg { display: none; }
+.settingsButton svg { display: none; }
+.iconButton { display: inline-grid; place-items: center; min-width: 40px; padding: 0 10px; }
 
 .bottom { position: fixed; z-index: 3; inset: auto 0 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: end; gap: 8px 16px; padding: 0 18px max(14px, env(safe-area-inset-bottom)); pointer-events: none; }
 .bottom button { pointer-events: auto; }
@@ -203,13 +208,17 @@
 @media (max-width: 760px) {
   .caption { top: calc(var(--cover-top, 96px) + 4px); }
   .hand > .held { margin-right: 6px; padding: 4px 6px; font-size: .88rem; }
-  .graphicsButton { min-width: 44px; padding: 0 10px; }
-  .graphicsButton span { display: none; }
-  .graphicsButton svg { display: block; }
+  .settingsButton, .iconButton { min-width: 44px; padding: 0 10px; }
+  .settingsButton span { display: none; }
+  .settingsButton svg { display: block; }
   .table { --card-w: 62px; }
   .top { flex-wrap: wrap; gap: 4px 8px; padding: 6px 10px; }
   .top :global(.brand) { display: none; }
   .places { flex: 1 0 100%; }
+  /* Whoever is visited, the buttons beside it never move. */
+  .facts { display: grid; flex: 1 1 0; gap: 0; justify-content: start; min-width: 0; line-height: 1.25; }
+  .visited { display: flex; min-width: 0; font-size: .78rem; white-space: pre; }
+  .visited span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .place { gap: 6px; padding: 0 9px; }
   .place span { max-width: 9ch; }
   .facts { font-size: .8rem; }

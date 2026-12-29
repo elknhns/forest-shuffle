@@ -12,13 +12,15 @@ import { Mist } from "../../components/mist";
 import { rememberCount, wasCounted } from "./count-timeline";
 import { FinalCount } from "./final-count";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
+import { FullscreenButton } from "./fullscreen-button";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { GameTable, mayDraw, type SceneHandlers } from "./game-table";
-import { GraphicsButton, GraphicsPanel } from "./graphics-panel";
+import { SettingsButton, SettingsPanel } from "./settings-panel";
 import { ForestScene } from "./load-forest-scene";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
 import { useGame } from "./use-game";
+import { useForestSound } from "./use-forest-sound";
 import { useGraphics } from "./use-graphics";
 import { Frost } from "./frost";
 import { TurnSplash, type Splash } from "./turn-splash";
@@ -109,13 +111,14 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     }
   }, [busy, canSee, isMine, playerId, playerName, turn]);
   const { graphics, pace, change, onPace } = useGraphics(world);
-  const [showingGraphics, setShowingGraphics] = useState(false);
+  const [showingSettings, setShowingSettings] = useState(false);
   useRefreshWhile(view === null);
 
   const { players: seated } = table;
   const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
+  const { settings: sound, change: changeSound } = useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, ownTurn: splash?.name === null ? splash.turn : null, still });
   const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
 
   function openBoards() {
@@ -133,12 +136,13 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       {view?.status === "finished" && !showingBoards ? (
         counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>
             {header}
-            {picture === "missing" ? null : <GraphicsButton onClick={() => setShowingGraphics(!showingGraphics)} open={showingGraphics} />}
+            <span className={styles.wide}><FullscreenButton /></span>
+            <SettingsButton onClick={() => setShowingSettings(!showingSettings)} open={showingSettings} />
           </div>
           {picture === "missing" || picture === "late" ? (
             <section aria-label="Cards view" className={styles.cards}>
@@ -148,7 +152,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
           <RoomPanel onCover={cover} table={table} user={user} />
         </>
       )}
-      {showingGraphics && graphics && picture !== "missing" ? <GraphicsPanel graphics={graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingGraphics(false)} /> : null}
+      {showingSettings && graphics && sound ? <SettingsPanel graphics={picture === "missing" ? null : graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingSettings(false)} onSound={changeSound} sound={sound} /> : null}
       {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
       {view?.status === "active" && view.winterCards >= 2 ? <Frost /> : null}
       {watching ? null : <TurnSplash splash={splash} />}

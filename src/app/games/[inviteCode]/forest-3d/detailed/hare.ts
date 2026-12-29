@@ -3,15 +3,8 @@ import { BufferGeometry, Color } from "three";
 import type { Detail } from "./catalog";
 import { bead, eyes, finish, fur as hairs, mirrored, noise, sculpt, simplified, smoothstep, type Bone, type Point } from "./sculpt";
 
-export const harePoses = ["sitting", "alert", "grazing"] as const;
-export type HarePose = (typeof harePoses)[number];
-
-/** Where the joints are in each pose; everything else follows from them. */
-const joints: Record<HarePose, { back: Point; shoulder: Point; head: Point; nose: Point; ear: Point; earTip: Point; paw: Point }> = {
-  sitting: { back: [-0.06, 0.32, 0], shoulder: [0.15, 0.27, 0], head: [0.3, 0.45, 0], nose: [0.44, 0.4, 0], ear: [0.17, 0.62, 0.06], earTip: [0.06, 0.79, 0.09], paw: [0.24, 0.02, 0.055] },
-  alert: { back: [-0.09, 0.36, 0], shoulder: [0.1, 0.42, 0], head: [0.2, 0.66, 0], nose: [0.35, 0.63, 0], ear: [0.17, 0.87, 0.055], earTip: [0.15, 1.07, 0.085], paw: [0.2, 0.02, 0.055] },
-  grazing: { back: [-0.03, 0.29, 0], shoulder: [0.22, 0.21, 0], head: [0.42, 0.21, 0], nose: [0.53, 0.09, 0], ear: [0.29, 0.38, 0.06], earTip: [0.14, 0.47, 0.1], paw: [0.36, 0.02, 0.07] }
-};
+/** Where the joints are while it sits. On the graphics card they bend for everything else that it does. */
+const joints: Record<"back" | "shoulder" | "head" | "nose" | "ear" | "earTip" | "paw", Point> = { back: [-0.06, 0.32, 0], shoulder: [0.15, 0.27, 0], head: [0.3, 0.45, 0], nose: [0.44, 0.4, 0], ear: [0.17, 0.62, 0.06], earTip: [0.06, 0.79, 0.09], paw: [0.24, 0.02, 0.055] };
 
 const fur = "#a57a4c";
 const rust = "#b98350";
@@ -19,8 +12,8 @@ const cream = "#f1e7d6";
 const lerp = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const shift = ([x, y, z]: Point, dx: number, dy: number, dz: number): Point => [x + dx, y + dy, z + dz];
 
-export async function hare(pose: HarePose, detail: Detail): Promise<BufferGeometry> {
-  const { back, shoulder, head, nose, ear, earTip, paw } = joints[pose];
+export async function hare(detail: Detail): Promise<BufferGeometry> {
+  const { back, shoulder, head, nose, ear, earTip, paw } = joints;
   const elbow: Point = [shoulder[0] + 0.0, shoulder[1] * 0.45 + 0.03, 0.07];
   const bones: Bone[] = [
     { from: [-0.25, 0.23, 0], to: back, radius: [0.17, 0.155], color: fur, blend: 0.08 },

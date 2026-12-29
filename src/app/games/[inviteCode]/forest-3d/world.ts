@@ -128,6 +128,8 @@ export type ForestWorld = {
   leave(cardId: string, from: OnScreen): void;
   /** The marked spot nearest to this point of the window, a full tree right there, or null beyond the ground of the own island. */
   spotAt(clientX: number, clientY: number): number | null;
+  /** Where an animal is, as somebody hears it who stands at the camera: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
+  hear(islandId: string, dwellerId: string): { pan: number; near: number } | null;
   /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
   watch(watched: Watched, ms: number): Promise<void>;
   /** Stays where the last scene was, because the same player goes on; the viewer may look around meanwhile. */
@@ -903,6 +905,34 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const raycaster = new Raycaster();
   let pressedAt: Vector2 | null = null;
 
+  /** An ant or a butterfly is hard to hit, so being near it counts, unless something stands in front of it, `clear` away. */
+  function smallNear(pointer: Vector2, bounds: DOMRect, all: Item[], clear: number): { item: Item; distance: number } | null {
+    let nearest: { item: Item; distance: number } | null = null;
+    let least = TINY_REACH_PX[device];
+    for (const item of all) {
+      const { geometry, scale } = item.mesh;
+      if (item.motion.kind === "sway" || !geometry.attributes.position) {
+        continue;
+      }
+      if (!geometry.boundingBox) {
+        geometry.computeBoundingBox();
+      }
+      const box = geometry.boundingBox!;
+      if (box.getSize(new Vector3()).multiply(scale).length() > TINY) {
+        continue;
+      }
+      for (const place of [item.mesh.localToWorld(box.getCenter(new Vector3())), ...(item.crowd?.places() ?? [])]) {
+        const distance = camera.position.distanceTo(place);
+        const seen = place.project(camera);
+        const off = Math.hypot(((seen.x - pointer.x) * bounds.width) / 2, ((seen.y - pointer.y) * bounds.height) / 2);
+        if (off < least && clear >= distance - 1) {
+          [nearest, least] = [{ item, distance }, off];
+        }
+      }
+    }
+    return nearest;
+  }
+
   /** The card under the pointer, or the island it is on. */
   function pickAt(event: PointerEvent): { face: CardFace } | { visit: string } | { take: string } | null {
     const bounds = renderer.domElement.getBoundingClientRect();
@@ -911,14 +941,15 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     const all = [...(berths.get(focusId ?? "")?.island.items.values() ?? [])];
     const [hit] = raycaster.intersectObjects(all.map(({ mesh }) => mesh), false);
     const inMiddle = middle?.hit(raycaster);
+    const small = smallNear(pointer, bounds, all, Math.min(hit?.distance ?? Infinity, inMiddle?.distance ?? Infinity));
     for (const [id, { island }] of berths) {
       const [reached] = id === focusId ? [] : raycaster.intersectObjects([island.bounds, island.tag], false);
       // A name lies on top of everything, an island only in front of what is behind it.
-      if (reached && (reached.object === island.tag || ((!hit || reached.distance < hit.distance) && (!inMiddle || reached.distance < inMiddle.distance)))) {
+      if (reached && (reached.object === island.tag || ((!hit || reached.distance < hit.distance) && (!inMiddle || reached.distance < inMiddle.distance) && (!small || reached.distance < small.distance - 1)))) {
         return { visit: id };
       }
     }
-    if (inMiddle && (!hit || inMiddle.distance < hit.distance)) {
+    if (inMiddle && !small && (!hit || inMiddle.distance < hit.distance)) {
       if (focusId !== MIDDLE) {
         return { visit: MIDDLE };
       }
@@ -928,26 +959,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (touched && touched.motion.kind !== "sway") {
       return touched.face && { face: touched.face };
     }
-    // An ant or a butterfly is hard to hit, so being near it counts, unless something stands in front of it.
-    let nearest: Item | null = null;
-    let least = TINY_REACH_PX[device];
-    for (const item of all) {
-      if (item.motion.kind === "sway" || !item.mesh.geometry.boundingBox) {
-        continue;
-      }
-      const middle = item.mesh.geometry.boundingBox.getCenter(new Vector3());
-      const length = item.mesh.geometry.boundingBox.getSize(new Vector3()).multiply(item.mesh.scale).length();
-      item.mesh.localToWorld(middle);
-      if (length > TINY || (hit && hit.distance < camera.position.distanceTo(middle) - 1)) {
-        continue;
-      }
-      const seen = middle.project(camera);
-      const distance = Math.hypot(((seen.x - pointer.x) * bounds.width) / 2, ((seen.y - pointer.y) * bounds.height) / 2);
-      if (distance < least) {
-        [nearest, least] = [item, distance];
-      }
-    }
-    const face = (nearest ?? touched)?.face;
+    const face = (small?.item ?? touched)?.face;
     return face ? { face } : null;
   }
   const onPointerDown = (event: PointerEvent) => {
@@ -1060,6 +1072,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       requestRender();
     },
     spotAt,
+    hear(islandId, dwellerId) {
+      const animal = berths.get(islandId)?.island.group.getObjectByName(dwellerId);
+      if (!animal) {
+        return null;
+      }
+      const at = camera.worldToLocal(animal.getWorldPosition(new Vector3()));
+      return { pan: at.x / Math.max(1, Math.hypot(at.x, at.z) * 0.6), near: 1 - Math.min(1, Math.max(0, (at.length() - 7) / 45)) };
+    },
     graphics: applySettings,
     watch(next, ms) {
       if (!above) {

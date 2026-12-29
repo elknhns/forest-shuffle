@@ -73,6 +73,20 @@ describe("3D forest layout", () => {
     expect(young.dwellers[0].position[1]).toBeLessThan(grown.dwellers[0].position[1]);
   });
 
+  it("seats several cards along one branch, and lets the rest fly above it", () => {
+    const pick = cardPicker();
+    const flock = (["peacock-butterfly", "purple-emperor", "camberwell-beauty", "large-tortoiseshell", "peacock-butterfly", "purple-emperor"] as const).map((id) => pick.dweller(id, "top"));
+    const [one] = layoutForest([testTree("t1", pick.tree("oak"), { top: flock.slice(0, 1) })])[0].dwellers;
+    const all = layoutForest([testTree("t1", pick.tree("oak"), { top: flock })])[0].dwellers;
+    // Nobody makes room for a newcomer.
+    expect(all[0]).toEqual(one);
+    expect(all.map(({ aloft }) => aloft ?? false)).toEqual([false, false, false, true, true, true]);
+    all.slice(0, 3).forEach(({ position }) => expect(position[0]).toBe(0));
+    for (const [index, { position: [x, y, z] }] of all.entries()) {
+      all.slice(index + 1).forEach(({ position }) => expect(Math.hypot(position[0] - x, position[1] - y, position[2] - z)).toBeGreaterThan(0.25));
+    }
+  });
+
   it("puts birds on branches, bats in the air and mushrooms on the ground", () => {
     const pick = cardPicker();
     const tree = testTree("t1", pick.tree("oak"), {
