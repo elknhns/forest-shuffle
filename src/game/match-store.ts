@@ -52,7 +52,7 @@ type GameRow = {
   /** Whether the server has to play this turn. */
   bot_turn: boolean;
 };
-type SeatRow = { id: string; user_id: string | null; display_name: string };
+type SeatRow = { id: string; user_id: string | null; display_name: string; is_bot: boolean };
 
 export class PostgresMatchStore implements MatchStore {
   constructor(private readonly sql: Sql) {}
@@ -150,7 +150,7 @@ export class PostgresMatchStore implements MatchStore {
       }
 
       const seats = await findSeats(transaction, game.id);
-      const state = createGame(seats.map(({ id, display_name }) => ({ id, name: display_name })), randomInt);
+      const state = createGame(seats.map(({ id, display_name, is_bot }) => ({ id, name: display_name, isBot: is_bot })), randomInt);
       const host = seats.find(({ user_id }) => user_id === userId);
       if (!host) {
         throw new RuleError("The host must have a seat");
@@ -175,7 +175,9 @@ export class PostgresMatchStore implements MatchStore {
       if (!game.state) {
         throw new RuleError("This game has not started yet");
       }
-      if (game.state.version !== input.expectedVersion) {
+      // Several players may decide about their first cards at the same time, and none of them changes what the others see.
+      const choosesHand = input.action.type === "redraw" || input.action.type === "keep";
+      if (game.state.version !== input.expectedVersion && !choosesHand) {
         throw new StaleGameError("The game moved on. Look at the table again and retry.");
       }
 
@@ -194,7 +196,7 @@ function isOverdue(game: GameRow): boolean {
 const BOT_SECONDS = 1;
 
 export function isBotReady({ status, state, bot_turn, seconds_since }: Pick<GameRow, "status" | "state" | "bot_turn" | "seconds_since">): boolean {
-  return status === "active" && state !== null && bot_turn && seconds_since >= sceneSeconds(state) + BOT_SECONDS;
+  return status === "active" && state !== null && bot_turn && !state.choosing?.length && seconds_since >= sceneSeconds(state) + BOT_SECONDS;
 }
 
 /** A game never gets stuck on a bot: should it ever choose something impossible, its turn simply passes. */
@@ -232,7 +234,7 @@ async function lockGame(transaction: TransactionSql, inviteCode: string): Promis
 
 function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]> {
   return sql<SeatRow[]>`
-    SELECT id, user_id, display_name
+    SELECT id, user_id, display_name, is_bot
     FROM game_players
     WHERE game_id = ${gameId}
     ORDER BY seat
@@ -247,6 +249,9 @@ export function sceneSeconds(state: GameState): number {
   const news = (state.events ?? []).filter(({ version }) => version === state.version);
   return news.length === 0 ? 0 : NEWS_SECONDS + news.reduce((sum, event) => sum + sceneMs(event, false), 0) / 1000;
 }
+
+/** To decide about a first hand without a tree, also in games without a limit. */
+const CHOICE_SECONDS = 20;
 
 type TurnTime = { limit: number | null; left: number | null; active: boolean; turn: "first" | "same" | "next"; /** What there is to watch first. */ scenes: number };
 
@@ -267,11 +272,14 @@ async function saveGame(
   eventType: string,
   payload: GameState | GameAction | Record<string, never>
 ): Promise<number | null> {
-  const turn = game.state === null ? "first" : game.state.turn === state.turn ? "same" : "next";
+  const isChoosing = Boolean(state.choosing?.length);
+  /** The first turn begins once everybody has chosen. */
+  const begins = !isChoosing && Boolean(game.state?.choosing?.length);
+  const turn = game.state === null ? "first" : begins || game.state.turn !== state.turn ? "next" : "same";
   const nextId = state.players[state.currentPlayer].id;
   const [next] = await transaction<Array<{ is_bot: boolean }>>`SELECT is_bot FROM game_players WHERE id = ${nextId}`;
   // A bot is never late, however long nobody looks at the game.
-  const secondsLeft = secondsForTurn({ limit: next?.is_bot ? null : game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
+  const secondsLeft = secondsForTurn({ limit: isChoosing ? CHOICE_SECONDS : next?.is_bot ? null : game.turn_seconds, left: game.seconds_left, active: state.status === "active", turn, scenes: sceneSeconds(state) });
   await transaction`
     UPDATE games
     SET state = ${transaction.json(state)},

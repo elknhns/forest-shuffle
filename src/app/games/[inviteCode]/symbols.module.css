@@ -12,6 +12,6 @@
   .counts li { gap: 3px; padding: 1px 4px 1px 2px; }
 }
 /* A phone on its side has no height to spare. */
-@media (max-height: 520px) {
-  .counts { top: auto; bottom: 0; left: 18px; transform: translateY(100%); }
+@media (max-height: 560px) {
+  .counts { --size: 20px; position: static; flex: 0 0 auto; order: 1; gap: 0; padding: 2px; }
 }

@@ -1,18 +1,28 @@
-/* Both last as long as the scene they belong to: 3.4 seconds, and 6 for the blizzard once everybody has seen its card. */
-.announcement { position: fixed; z-index: 6; right: 16px; bottom: max(190px, 27vh); left: 16px; text-align: center; pointer-events: none; animation: passing 3.4s ease-in-out both; }
+/* Appears while its card lies open, and is gone before the scene goes on. */
+.announcement { position: fixed; z-index: 6; right: 16px; bottom: max(190px, 27vh); left: 16px; text-align: center; pointer-events: none; animation: passing 2.4s ease-in-out both; }
 .announcement p { margin: 0; font-size: clamp(2.6rem, 8vmin, 4.4rem); text-shadow: 0 0 18px #fff, 0 0 6px #fff, 0 0 40px #fff; }
-@keyframes passing { 0%, 22% { opacity: 0; transform: translateY(8px); } 45%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+/* On a phone held sideways the cards need the middle. */
+@media (max-height: 480px) {
+  .announcement { bottom: 34px; }
+}
+@keyframes passing { 0% { opacity: 0; transform: translateY(8px); } 18%, 76% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
-/* Above everything, dialogs included. */
-.blizzard { position: fixed; z-index: 450; inset: 0; display: grid; place-content: center; overflow: hidden; background: linear-gradient(#e4ecf1, #f3f7f9); text-align: center; animation: storm 6s linear var(--after, 0ms) both; }
-.blizzard p { margin: 0; padding: 0 16px; font-size: clamp(3.6rem, 13vmin, 7rem); animation: here 6s ease-in-out var(--after, 0ms) both; }
-/* White within 1.4 seconds, silent for one more, and gone at the end. */
-@keyframes storm { 0% { opacity: 0; } 23%, 86% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes here { 0%, 40% { opacity: 0; } 63%, 86% { opacity: 1; } 100% { opacity: 0; } }
-.blizzard i { position: absolute; top: var(--top); left: 100%; width: var(--long); height: var(--thick); border-radius: 9px; background: linear-gradient(90deg, transparent, var(--shade)); animation: gale var(--for) linear var(--since) infinite; }
-@keyframes gale { from { transform: rotate(-9deg) translateX(0); } to { transform: rotate(-9deg) translateX(calc(-125vw - 40vmax)); } }
+/* Above everything, dialogs included. Its pictures are drawn in step with the forest. */
+.storm { position: fixed; z-index: 450; inset: 0; display: grid; place-content: center; overflow: hidden; }
+.storm canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.storm p {
+  --bare: 0;
+  --edge: calc(130% - var(--bare) * 160%);
+  position: relative;
+  margin: 0;
+  padding: 8px 20px;
+  font-size: clamp(3.6rem, 13vmin, 7rem);
+  text-align: center;
+  mask-image: linear-gradient(90deg, transparent var(--edge), #000 calc(var(--edge) + 30%));
+}
 
-/* With less motion both simply fade, within the shorter scene. */
-.announcement[data-still="true"], .blizzard[data-still="true"] { animation: fade 1.5s ease both; }
-.blizzard[data-still="true"] p { animation: none; }
+/* With less motion the last one simply fades, within its shorter scene. */
+.blizzard { position: fixed; z-index: 450; inset: 0; display: grid; place-content: center; background: linear-gradient(#e4ecf1, #f3f7f9); text-align: center; }
+.blizzard p { margin: 0; padding: 0 16px; font-size: clamp(3.6rem, 13vmin, 7rem); }
+.announcement[data-still="true"], .blizzard { animation: fade 1.5s ease both; }
 @keyframes fade { 0%, 100% { opacity: 0; } 25%, 75% { opacity: 1; } }

@@ -1,0 +1,26 @@
+.splash { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; overflow: hidden; pointer-events: none; }
+.splash i {
+  position: absolute;
+  top: 18%;
+  left: -30%;
+  width: 160%;
+  height: 50%;
+  background:
+    radial-gradient(closest-side, rgb(255 255 255 / .85), transparent) 0 20% / 46% 80% no-repeat,
+    radial-gradient(closest-side, rgb(250 253 255 / .9), transparent) 35% 60% / 52% 90% no-repeat,
+    radial-gradient(closest-side, rgb(255 255 255 / .85), transparent) 72% 25% / 48% 85% no-repeat,
+    radial-gradient(closest-side, rgb(248 252 254 / .9), transparent) 100% 70% / 44% 75% no-repeat;
+  animation: drift 1.7s ease-in-out both;
+}
+.splash i + i { --side: 1; top: 24%; }
+.splash p { position: relative; margin: 0 0 14vh; font-size: clamp(4.4rem, 17vmin, 8rem); line-height: 1; text-shadow: 0 0 18px #fff, 0 0 8px #fff; animation: say 1.7s ease-out both; }
+.splash[data-extra="true"] p { color: #1f7a4d; }
+@keyframes drift { 0% { opacity: 0; transform: translateX(calc(var(--side, -1) * 28%)); } 25%, 66% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(var(--side, -1) * -14%)); } }
+@keyframes say { 0%, 8% { opacity: 0; transform: scale(.86); } 28%, 64% { opacity: 1; } 84%, 100% { opacity: 0; transform: scale(1); } }
+
+.line { position: fixed; z-index: 5; top: 38%; left: 50%; width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; pointer-events: none; transform: translateX(-50%); animation: tell 2.2s ease both; }
+@keyframes tell { 0%, 100% { opacity: 0; } 15%, 80% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .splash i { animation-name: tell; }
+  .splash p { animation-name: tell; }
+}

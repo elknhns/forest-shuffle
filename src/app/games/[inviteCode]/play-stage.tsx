@@ -37,8 +37,9 @@ export function PlayStage({ cardId, options, fitting, chosen, payment, aside, mo
   const halves = card.kind === "split" ? options.filter(({ as }) => as !== "sapling") : [];
   const open = fitting.filter(({ as }) => as !== "sapling");
   const playable = chosen && !flipped ? [chosen.as] : open.map(({ as }) => as);
+  const paying = chosen !== null && chosen.cost > 0 && !chosen.blocked && !aside;
   return (
-    <section aria-label="Play a card" className={styles.stage} data-aside={aside} data-stage="">
+    <section aria-label="Play a card" className={styles.stage} data-aside={aside} data-paying={paying} data-stage="">
       <div className={styles.card} data-card={cardId} data-flipped={flipped}>
         <div className={styles.turning}>
           <div className={styles.front} inert={flipped}>
@@ -62,7 +63,7 @@ export function PlayStage({ cardId, options, fitting, chosen, payment, aside, mo
         </div>
       </div>
       <Info chosen={chosen} movable={movable} open={open} options={options} payment={payment} worth={worth} />
-      {chosen && chosen.cost > 0 && !aside ? <PaymentZone onTakeBack={onTakeBack} option={chosen} over={over} payment={payment} /> : null}
+      {paying ? <PaymentZone onTakeBack={onTakeBack} option={chosen} over={over} payment={payment} /> : null}
     </section>
   );
 }

@@ -1,10 +1,10 @@
 import { describe as suite, expect, it } from "vitest";
 
-import { applyAction, createGame } from "../../../game/engine/engine";
+import { applyAction } from "../../../game/engine/engine";
 import type { EventView } from "../../../game/engine/events";
-import { cardPicker, seededRandom, someAction, testGame, testTree } from "../../../game/engine/testing";
+import { cardPicker, seededRandom, someAction, startedGame, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame, type GameView } from "../../../game/engine/view";
-import { landingMs, sceneMs, TENSE } from "../../../game/scene-time";
+import { beatsOf, landingMs, leavesAt, openingsOf, sceneMs, TURN, WINTER } from "../../../game/scene-time";
 import { describe, queueFor, viewBefore } from "./moments";
 
 const pick = cardPicker();
@@ -78,6 +78,25 @@ suite("the game before a moment", () => {
     expect(viewBefore(view, [winter(9, 2)]).winterCards).toBe(1);
   });
 
+  it("goes back to before the winter cards that came between others", () => {
+    const now = { ...view, winterCards: 2, deckCount: 40 };
+    const shown = viewBefore(now, [event(9, { type: "draw", cause: "turn", cards: [{ cardId: null, from: "deck" }], winters: [{ slot: 0, stage: 1 }, { slot: 0, stage: 2 }] })]);
+    expect(shown).toMatchObject({ winterCards: 0, deckCount: 43 });
+  });
+
+  it("starts with empty hands, and keeps the old cards until they are swapped", () => {
+    const now = { ...view, hand: [oak] };
+    const deal = event(1, { type: "deal", hands: [{ playerId: "ana", cards: [birch] }, { playerId: "budi", cards: [null] }] });
+    const swap = event(2, { type: "redraw", old: [birch], cards: [oak] }, "ana");
+    expect(viewBefore(now, [deal, swap]).hand).toEqual([]);
+    expect(viewBefore(now, [swap]).hand).toEqual([birch]);
+  });
+
+  it("does not let the log tell how it ends", () => {
+    const now = { ...view, log: [{ version: 8, playerId: "budi", text: "before" }, { version: 9, playerId: "budi", text: "revealed winter card 3 of 3" }] };
+    expect(viewBefore(now, [draw(9)]).log.map(({ text }) => text)).toEqual(["before"]);
+  });
+
   it("keeps the game going, with the points from before", () => {
     const over = { ...view, status: "finished" as const };
     const shown = viewBefore(over, [winter(9, 3)], { ...view, players: view.players.map((player) => ({ ...player, score: { total: 1, groups: null } })) });
@@ -113,14 +132,11 @@ suite("the game before a moment", () => {
 
   it.each([1, 2, 3])("agrees with the game itself in a whole game (%i)", (seed) => {
     const random = seededRandom(seed);
-    let game = createGame(["ana", "budi", "citra"].map((id) => ({ id, name: id })), random);
+    let game = startedGame(["ana", "budi", "citra"].map((id) => ({ id, name: id })), random);
     const kinds = new Set<string>();
     for (let move = 0; move < 400; move += 1) {
       const before = game;
       game = applyAction(before, before.players[before.currentPlayer].id, someAction(before, random));
-      if (game.status === "finished") {
-        break;
-      }
       for (const viewer of ["ana", "budi"]) {
         const [then, now] = [viewGame(before, viewer), viewGame(game, viewer)];
         const waiting = queueFor(now, then.version).flatMap(({ events }) => events);
@@ -134,9 +150,12 @@ suite("the game before a moment", () => {
         // Nothing that is still in the air is in the hand already.
         expect(shown.hand.filter((cardId) => !then.hand.includes(cardId))).toEqual([]);
       }
+      if (game.status === "finished") {
+        break;
+      }
     }
-    expect([...kinds].sort()).toEqual(expect.arrayContaining(["clear", "draw", "pay", "plant", "reveal", "winter"]));
-  });
+    expect([...kinds].sort()).toEqual(expect.arrayContaining(["clear", "draw", "pay", "plant", "reveal"]));
+  }, 30_000);
 });
 
 suite("the words for a moment", () => {
@@ -152,19 +171,42 @@ suite("the words for a moment", () => {
 
   it("says when time ran out, and nothing about a hidden card", () => {
     expect(describe(draw(9, "budi", "time"), base)).toBe(`Time is up. ${name} takes 1 card from the deck`);
-    expect(describe(event(9, { type: "reveal", cardId: oak }), base)).toBe("Oak joins the clearing from the deck");
+    expect(describe(event(9, { type: "reveal", cardId: oak }), base)).toBe(`${name} turns over a card for the clearing`);
     expect(describe(event(9, { type: "clear", cards: [oak, birch] }), base)).toBe("The clearing is full, so its 2 cards leave the game");
   });
 
-  it("gives no hint while a card may be the last winter, and takes its time", () => {
-    const tense = (cards: number, more: object = {}) => event(9, { type: "draw", cause: "turn", tense: true, cards: Array.from({ length: cards }, () => ({ cardId: null, from: "deck" as const })), ...more });
-    const twoCards = `${name} turns over 2 cards from the deck`;
-    expect(describe(tense(2), base)).toBe(twoCards);
-    expect(describe(tense(1, { waiting: 1 }), base)).toBe(twoCards);
-    expect(describe(event(9, { type: "winter", stage: 3, waiting: 1 }), base)).toBe(twoCards);
-    expect(sceneMs(tense(1), false) - sceneMs(draw(9), false)).toBe(TENSE.trembleMs + TENSE.flipMs);
-    const step = (cards: number) => sceneMs(tense(cards), false) - sceneMs(tense(cards - 1), false);
-    expect(step(4)).toBeLessThan(step(3));
+  /** A draw of `cards` from the deck, as it is told to others. */
+  const turned = (cards: number, more: object = {}) => event(9, { type: "draw", cause: "turn", cards: Array.from({ length: cards }, () => ({ cardId: null, from: "deck" as const })), ...more });
+
+  it("says the same whatever comes, so that nobody can tell", () => {
+    const four = `${name} takes 4 cards from the deck`;
+    expect(describe(turned(4), base)).toBe(four);
+    expect(describe(turned(4, { winters: [{ slot: 1, stage: 2 }] }), base)).toBe(four);
+    expect(describe(turned(1, { slots: 4, winters: [{ slot: 1, stage: 3 }], tense: [1] }), base)).toBe(four);
+    expect(openingsOf(turned(4))[0].at).toBe(openingsOf(turned(1, { slots: 4, winters: [{ slot: 1, stage: 3 }] }))[0].at);
+  });
+
+  it("turns the cards over one after the other, and winter cards in between", () => {
+    const openings = openingsOf(turned(3, { winters: [{ slot: 1, stage: 1 }], tense: [2] }));
+    expect(openings.map(({ slot, winter: stage }) => [slot, stage])).toEqual([[0, null], [1, 1], [1, null], [2, null]]);
+    openings.slice(1).forEach((opening, index) => expect(opening.at).toBeGreaterThanOrEqual(openings[index].overAt));
+    // The replacement leaves the deck once the winter card is gone.
+    expect(openings[2].comesAt).toBe(openings[1].openAt + WINTER.seenMs + WINTER.fadeMs);
+    expect(openings[2].flipAt - openings[2].at).toBe(TURN.trembleMs);
+  });
+
+  it("hides everything while a card trembles, and brings it back unless it was the last winter", () => {
+    expect(beatsOf(turned(2), false).some(({ suspense }) => suspense)).toBe(false);
+    expect(beatsOf(turned(2, { tense: [1] }), false).map(({ suspense }) => suspense)).toEqual([false, true, false]);
+    const last = turned(0, { slots: 2, winters: [{ slot: 0, stage: 3 }], tense: [0] });
+    expect(beatsOf(last, false).map(({ suspense }) => suspense)).toEqual([true]);
+    expect(sceneMs(last, false)).toBe(leavesAt(last));
+  });
+
+  it("still shows a game that was saved before cards were turned over one by one", () => {
+    const old = { ...turned(1), tense: true, waiting: 1 } as unknown as EventView;
+    expect(openingsOf(old)).toMatchObject([{ slot: 0, tense: false }]);
+    expect(sceneMs(old, false)).toBeGreaterThan(0);
   });
 
   it("gives the storm the most time, and less to whoever wants no motion", () => {

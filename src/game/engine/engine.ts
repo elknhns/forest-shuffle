@@ -1,7 +1,8 @@
 import { baseCards, cardFace, earnsBonus, getCard, getSpecies, sides, winterCardIds, type Ability, type Card, type Side, type Tag } from "./cards";
-import { record, type DrawCause, type DrawnCard } from "./events";
+import { record, type DrawCause, type DrawnCard, type Turned } from "./events";
 import { canOccupy, countSpecies, countTag, dwellersIn, hasTag } from "./forest";
 import { openSpots, spotsOf } from "./forest-spots";
+import { seededRandom } from "./random";
 import {
   CLEARING_LIMIT,
   HAND_LIMIT,
@@ -21,7 +22,8 @@ export type RandomInt = (limit: number) => number;
 const LOG_LENGTH = 80;
 const removedCards: Record<number, number> = { 2: 30, 3: 20, 4: 10, 5: 0 };
 
-export function createGame(seats: Array<{ id: string; name: string }>, random: RandomInt): GameState {
+/** Bots never look at a hand without a tree for long: they swap it at once. */
+export function createGame(seats: Array<{ id: string; name: string; isBot?: boolean }>, random: RandomInt): GameState {
   const removed = removedCards[seats.length];
   if (removed === undefined) {
     throw new RuleError("Forest Shuffle needs 2 to 5 players");
@@ -46,7 +48,39 @@ export function createGame(seats: Array<{ id: string; name: string }>, random: R
     log: []
   };
   log(state, "starts the game");
+  record(state, { type: "deal", hands: state.players.map(({ id, hand }) => ({ playerId: id, cards: [...hand] })) });
+  for (const player of state.players.filter(({ hand }) => !hasTree(hand))) {
+    if (seats.some(({ id, isBot }) => isBot && id === player.id)) {
+      redraw(state, player);
+    } else {
+      state.choosing = [...(state.choosing ?? []), player.id];
+    }
+  }
   return state;
+}
+
+const hasTree = (hand: string[]) => hand.some((cardId) => getCard(cardId).kind === "tree");
+
+/** The old cards leave the game. The first cards of the deck are never winter cards. */
+function redraw(state: GameState, player: GamePlayer): void {
+  const old = player.hand;
+  player.hand = state.deck.splice(0, STARTING_HAND);
+  record(state, { type: "redraw", old, cards: [...player.hand] }, player.id);
+  log(state, "had no tree and drew 6 new cards", player);
+}
+
+/** Once, before the first turn. All players without a tree decide at the same time. */
+function chooseHand(state: GameState, playerId: string, swaps: boolean): void {
+  const player = state.players.find(({ id }) => id === playerId);
+  if (!player || !state.choosing?.includes(playerId)) {
+    throw new RuleError("You cannot change your first cards any more");
+  }
+  state.choosing = state.choosing.filter((id) => id !== playerId);
+  if (swaps) {
+    redraw(state, player);
+  } else {
+    log(state, "kept a hand without a tree", player);
+  }
 }
 
 /** The lower third holds the winter cards: one on top of it, two shuffled in. */
@@ -71,12 +105,21 @@ export function applyAction(previous: GameState, playerId: string, action: GameA
   if (previous.status === "finished") {
     throw new RuleError("This game is over");
   }
-  if (previous.players[previous.currentPlayer].id !== playerId) {
+  const choosesHand = action.type === "redraw" || action.type === "keep";
+  if (!choosesHand && previous.choosing?.length) {
+    throw new RuleError("Wait until everybody has chosen their first cards");
+  }
+  if (!choosesHand && previous.players[previous.currentPlayer].id !== playerId) {
     throw new RuleError("It is not your turn");
   }
 
   const state = structuredClone(previous);
   state.version += 1;
+
+  if (action.type === "redraw" || action.type === "keep") {
+    chooseHand(state, playerId, action.type === "redraw");
+    return state;
+  }
 
   if (action.type === "draw") {
     drawAction(state, action);
@@ -106,6 +149,11 @@ export function runOutOfTime(previous: GameState): GameState {
 
   const state = structuredClone(previous);
   state.version += 1;
+  if (state.choosing?.length) {
+    // Whoever did not choose keeps their cards, and the first turn begins.
+    [...state.choosing].forEach((playerId) => chooseHand(state, playerId, false));
+    return state;
+  }
   log(state, "ran out of time");
 
   if (state.steps.length === 0) {
@@ -129,8 +177,8 @@ function currentPlayer(state: GameState): GamePlayer {
   return state.players[state.currentPlayer];
 }
 
-function log(state: GameState, text: string): void {
-  state.log = [...state.log, { version: state.version, playerId: currentPlayer(state).id, text }].slice(-LOG_LENGTH);
+function log(state: GameState, text: string, { id }: GamePlayer = currentPlayer(state)): void {
+  state.log = [...state.log, { version: state.version, playerId: id, text }].slice(-LOG_LENGTH);
 }
 
 function removeFrom(cards: string[], cardId: string, message: string): void {
@@ -178,36 +226,54 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
   }
 }
 
-/** From the second winter card on, any card may be the one that ends the game. */
-const tension = ({ winterCards }: GameState): { tense?: true } => (winterCards === winterCardIds.length - 1 ? { tense: true } : {});
-
-/** `wanted` cards were still to be drawn, but the deck may hold fewer. */
-const waitingFor = (state: GameState, wanted: number): { waiting?: number } => {
-  const waiting = tension(state).tense ? Math.min(wanted, state.deck.length) : 0;
-  return waiting > 0 ? { waiting } : {};
-};
+const LAST_WINTER = winterCardIds.length;
+/** Once two winter cards are out, at least one card in this many keeps everybody waiting, and some more by chance. */
+const SUSPENSE = { every: 4, percent: 30 };
 
 /**
- * Takes the top card. Winter cards are set aside and replaced; the third one ends the game. `onWinter` runs before each of them counts,
- * and `after` is how many cards were to be drawn after this one.
+ * Whether everybody has to wait for this card, because it may be the one that ends the game. The one that does always lets them wait.
+ * It is the same for everybody and follows from the deck, which nobody knows, so a game can still be played again move by move.
  */
-function takeTopCard(state: GameState, onWinter?: () => void, after = 0): string | null {
-  for (;;) {
+function isTense(state: GameState, cardId: string): boolean {
+  if (state.winterCards < LAST_WINTER - 1) {
+    return false;
+  }
+  const calm = state.calm ?? 0;
+  const seed = [...state.deck, state.version].join().split("").reduce((hash, sign) => (Math.imul(hash, 31) + sign.charCodeAt(0)) | 0, 7);
+  const tense = getCard(cardId).kind === "winter" || calm >= SUSPENSE.every - 1 || seededRandom(seed)(100) < SUSPENSE.percent;
+  state.calm = tense ? 0 : calm + 1;
+  return tense;
+}
+
+/** Only what there is to tell. */
+const told = ({ winters, tense }: Required<Turned>): Turned => ({ ...(winters.length > 0 ? { winters } : {}), ...(tense.length > 0 ? { tense } : {}) });
+
+/** The third winter card brings the storm, after everybody has seen it. */
+function storm(state: GameState): void {
+  if (state.status === "finished" && state.winterCards === LAST_WINTER) {
+    record(state, { type: "winter", stage: LAST_WINTER });
+  }
+}
+
+/** Takes the top card for a `slot`. Winter cards are set aside and replaced; the third one ends the game. `turn` counts all cards turned over before. */
+function takeTopCard(state: GameState, turned: Required<Turned>, { slot, turn }: { slot: number; turn: number }): string | null {
+  for (let next = turn; ; next += 1) {
     const cardId = state.deck.shift();
     if (cardId === undefined) {
       finishGame(state);
       return null;
     }
+    if (isTense(state, cardId)) {
+      turned.tense.push(next);
+    }
     if (getCard(cardId).kind !== "winter") {
       return cardId;
     }
 
-    onWinter?.();
-    const waiting = waitingFor(state, after);
     state.winterCards += 1;
     log(state, `revealed winter card ${state.winterCards} of 3`);
-    record(state, { type: "winter", stage: state.winterCards, ...waiting });
-    if (state.winterCards === winterCardIds.length) {
+    turned.winters.push({ slot, stage: state.winterCards });
+    if (state.winterCards === LAST_WINTER) {
       finishGame(state);
       return null;
     }
@@ -222,31 +288,29 @@ function finishGame(state: GameState): void {
   delete state.drawn;
 }
 
-/** Draws for the current player and lets everybody watch it, together with what they had `taken` before. */
+/** Draws for the current player and lets everybody watch it as one scene, together with what they had `taken` before. */
 function takeFromDeck(state: GameState, count: number, cause: DrawCause, taken: DrawnCard[] = []): void {
   const player = currentPlayer(state);
+  const wanted = Math.min(count, HAND_LIMIT - player.hand.length);
+  const cards = [...taken];
+  const turned: Required<Turned> = { winters: [], tense: [] };
   let drawn = 0;
-  let unseen = [...taken];
-  // What came before a winter card is watched before it, also when that card ends the game.
-  const show = (waiting: { waiting?: number } = {}) => {
-    if (unseen.length > 0) {
-      const isTense = waiting.waiting !== undefined || unseen.some(({ from }) => from === "deck");
-      record(state, { type: "draw", cause, cards: unseen, ...(isTense ? tension(state) : {}), ...waiting });
-      unseen = [];
-    }
-  };
-  while (drawn < count && player.hand.length < HAND_LIMIT) {
-    // The winter card itself has left the deck by now, but it is one of those everybody waits for.
-    const left = Math.min(count - drawn, HAND_LIMIT - player.hand.length);
-    const cardId = takeTopCard(state, () => show(tension(state).tense ? { waiting: 1 + (waitingFor(state, left - 1).waiting ?? 0) } : {}), left - 1);
+  while (drawn < wanted) {
+    const cardId = takeTopCard(state, turned, { slot: cards.length, turn: drawn + turned.winters.length });
     if (cardId === null) {
       break;
     }
     player.hand.push(cardId);
-    unseen.push({ cardId, from: "deck" });
+    cards.push({ cardId, from: "deck" });
     drawn += 1;
   }
-  show();
+  const isOver = state.status === "finished" && state.winterCards === LAST_WINTER;
+  if (cards.length > 0 || turned.winters.length > 0) {
+    // The last winter card has left the deck by now, but it takes the place of one of those everybody waits for.
+    const slots = taken.length + Math.min(wanted, drawn + 1 + state.deck.length);
+    record(state, { type: "draw", cause, cards, ...(isOver ? { slots } : {}), ...told(turned) });
+  }
+  storm(state);
   if (drawn > 0) {
     log(state, `drew ${drawn} card${drawn === 1 ? "" : "s"} from the deck`);
   }
@@ -404,11 +468,15 @@ function resolveSteps(state: GameState): void {
 
     state.steps.shift();
     if (step.type === "reveal") {
-      const cardId = takeTopCard(state);
+      const turned: Required<Turned> = { winters: [], tense: [] };
+      const cardId = takeTopCard(state, turned, { slot: 0, turn: 0 });
       if (cardId !== null) {
         state.clearing.push(cardId);
-        record(state, { type: "reveal", cardId, ...tension(state) });
       }
+      if (cardId !== null || turned.winters.length > 0) {
+        record(state, { type: "reveal", cardId, ...told(turned) });
+      }
+      storm(state);
     } else if (step.type === "play") {
       state.steps.unshift(...step.deferred);
     } else if (step.type === "ability") {

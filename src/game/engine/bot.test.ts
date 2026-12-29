@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { chooseAction } from "./bot";
-import { applyAction, createGame } from "./engine";
+import { applyAction } from "./engine";
 import type { GameState } from "./state";
-import { cardPicker, seededRandom, someAction, testGame, testTree } from "./testing";
+import { cardPicker, seededRandom, someAction, startedGame, testGame, testTree } from "./testing";
 import { viewGame } from "./view";
 
 const choose = (game: GameState) => chooseAction(viewGame(game, game.players[game.currentPlayer].id));
@@ -11,7 +11,7 @@ const choose = (game: GameState) => chooseAction(viewGame(game, game.players[gam
 /** Plays a whole game; the first `bots` seats think, the others do anything that is allowed. */
 function play(players: number, bots: number, seed: number): number[] {
   const random = seededRandom(seed);
-  let game = createGame(Array.from({ length: players }, (_, seat) => ({ id: `p${seat}`, name: `P${seat}` })), random);
+  let game = startedGame(Array.from({ length: players }, (_, seat) => ({ id: `p${seat}`, name: `P${seat}` })), random);
   for (let moves = 0; game.status === "active"; moves += 1) {
     if (moves > 2000) {
       throw new Error("This game never ends");

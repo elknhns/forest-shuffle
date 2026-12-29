@@ -108,6 +108,14 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
       halo.renderOrder = (order ?? 0) - 1;
       halo.material.depthTest = order === null;
     },
+    /** From 1, as it is, to 0, gone. */
+    fade(opacity: number) {
+      for (const { material } of [front, back]) {
+        material.opacity = opacity;
+        // What is transparent by itself stays cut away, at any strength.
+        material.alphaTest = 0.5 * Math.max(0.01, opacity);
+      }
+    },
     dispose() {
       front.material.dispose();
       back.material.dispose();

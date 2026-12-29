@@ -18,7 +18,7 @@
 @media (max-width: 700px) {
   .header :global(.site-header) { flex-wrap: nowrap; padding: 6px 14px; }
   .header { padding-right: 14px; }
-  .rate { right: 10px; bottom: auto; top: 96px; }
+  .rate { right: 10px; bottom: auto; top: 122px; }
   .header :global(.site-links) { flex-wrap: nowrap; gap: 4px 12px; font-size: .88rem; white-space: nowrap; }
   .header :global(.brand) { font-size: 1.5rem; white-space: nowrap; }
   .header :global(.who) { display: none; }

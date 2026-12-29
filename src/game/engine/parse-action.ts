@@ -25,8 +25,8 @@ export function parseAction(value: unknown): GameAction {
     if (input.type === "raccoon" && isCardList(input.cardIds)) {
       return { type: "raccoon", cardIds: input.cardIds };
     }
-    if (input.type === "done") {
-      return { type: "done" };
+    if (input.type === "done" || input.type === "redraw" || input.type === "keep") {
+      return { type: input.type };
     }
   }
   throw new RuleError("That move is not valid");

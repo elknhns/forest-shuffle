@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { applyAction, createGame } from "./engine";
+import { applyAction } from "./engine";
 import { playOptions } from "./options";
 import { RuleError, type GameAction, type GameState } from "./state";
-import { cardPicker, seededRandom, testGame, testTree } from "./testing";
+import { cardPicker, seededRandom, startedGame, testGame, testTree } from "./testing";
 import { viewGame } from "./view";
 
 describe("play options", () => {
@@ -31,7 +31,7 @@ describe("play options", () => {
   it("agrees with the engine throughout complete games", () => {
     for (let seed = 1; seed <= 15; seed += 1) {
       const random = seededRandom(seed);
-      let state = createGame([{ id: "a", name: "A" }, { id: "b", name: "B" }], random);
+      let state = startedGame([{ id: "a", name: "A" }, { id: "b", name: "B" }], random);
 
       while (state.status === "active") {
         const playerId = state.players[state.currentPlayer].id;
@@ -60,7 +60,7 @@ describe("play options", () => {
         } else if (view.pending?.type === "play") {
           next.push(applyAction(state, playerId, { type: "done" }));
         } else if (view.hand.length < 10) {
-          next.push(applyAction(state, playerId, { type: "draw", from: ["deck", "deck"].slice(view.hand.length - 10) }));
+          next.push(applyAction(state, playerId, { type: "draw", from: ["deck"] }));
         }
         state = next[random(next.length)];
       }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
-import { landingMs, sceneMs } from "../../../game/scene-time";
+import { beatsOf, landingMs, sceneMs } from "../../../game/scene-time";
 import { queueFor, scoreBefore, viewBefore, type Moment } from "./moments";
 
 /** A world that does not answer holds the game up for no longer than this. */
@@ -22,6 +22,9 @@ type Progress = {
   /** Something was watched and the viewer has not turned away since. */
   attending: boolean;
 };
+/** What goes on around the cards of a scene: whether everything holds its breath, and which winter card has just been turned over. */
+export type Mood = { suspense: boolean; winter: number | null };
+const quiet: Mood = { suspense: false, winter: null };
 type MomentOptions = {
   /** False while nobody can see the world yet. */
   ready: boolean;
@@ -40,8 +43,9 @@ type MomentOptions = {
 const isAwaited = (view: GameView | null) => view?.status === "active" && view.pending?.type === "draw-second" && view.currentPlayerId !== view.viewerId;
 
 /** Lets everybody watch the moves one after another. `shown` is the game up to what has been watched. */
-export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, linger, done }: MomentOptions): { shown: View; watching: EventView | null; /** Until the last scene of a row is over, also between two of them. */ playing: boolean; /** The viewer does not wait for what comes next. */ leave: () => void } {
+export function useMoments<View extends GameView | null>(view: View, { ready, still, skipsPast = false, play, linger, done }: MomentOptions): { shown: View; watching: EventView | null; /** Until the last scene of a row is over, also between two of them. */ playing: boolean; /** Something is watched or about to be. */ busy: boolean; mood: Mood; /** The viewer does not wait for what comes next. */ leave: () => void } {
   const [{ seen, current, landed, settled, attending }, setProgress] = useState<Progress>({ seen: null, current: null, landed: null, settled: null, attending: false });
+  const [mood, setMood] = useState(quiet);
   const queue = useMemo(() => (view && !(skipsPast && seen === null && !current) ? queueFor(view, current ? current.moment.version : seen) : []), [current, seen, skipsPast, view]);
   const event = current?.moment.events[current.index] ?? null;
   const calls = useRef({ play, linger, done, view });
@@ -98,11 +102,15 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     };
     const landing = setTimeout(() => setProgress((known) => ({ ...known, landed: event.id })), landingMs(event, still));
     const guard = setTimeout(end, ms + GRACE_MS);
+    setMood(quiet);
+    const beats = beatsOf(event, still).map(({ at, ...change }) => setTimeout(() => setMood((known) => ({ ...known, ...change })), at));
     calls.current.play(event, ms).then(end, end);
     return () => {
       over = true;
       clearTimeout(landing);
       clearTimeout(guard);
+      beats.forEach(clearTimeout);
+      setMood(quiet);
     };
     // The same event comes again with every new view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -132,8 +140,10 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     const waiting = [...rest, ...queue.flatMap(({ events }) => events)];
     const before = viewBefore(view, waiting, settled ?? undefined, event?.id);
     // The points and the end of the game wait for the very last scene.
-    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : before;
-  }, [current, event?.id, landed, queue, settled, view]) as View;
+    // Snow falls as soon as its card is open.
+    const winterCards = Math.max(before.winterCards, mood.winter ?? 0);
+    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : winterCards === before.winterCards ? before : { ...before, winterCards };
+  }, [current, event?.id, landed, mood.winter, queue, settled, view]) as View;
 
-  return { shown, watching: event, playing, leave };
+  return { shown, watching: event, playing, busy, mood, leave };
 }

@@ -44,22 +44,47 @@
 .empty { display: grid; place-content: center; border: 2px dashed currentColor; font-size: 1.6rem; }
 
 /* While a tree is to be pressed, the card waits in small below the names. */
-.stage[data-aside="true"] { flex-direction: row; justify-content: center; bottom: auto; height: 104px; }
-.stage[data-aside="true"] .card { flex: 0 0 auto; height: 100%; }
-.stage[data-aside="true"] .info { text-align: left; }
+.stage[data-aside="true"] { flex-direction: row; align-items: flex-start; justify-content: center; bottom: auto; }
+.stage[data-aside="true"] .card { flex: 0 0 auto; height: 104px; }
+.stage[data-aside="true"] .info { flex: 0 1 auto; min-width: 0; text-align: left; }
 
 @media (max-width: 760px) {
   .stage { gap: 8px; }
   .info { padding: 7px 14px 8px; }
   .info h2 { font-size: 1.1rem; }
+  .bonus { gap: 9px; padding: 6px 9px; }
+  .leaves { --size: 24px; gap: 6px; }
+}
+/* An upright phone has no height for all three below each other while the hand is up: the card stands beside what it is. */
+@media (max-width: 760px) and (min-height: 561px) {
+  .stage[data-paying="true"] { display: grid; grid-template: "card info" auto "zone zone" auto / auto minmax(0, auto); align-content: center; justify-content: center; }
+  .stage[data-paying="true"] .card { grid-area: card; align-self: center; justify-self: end; height: clamp(96px, 17dvh, 150px); }
+  .stage[data-paying="true"] .info { grid-area: info; align-self: center; justify-self: start; min-width: 0; text-align: left; }
+  .stage[data-paying="true"] .bonus { justify-content: start; }
+  .zone { --slot: min(68px, (100vw - 72px) / var(--count) - 10px, 7.4dvh); grid-area: zone; justify-self: center; gap: 6px; padding: 7px 14px 9px; }
+}
+/* On a low one the payment takes one row, which also says what the card costs. */
+@media (max-width: 760px) and (min-height: 561px) and (max-height: 700px) {
+  .zone { --slot: min(40px, (100vw - 172px) / var(--count) - 6px); grid-template-columns: auto auto; align-items: center; gap: 12px; padding-block: 5px 6px; }
+  .zone p { max-width: 104px; line-height: 1.2; text-align: center; }
+  .slots { gap: 6px; }
+  .stage[data-paying="true"] { gap: 6px; }
+  .stage[data-paying="true"] .info { padding: 5px 10px 6px; line-height: 1.15; }
+  .stage[data-paying="true"] .info h2 + p { display: none; }
+  .stage[data-paying="true"] .worth, .stage[data-paying="true"] .bonus { margin-top: 4px !important; padding: 3px 8px; font-size: .82rem; }
 }
 /* A phone on its side has room for one row only: the card, what it is, and the payment. */
 @media (max-height: 560px) {
   .stage { display: grid; grid-template: "card info zone" auto / auto auto auto; align-content: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); }
   .stage .card { grid-area: card; align-self: center; height: min(200px, 100dvh - var(--cover-top, 50px) - var(--cover-bottom, 120px) - 24px); }
-  .info { grid-area: info; align-self: center; max-width: 250px; }
-  .zone { --slot: 38px; grid-area: zone; align-self: center; min-width: 0; padding: 8px 12px; }
-  .zone p { max-width: 200px; text-align: center; }
+  .info { grid-area: info; align-self: center; max-width: 330px; padding: 4px 12px 5px; line-height: 1.15; }
+  .worth { margin-top: 4px !important; padding: 3px 10px; font-size: .82rem; }
+  .bonus { margin-top: 4px; padding: 3px 9px; font-size: .82rem; }
+  .leaves { --size: 22px; gap: 5px; }
+  .zone { --slot: 38px; grid-area: zone; align-self: center; gap: 5px; min-width: 0; padding: 5px 10px 7px; }
+  .zone p { max-width: 170px; line-height: 1.2; text-align: center; }
+  .stage[data-aside="true"] { display: flex; }
+  .stage[data-aside="true"] .card { height: 84px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .turning { transition: none; }

@@ -26,7 +26,7 @@ beforeAll(() => {
     value: vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   });
 });
-const world = { show: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), pick: vi.fn(), graphics: vi.fn(), linger: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), bloom: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
+const world = { show: vi.fn(), leave: vi.fn(), table: vi.fn(), frame: vi.fn(), lookDown: vi.fn(), markSpots: vi.fn(), pick: vi.fn(), graphics: vi.fn(), linger: vi.fn(), endWatch: vi.fn(), winter: vi.fn(), bloom: vi.fn(), overview: vi.fn(), highlight: vi.fn(), watch: vi.fn(() => new Promise<void>(() => undefined)), dispose: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(createForestWorld).mockReturnValue(world as unknown as ReturnType<typeof createForestWorld>);
@@ -99,6 +99,75 @@ describe("room", () => {
     expect(world.show.mock.calls.at(-1)![0][0].trees).toHaveLength(0);
   });
 
+  it("goes to the forest of whoever plays with every new turn, and leaves everybody free in between", async () => {
+    vi.useFakeTimers();
+    let pass = () => {};
+    world.watch.mockImplementation(() => new Promise<void>((resolve) => (pass = resolve)));
+    const visited = () => world.show.mock.calls.at(-1)![1];
+    const pick = cardPicker();
+    const birch = pick.tree("birch");
+    const before = testGame({ deck: [pick.tree("oak"), pick.tree("beech")] }, [birch]);
+    const played = applyAction(before, "ana", { type: "play", cardId: birch, as: "sapling", payment: [] });
+    let now = before;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ view: viewGame(now, "ana") })));
+    const poll = async (next: typeof before) => {
+      now = next;
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+    };
+    render(room({ view: viewGame(before, "ana") }));
+    await act(() => vi.dynamicImportSettled());
+    act(() => handlers().onReady?.());
+    expect(visited()).toBe("seat-0");
+
+    await poll(played);
+    expect(world.watch).toHaveBeenCalled();
+    expect(visited()).toBe("seat-0");
+    for (const event of played.events!) {
+      expect(event.version).toBe(played.version);
+      await act(async () => pass());
+    }
+    expect(visited()).toBe("seat-1");
+
+    act(() => handlers().onVisit("seat-0"));
+    expect(visited()).toBe("seat-0");
+    await poll({ ...played, version: played.version + 1 });
+    expect(visited()).toBe("seat-0");
+    // Budi goes on with an extra turn.
+    await poll({ ...played, version: played.version + 2, turn: played.turn + 1 });
+    expect(visited()).toBe("seat-1");
+  });
+
+  it("announces one's own turn once, also when two cards are drawn in it, and an extra turn as such", async () => {
+    vi.useFakeTimers();
+    let pass = () => {};
+    world.watch.mockImplementation(() => new Promise<void>((resolve) => (pass = resolve)));
+    const before = testGame();
+    let now = before;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ view: viewGame(now, "ana") })));
+    const poll = async (next: typeof before) => {
+      now = next;
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+    };
+    const announced = () => screen.queryAllByRole("status").map(({ textContent }) => textContent).filter((text) => /turn$/.test(text ?? ""));
+    render(room({ view: viewGame(before, "ana") }));
+    await act(() => vi.dynamicImportSettled());
+    act(() => handlers().onReady?.());
+    expect(announced()).toEqual(["Your turn"]);
+
+    const drawn = applyAction(before, "ana", { type: "draw", from: ["deck"] });
+    await poll(drawn);
+    expect(announced()).toEqual([]);
+    await act(async () => pass());
+    expect(announced()).toEqual([]);
+
+    await poll({ ...drawn, version: drawn.version + 1, turn: drawn.turn + 1 });
+    expect(announced()).toEqual(["Extra turn"]);
+    await poll({ ...drawn, version: drawn.version + 2, turn: drawn.turn + 2, currentPlayer: 1 });
+    expect(announced()).toEqual([]);
+    await poll({ ...drawn, version: drawn.version + 3, turn: drawn.turn + 3, currentPlayer: 1 });
+    expect(announced()).toEqual(["Budi takes an extra turn"]);
+  });
+
   /** Ana draws the third winter card, or the last card of the deck. */
   const ended = (deck: string[]) => viewGame(applyAction(testGame({ winterCards: 2, deck }), "ana", { type: "draw", from: ["deck", "deck"].slice(0, Math.max(1, Math.min(2, deck.length))) }), "budi");
 
@@ -110,6 +179,8 @@ describe("room", () => {
     const { unmount } = render(room({ view }));
     await started();
     act(() => handlers().onReady?.());
+    // First everybody sees the card itself.
+    await act(async () => pass());
     expect(screen.getByText("Winter is here")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Final count" })).toBeNull();
     await act(async () => pass());

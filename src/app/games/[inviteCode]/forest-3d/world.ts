@@ -8,6 +8,7 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   Plane,
+  Quaternion,
   Raycaster,
   Scene,
   Sphere,
@@ -23,7 +24,7 @@ import type { ScoreGroup } from "../../../../game/engine/scoring";
 import type { EventView } from "../../../../game/engine/events";
 import { placeOf } from "../../../../game/engine/forest-spots";
 import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
-import { MOST_CARDS, NEXT_CARD_MS, paceOf, PLANTED, SHOW_AFTER_MS, SHOWN, TENSE, tenseBefore, tenseCards, waitingCards, WIND } from "../../../../game/scene-time";
+import { DEAL, dealtAt, endsGame, landingMs, leavesAt, MOST_CARDS, NEXT_CARD_MS, openingsOf, PLANTED, REDRAW, redrawnAt, ROW_CARDS, rowsOf, SHOW_AFTER_MS, SHOWN, slotsOf, STORM, TURN, WIND, WINTER, type Opening } from "../../../../game/scene-time";
 import { berthsFor, type Berth } from "./archipelago";
 import { GLIDE_MS, createCameraRig, smooth } from "./camera";
 import { createStacks } from "./cliffs";
@@ -32,7 +33,7 @@ import { createFlyingCards, type Place, type Pose, type Step } from "./flying-ca
 import { CARD } from "./card-picture";
 import { levels, readGraphics, type Graphics, type Level } from "./graphics";
 import { createIsland, type Island, type Item, type View } from "./island";
-import { MIDDLE } from "./middle";
+import { islandOf, MIDDLE } from "./middle";
 import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createMist } from "./mist";
 import { clock } from "./moving-material";
@@ -59,7 +60,12 @@ const [CAVE_AFTER_MS, CAVE_MS] = [500, 1150];
 /** A card in a hand that nobody sees, or in the dark of the cave. */
 const GONE = 0.02;
 /** How much of the free height a shown card takes, and the room each one gets beside the others. */
-const SHOWN_SIZE = { height: 0.42, width: 1.7 };
+const SHOWN_SIZE = { height: 0.42, width: 1.7, row: 2.55, twoRows: 0.7 };
+/** One's own first cards, held at the bottom of the picture. */
+const FAN = { width: 1.1, turn: 0.045, low: 0.3, across: 0.9 };
+const FAN_LEAVES_MS = 260;
+const LAST_WINTER = 3;
+const UPRIGHT = new Vector3(0, 0, 1);
 const [WARM, COLD] = [new Color("#fff1d6"), new Color("#dbe7ff")];
 /** Beyond this the mist would swallow the islands. */
 const FURTHEST = 330;
@@ -99,7 +105,7 @@ export type Watched = { event: EventView; islandId: string; spot: number | null 
 /** Where something is in the window. */
 export type OnScreen = { left: number; top: number; width: number; height: number };
 /** Whether everybody looks at the deck and the clearing for this. */
-const isInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || event.type === "winter" || (event.type === "cave" && event.from === "clearing");
+const isInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || event.type === "winter" || event.type === "deal" || event.type === "redraw" || (event.type === "cave" && event.from === "clearing");
 const isTreeEvent = (event: EventView) => event.type === "plant" && (event.as === "tree" || event.as === "sapling");
 /** An island and where it lies; it drifts when a growing neighbour needs room. */
 type Moored = { name: string; points: number | null; island: Island; season: Season; berth: Berth; drift: { x: number; z: number; since: number | null } | null };
@@ -208,6 +214,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const marks = createSpotMarks();
   const flying = createFlyingCards(scene, requestRender);
   let staged: Watched | null = null;
+  let stagedAt: number | null = null;
   /** The scene of `staged` is over, and the next one is awaited. */
   let lingering = false;
   /** While points are counted; no sign tells the total before its time. */
@@ -418,6 +425,11 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     const fading = fade(now);
     const sliding = middle?.update(now, still) ?? false;
     weather(now);
+    stagedAt ??= now;
+    // The storm takes the last cards with it, as soon as nobody can see it.
+    if (staged?.event.type === "winter" && now - stagedAt >= STORM.whiteBy) {
+      flying.clear();
+    }
     flying.update(now, camera);
     sway(now);
     middle?.showSign(seesMiddle());
@@ -428,7 +440,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       const picture = new Frustum().setFromProjectionMatrix(seen.clone().multiply(island.group.matrixWorld));
       const isNear = id === focusId || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY;
       island.update(now, eye, isNear && picture.intersectsSphere(new Sphere(new Vector3(), island.radius() * WIDEST + ISLAND_HEIGHT)), picture);
-      island.showTag(camera, !showcase && presence === 1 && (!staged || staged.event.type === "draw") && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
+      island.showTag(camera, !showcase && presence === 1 && (!staged || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (now - shadowsAt >= levels[level].shadowMs) {
       renderer.shadowMap.needsUpdate = true;
@@ -444,6 +456,15 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (!still && visible && (!above || travelling || fading || sliding || !ready || isUnderWay())) {
       requestRender();
     }
+  }
+
+  /** While a card may be the last winter, not even a name distracts from it. After the last one nothing comes back. */
+  function holdsBreath(now: number): boolean {
+    if (!staged || lingering) {
+      return false;
+    }
+    const age = now - (stagedAt ?? now);
+    return staged.event.type === "winter" || openingsOf(staged.event).some(({ tense, winter, at, openAt }) => tense && age >= at && (age < openAt || winter === LAST_WINTER));
   }
 
   /** Whether the ground that the player sees still changes. */
@@ -637,11 +658,27 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   /** Where one of several cards is shown, so that all of them fit into the free part of the picture. */
   function showAt(index: number, count: number, turned = false): Place {
     const shown = Math.min(count, MOST_CARDS);
+    const rows = rowsOf(shown);
+    const [across, row] = [Math.ceil(shown / rows), rows === 1 ? 0 : Math.floor(index / Math.ceil(shown / rows))];
+    const inRow = Math.min(across, shown - row * across);
     return (eye) => {
       const { fov, aspect } = opening();
       const slope = 2 * Math.tan((fov * Math.PI) / 360);
-      const distance = Math.max(CARD.height / (SHOWN_SIZE.height * slope), (shown * SHOWN_SIZE.width) / (0.92 * slope * aspect));
-      return { position: inFront(eye, (index - (shown - 1) / 2) * SHOWN_SIZE.width, 0, distance), turned };
+      const high = rows === 1 ? CARD.height / SHOWN_SIZE.height : (rows * SHOWN_SIZE.row) / SHOWN_SIZE.twoRows;
+      const distance = Math.max(high / slope, (Math.min(across, ROW_CARDS) * SHOWN_SIZE.width) / (0.92 * slope * aspect));
+      return { position: inFront(eye, (index - row * across - (inRow - 1) / 2) * SHOWN_SIZE.width, ((rows - 1) / 2 - row) * SHOWN_SIZE.row, distance), turned };
+    };
+  }
+
+  /** Where one of the first cards is held, side by side at the bottom of the picture. `below` is out of sight. */
+  function fanAt(index: number, count: number, { turned = false, below = false } = {}): Place {
+    return (eye) => {
+      const slope = 2 * Math.tan((camera.fov * Math.PI) / 360);
+      const width = CARD.width + (count - 1) * FAN.width;
+      const distance = Math.max(11, width / (FAN.across * slope * camera.aspect));
+      const place = index - (count - 1) / 2;
+      const up = -slope * distance * (below ? 0.8 : FAN.low) - Math.abs(place) ** 2 * 0.03;
+      return { position: inFront(eye, place * FAN.width, up, distance - index * 0.02), quaternion: eye.quaternion.clone().multiply(new Quaternion().setFromAxisAngle(UPRIGHT, -place * FAN.turn)), turned };
     };
   }
 
@@ -660,27 +697,38 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return seen ? { from: over(seen), waits: true } : { from: hand };
     };
     const shown = (index: number, count: number): Step[] => [{ to: showAt(index, count), ms: SHOWN.riseMs }, { to: showAt(index, count), ms: SHOWN.holdMs }];
-    /** Face down and trembling until it is its turn; nobody but `sees` finds out what it is. */
-    const suspense = (index: number, count: number, turn: number, sees = true): Step[] => {
-      const total = tenseBefore(tenseCards(event));
-      const [secret, open] = [showAt(index, count, sees), showAt(index, count)];
-      const pace = paceOf(turn);
-      return [
-        { to: secret, ms: SHOWN.riseMs },
-        { to: secret, ms: tenseBefore(turn) },
-        { to: secret, ms: TENSE.trembleMs * pace, shake: true },
-        { to: open, ms: TENSE.flipMs * pace },
-        { to: open, ms: total - tenseBefore(turn + 1) + SHOWN.holdMs }
-      ];
+    /**
+     * One card from the deck: it rises face down, waits for its turn, sometimes trembles, and opens. Whoever does not see it sees its back.
+     * A winter card then vanishes, except for the last one: that one ends the game, and everything stays where it is.
+     */
+    const turnOver = ({ slot, winter, tense, comesAt, comesMs, at: turnsAt, flipAt, openAt }: Opening, cardId: string | null, goesTo: Place, lies = false) => {
+      const count = slotsOf(event);
+      const [secret, open] = [showAt(slot, count, cardId !== null), showAt(slot, count)];
+      const isLast = endsGame(event) && (winter === null || winter === LAST_WINTER);
+      const goesOn: Step[] =
+        winter === null ? [{ to: open, ms: leavesAt(event) - openAt }, { to: goesTo, ms: SHOWN.leaveMs }] : [{ to: open, ms: WINTER.seenMs }, { to: open, ms: WINTER.fadeMs, fades: true }];
+      flying.fly(cardId, {
+        from: middle!.poseOf("deck", cardId === null),
+        steps: [
+          { to: secret, ms: comesMs },
+          { to: secret, ms: turnsAt - comesAt - comesMs },
+          ...(tense ? [{ to: secret, ms: TURN.trembleMs, shake: true }] : []),
+          { to: open, ms: openAt - flipAt },
+          ...(isLast ? [{ to: open, ms: WINTER.lastMs }] : goesOn)
+        ],
+        onTop: true,
+        stays: lies || isLast,
+        delay: comesAt
+      });
     };
-    /** They rise together with `count` others, but nobody gets to see what they are. */
-    const wait = (first: number, count: number) => {
-      for (let index = first; index < Math.min(count, MOST_CARDS); index += 1) {
-        const deck = middle!.poseOf("deck", true);
-        flying.fly(null, { from: deck, steps: [{ to: showAt(index, count), ms: SHOWN.riseMs }, { to: showAt(index, count), ms: tenseBefore(tenseCards(event)) + SHOWN.holdMs }, { to: { ...deck, scale: GONE }, ms: SHOWN.leaveMs }], onTop: true, delay: delayOf(index) });
-      }
-    };
-    const delayOf = (index: number, first = SHOW_AFTER_MS) => first + index * NEXT_CARD_MS;
+    const delayOf = (index: number) => SHOW_AFTER_MS + index * NEXT_CARD_MS;
+    /** One of the first cards on its way to the own hand; it is turned over there and stays until the real hand takes its place. */
+    const drawn = (index: number, count: number, thereAt: number): Step[] => [
+      { to: fanAt(index, count, { turned: true }), ms: DEAL.flyMs, arc: 0.1 },
+      { to: fanAt(index, count), ms: DEAL.flipMs },
+      { to: fanAt(index, count), ms: landingMs(event, false) - thereAt - DEAL.flipMs - FAN_LEAVES_MS },
+      { to: fanAt(index, count, { below: true }), ms: FAN_LEAVES_MS }
+    ];
     switch (event.type) {
       case "plant": {
         const [x, z] = placeOf(spot ?? 0);
@@ -712,23 +760,51 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         });
         break;
       }
-      case "reveal":
-        flying.fly(event.cardId, { from: middle.poseOf("deck"), steps: [...(event.tense ? suspense(0, 1, 0) : shown(0, 1)), { to: middle.nextPoses(1)[0], ms: SHOWN.leaveMs }], onTop: true, stays: true, delay: SHOW_AFTER_MS });
-        break;
-      case "draw":
-        wait(event.cards.length, event.cards.length + waitingCards(event));
-        event.cards.slice(0, MOST_CARDS).forEach(({ cardId, from }, index) => {
-          const taken = from === "clearing" ? cardId : null;
-          const count = event.cards.length + waitingCards(event);
-          const turn = event.cards.slice(0, index).filter((card) => card.from === "deck").length;
-          const [rise, hold] = shown(index, count);
-          const steps = !event.tense ? [rise, hold] : from === "deck" ? suspense(index, count, turn, cardId !== null) : [rise, { ...hold, ms: hold.ms + tenseBefore(tenseCards(event)) }];
-          flying.fly(cardId, { from: middle.poseOf(taken ?? "deck", cardId === null), steps: [...steps, { to: hand, ms: SHOWN.leaveMs }], waits: taken !== null, onTop: true, delay: delayOf(index) });
-          if (taken) {
-            middle.lift(taken);
-          }
+      case "deal":
+        event.hands.forEach(({ cards }, seat) => {
+          const theirs = berths.get(islandOf(seat));
+          const isMine = cards.some((cardId) => cardId !== null);
+          const goal: Place = { position: theirs ? inCanyon(theirs.berth, new Vector3(0, 7, theirs.island.radius() + 2)) : at(0, 7, 0), scale: GONE };
+          cards.forEach((cardId, index) => {
+            const comesAt = dealtAt(index, seat, event.hands.length);
+            const deck = middle!.poseOf("deck", cardId === null);
+            flying.fly(cardId, { from: deck, steps: isMine ? drawn(index, cards.length, comesAt + DEAL.flyMs) : [{ to: goal, ms: DEAL.flyMs, arc: 0.14 }], onTop: isMine, delay: comesAt });
+          });
         });
         break;
+      case "redraw":
+        event.old.forEach((cardId, index) => {
+          if (isOwn) {
+            flying.fly(cardId, { from: fanAt(index, event.old.length), steps: [{ to: fanAt(index, event.old.length, { below: true }), ms: REDRAW.sinkMs }], waits: true, onTop: true, delay: SHOW_AFTER_MS + index * 30 });
+          }
+        });
+        event.cards.forEach((cardId, index) => {
+          const comesAt = redrawnAt(index);
+          flying.fly(cardId, { from: middle!.poseOf("deck", cardId === null), steps: isOwn ? drawn(index, event.cards.length, comesAt + DEAL.flyMs) : [{ to: hand, ms: DEAL.flyMs, arc: 0.14 }], onTop: isOwn, delay: comesAt });
+        });
+        break;
+      case "reveal": {
+        const [place] = middle.nextPoses(1);
+        openingsOf(event).forEach((opening) => turnOver(opening, opening.winter === null ? event.cardId : `winter-${opening.winter}`, place, true));
+        break;
+      }
+      case "draw": {
+        const slots = slotsOf(event);
+        openingsOf(event).forEach((opening) => turnOver(opening, opening.winter === null ? event.cards[opening.slot].cardId : `winter-${opening.winter}`, hand));
+        event.cards.forEach(({ cardId, from }, index) => {
+          if (from === "clearing" && cardId) {
+            const open = showAt(index, slots);
+            const onwards: Step[] = endsGame(event) ? [] : [{ to: hand, ms: SHOWN.leaveMs }];
+            flying.fly(cardId, { from: middle!.poseOf(cardId), steps: [{ to: open, ms: SHOWN.riseMs }, { to: open, ms: leavesAt(event) - delayOf(index) - SHOWN.riseMs }, ...onwards], waits: true, onTop: true, stays: endsGame(event), delay: delayOf(index) });
+            middle!.lift(cardId);
+          }
+        });
+        // Those that never came, because the game ended before their turn.
+        for (let index = event.cards.length + 1; index < slots; index += 1) {
+          flying.fly(null, { from: middle.poseOf("deck", true), steps: [{ to: showAt(index, slots), ms: SHOWN.riseMs }], onTop: true, stays: true, delay: delayOf(index) });
+        }
+        break;
+      }
       case "clear": {
         const wind = middle.wind();
         const lying = event.cards.map((cardId) => ({ cardId, pose: middle.poseOf(cardId) }));
@@ -751,12 +827,6 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
           }
         });
         break;
-      }
-      case "winter": {
-        const away: Place = (eye) => ({ position: inFront(eye, 0, 3, 14), scale: GONE });
-        const count = 1 + waitingCards(event);
-        wait(1, count);
-        flying.fly(`winter-${event.stage}`, { from: middle.poseOf("deck"), steps: [...(tenseCards(event) ? suspense(0, count, 0) : shown(0, count)), { to: showAt(0, 1), ms: 400 }, { to: away, ms: SHOWN.leaveMs }], onTop: true, delay: SHOW_AFTER_MS });
       }
     }
     leaving.clear();
@@ -994,9 +1064,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     watch(next, ms) {
       if (!above) {
         staged = next;
+        stagedAt = null;
         lingering = false;
-        flying.clear();
-        middle?.settle();
+        // The last winter card lies there until the storm has covered it.
+        if (next.event.type !== "winter") {
+          flying.clear();
+          middle?.settle();
+        }
         hold();
         if (!still) {
           sendCards(next);
