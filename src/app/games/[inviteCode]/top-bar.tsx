@@ -55,9 +55,10 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, gra
         ) : null}
       </nav>
       {view.status === "active" ? <div className={styles.facts}>
-        <span>Winter {view.winterCards} of 3</span>
+        <span className={styles.winter}>Winter {view.winterCards} of 3</span>
         {visited ? <span className={styles.visited}>{visited.id === view.viewerId ? "You have" : `${visited.name} has`} {countOf(visited)}</span> : null}
       </div> : null}
+      {view.status === "active" && view.winterCards === 2 ? <p className={styles.warning}><span aria-hidden="true">❄</span> The next winter card ends the game</p> : null}
       <div className={styles.tools}>
         {graphics}
         <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>

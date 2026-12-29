@@ -12,7 +12,6 @@ import { ROE_DEER_POINTS } from "../../../game/engine/scoring";
 import { drawCount, HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
 import type { GameView } from "../../../game/engine/view";
-import { blizzardAfterMs, tenseCards } from "../../../game/scene-time";
 import { CardArt, cardName } from "./card-art";
 import { CardsView, type Target } from "./cards-view";
 import { Clearing } from "./clearing";
@@ -49,6 +48,8 @@ type GameTableProps = {
   watching: EventView | null;
   /** From the first scene to the end of the last one, without a break between them. */
   playing: boolean;
+  /** One of the cards on the screen may be the last winter; nothing else is seen meanwhile. */
+  suspense?: boolean;
   /** The viewer turns to something else while the next scene is awaited. */
   onLeave?: () => void;
   /** Whether this device asks for less motion. */
@@ -78,8 +79,8 @@ const tagNames: Record<Tag, string> = {
 };
 
 /** Whether the viewer may take a card at this moment. */
-export function mayDraw({ status, currentPlayerId, viewerId, pending, hand }: GameView): boolean {
-  return status === "active" && currentPlayerId === viewerId && (pending === null || pending.type === "draw-second") && hand.length < HAND_LIMIT;
+export function mayDraw({ status, currentPlayerId, viewerId, pending, hand, choosing }: GameView): boolean {
+  return status === "active" && choosing.length === 0 && currentPlayerId === viewerId && (pending === null || pending.type === "draw-second") && hand.length < HAND_LIMIT;
 }
 
 function clearSpots(world: React.RefObject<ForestWorld | null>) {
@@ -87,7 +88,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, graphics }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -112,7 +113,10 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
 
   const ownId = view.viewerId ?? view.players[0].id;
   const finished = view.status === "finished";
-  const myTurn = !finished && view.currentPlayerId === view.viewerId;
+  /** Before the first turn, whoever has no tree decides about their cards. */
+  const starting = view.choosing.length > 0;
+  const swapping = view.viewerId !== null && view.choosing.includes(view.viewerId);
+  const myTurn = !finished && !starting && view.currentPlayerId === view.viewerId;
   const pending = myTurn ? view.pending : null;
   const busy = sending || watching !== null;
   const canDraw = mayDraw(view) && !busy;
@@ -137,8 +141,10 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
   /** The card can be paid as soon as it is clear where it goes. */
   const bill = !watching && draft?.option && !draft.option.blocked && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId) ? draft.option : null;
   const owes = bill !== null && draft !== null && draft.payment.length < bill.cost;
-  /** The hand comes back when it is needed: to pay for the card in the middle, or after Cancel. */
-  const hidesHand = myTurn ? draft !== null && !watching && !owes : !peeks;
+  /** A price is asked for as soon as it is clear where the card goes, also when the player cannot pay it, or has just paid and may change their mind. */
+  const isPriced = draft?.option != null && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId !== null);
+  /** Nothing covers a scene, and beside a card in the middle the hand is only there for its price. */
+  const hidesHand = watching !== null || (myTurn ? draft !== null && !isPriced : !peeks && !starting);
   const besideTree = Boolean(draft?.option?.treeIds) && !draft?.near;
   const prefersCards = wantsCards ?? besideTree;
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
@@ -366,7 +372,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
 
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
-  const hint = watching || draft ? null : promptFor(view, myTurn, inMiddle && canDraw ? { toTake, toDraw, takesBoth } : null);
+  const hint = watching || draft || starting ? null : promptFor(view, myTurn, inMiddle && canDraw ? { toTake, toDraw, takesBoth } : null);
   const ready = draft !== null && isReady(draft);
   /** The card moves out of the way while one of several trees has to be pressed. */
   const seeksTree = Boolean(draft?.option?.treeIds) && draft?.treeId === null;
@@ -382,7 +388,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
 
   return (
     <Gliding onLeave={(cardId, from) => world.current?.leave(cardId, from)} still={still}>
-    <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3} style={{ "--cover-top": insets.top > 0 ? `${insets.top}px` : undefined, "--cover-bottom": insets.bottom > 0 ? `${insets.bottom}px` : undefined, "--after": `${blizzardAfterMs(still)}ms` } as React.CSSProperties}>
+    <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3} data-suspense={suspense} data-watching={watching !== null} style={{ "--cover-top": insets.top > 0 ? `${insets.top}px` : undefined, "--cover-bottom": insets.bottom > 0 ? `${insets.bottom}px` : undefined } as React.CSSProperties}>
       <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle"}</h1>
       <Fading>
         {!showingCards ? null : cardsOf === MIDDLE ? (
@@ -410,7 +416,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
         lit={visitedId === ownId ? wanted : []} onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
-      <p aria-live="polite" className={styles.caption} hidden={!watching || (watching.type === "winter" && tenseCards(watching) === 0)}>{watching && (watching.type !== "winter" || tenseCards(watching) > 0) ? describe(watching, view) : null}</p>
+      <p aria-live="polite" className={styles.caption} hidden={!watching || watching.type === "winter"}>{watching && watching.type !== "winter" ? describe(watching, view) : null}</p>
 
       {watching && showingCards ? <ShownCards event={watching} /> : null}
 
@@ -441,6 +447,16 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
               <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
             </div>
           ) : null}
+          {swapping && !watching ? (
+            <section aria-label="Your first cards" className={styles.swap}>
+              <h2 className="display">No tree in your hand</h2>
+              <p>Swap all 6 cards once. The old ones leave the game.</p>
+              <div>
+                <button className="button" data-main="" disabled={busy} onClick={() => void send({ type: "redraw" })} type="button">Draw 6 new cards</button>
+                <button className="button" disabled={busy} onClick={() => void send({ type: "keep" })} type="button">Keep hand</button>
+              </div>
+            </section>
+          ) : null}
           <p aria-live="polite" className={styles.prompt} hidden={!hint && !oneFits}>
             {hint}
             {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
@@ -469,12 +485,12 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
             </button>
           ) : null}
           {finished ? null : (
-            <p className={styles.turn}>{myTurn ? "Your turn" : `Waiting for ${playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
+            <p className={styles.turn}>{swapping ? "Choose your cards" : myTurn ? "Your turn" : `Waiting for ${starting ? view.choosing.map((id) => playerName(view, id)).join(", ") : playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
         {finished ? null : <Hand allowed={onlySome ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
-          {finished || myTurn ? null : <button className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</button>}
+          {finished || myTurn || starting ? null : <button className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</button>}
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => { onLeave?.(); setWantsCards(offersCards); }} type="button">{offersCards ? "Cards view" : "3D view"}</button> : null}
         </div>
       </div>
@@ -501,7 +517,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, onLeave
 /** A card that is dropped this near to a tree is meant for it. */
 const NEAR_TREE_PX = 6;
 
-const happensInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || (event.type === "cave" && event.from === "clearing");
+const happensInMiddle = (event: EventView) => event.type === "draw" || event.type === "reveal" || event.type === "clear" || event.type === "deal" || event.type === "redraw" || (event.type === "cave" && event.from === "clearing");
 
 /** The spot of the tree at this point of the cards view, if it is one of these. */
 function treeAt(x: number, y: number, spots: number[]): number | null {

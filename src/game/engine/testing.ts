@@ -1,4 +1,5 @@
 import { baseCards, type Side, type SpeciesId, type TreeSpecies } from "./cards";
+import { applyAction, createGame } from "./engine";
 import { playOptions } from "./options";
 import type { ForestTree, GameAction, GameState } from "./state";
 import { viewGame } from "./view";
@@ -57,6 +58,12 @@ export function testGame(overrides: Partial<GameState> = {}, hand: string[] = []
     log: [],
     ...overrides
   };
+}
+
+/** A new game in which everybody has decided about their first cards. */
+export function startedGame(seats: Array<{ id: string; name: string }>, random: (limit: number) => number): GameState {
+  const game = createGame(seats, random);
+  return (game.choosing ?? []).reduce((state, playerId) => applyAction(state, playerId, { type: random(2) === 0 ? "redraw" : "keep" }), game);
 }
 
 /** Any move the rules allow, for games that play themselves. */

@@ -35,6 +35,8 @@ export type GameView = {
   winterCards: number;
   extraTurns: number;
   pending: PendingDecision | null;
+  /** Who still decides about their first hand; until then it is nobody's turn. */
+  choosing: string[];
   log: LogEntry[];
   /** The latest moves, oldest first, for everybody to watch. */
   events: EventView[];
@@ -68,6 +70,7 @@ export function viewGame(state: GameState, viewerId: string | null, { turnSecond
     winterCards: state.winterCards,
     extraTurns: state.extraTurns,
     pending: pendingDecision(state),
+    choosing: state.choosing ?? [],
     log: state.log,
     events: viewEvents(state, viewerId),
     turnSecondsLeft

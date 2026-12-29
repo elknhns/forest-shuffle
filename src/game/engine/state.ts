@@ -62,6 +62,10 @@ export type GameState = {
   nextEventId?: number;
   /** The first card of a turn in games from when both cards were one event. */
   drawn?: DrawnCard[];
+  /** Players without a tree in their first hand who may still swap it. Nobody plays before all of them have chosen. */
+  choosing?: string[];
+  /** How many cards were turned over since one last kept everybody waiting, once two winter cards are out. */
+  calm?: number;
 };
 
 export type PlayAs = "tree" | "sapling" | Side;
@@ -69,6 +73,9 @@ export type PlayAs = "tree" | "sapling" | Side;
 export type GameAction =
   /** What the player takes now, "deck" or a card of the clearing: one card, or both of this turn. */
   | { type: "draw"; from: string[] }
+  /** Before the first turn, for a hand without a tree: six new cards, or the same ones. */
+  | { type: "redraw" }
+  | { type: "keep" }
   | { type: "play"; cardId: string; as: PlayAs; treeId?: string; spot?: number; payment: string[] }
   | { type: "raccoon"; cardIds: string[] }
   | { type: "done" };

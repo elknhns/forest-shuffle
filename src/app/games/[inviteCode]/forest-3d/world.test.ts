@@ -7,7 +7,7 @@ import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { placeOf } from "../../../../game/engine/forest-spots";
-import { landingMs } from "../../../../game/scene-time";
+import { landingMs, openingsOf, sceneMs, STORM } from "../../../../game/scene-time";
 import { MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
@@ -784,6 +784,50 @@ describe("a scene that everybody watches", () => {
     expect(find("flying-face-down")).toBeTruthy();
     world.endWatch();
     expect(find(`clearing-${oak}`)!.visible).toBe(true);
+  });
+
+  it("turns all cards of a draw over in their places, and lets a winter card vanish from its own", () => {
+    open();
+    const oak = cardPicker().tree("oak");
+    const four = event({ type: "draw", cause: "turn", cards: Array.from({ length: 4 }, (_, index) => ({ cardId: index === 0 ? oak : null, from: "deck" as const })), winters: [{ slot: 1, stage: 2 }] });
+    const [first, winter, next] = openingsOf(four);
+    const faceDown = () => (drawn.scene as Scene).getObjectsByProperty("name", "flying-face-down").filter(({ visible }) => visible).length;
+    void world.watch({ event: four, islandId: "budi", spot: null }, sceneMs(four, false));
+    draw(first.at);
+    // Oak and winter have names, but still show their backs like the other two.
+    expect([oak, "winter-2"].map((cardId) => Boolean(find(`flying-${cardId}`)?.visible))).toEqual([true, true]);
+    expect(faceDown()).toBe(2);
+    const place = find("flying-winter-2")!.position.clone();
+    draw(winter.openAt - first.at + 300);
+    expect(find("flying-winter-2")!.visible).toBe(true);
+    draw(next.at - winter.openAt + 100);
+    expect(find("flying-winter-2")).toBeUndefined();
+    expect((drawn.scene as Scene).getObjectsByProperty("name", "flying-face-down").some(({ position }) => position.distanceTo(place) < 3)).toBe(true);
+  });
+
+  it("leaves the last winter card where it is until the storm hides it", () => {
+    open();
+    const last = event({ type: "draw", cause: "turn", cards: [], slots: 2, winters: [{ slot: 0, stage: 3 }], tense: [0] });
+    void world.watch({ event: last, islandId: "budi", spot: null }, sceneMs(last, false));
+    draw(sceneMs(last, false) + 200);
+    void world.watch({ event: event({ type: "winter", stage: 3 }), islandId: "budi", spot: null }, STORM.ms);
+    draw(1000);
+    expect(find("flying-winter-3")).toBeTruthy();
+    expect(find("flying-face-down")).toBeTruthy();
+    draw(STORM.whiteBy);
+    expect(find("flying-winter-3")).toBeUndefined();
+    expect(find("flying-face-down")).toBeUndefined();
+  });
+
+  it("deals to every island, and only shows the player their own cards", () => {
+    open();
+    const cards = baseCards.slice(0, 6).map(({ id }) => id);
+    const deal = event({ type: "deal", hands: [{ playerId: "ana", cards }, { playerId: "budi", cards: Array<null>(6).fill(null) }] });
+    void world.watch({ event: deal, islandId: "budi", spot: null }, sceneMs(deal, false));
+    draw(landingMs(deal, false) - 700);
+    expect(cards.every((cardId) => find(`flying-${cardId}`)?.visible)).toBe(true);
+    draw(900);
+    expect(cards.some((cardId) => find(`flying-${cardId}`))).toBe(false);
   });
 
   it("lets the wind blow a full clearing away, never into the ground", () => {

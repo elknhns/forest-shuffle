@@ -6,7 +6,8 @@ import { canOccupy, hasTag } from "./forest";
 import { parseAction } from "./parse-action";
 import type { GameAction, GameState } from "./state";
 import { drawCount } from "./state";
-import { cardPicker, seededRandom, testGame, testTree } from "./testing";
+import { RuleError } from "./state";
+import { cardPicker, seededRandom, startedGame, testGame, testTree } from "./testing";
 import { viewGame } from "./view";
 
 const seats = ["ana", "budi", "citra", "dewi", "eka"].map((id) => ({ id, name: id }));
@@ -292,7 +293,7 @@ describe("complete games", () => {
     for (let seed = 1; seed <= 120; seed += 1) {
       const random = seededRandom(seed);
       const players = seats.slice(0, 2 + (seed % 4));
-      let game = createGame(players, random);
+      let game = startedGame(players, random);
       let removed = 0;
       const total = cardCount(game);
 
@@ -406,5 +407,63 @@ describe("running out of time", () => {
 
   it("can end the game with the third winter card", () => {
     expect(runOutOfTime(testGame({ winterCards: 2, deck: ["winter-3"] })).status).toBe("finished");
+  });
+});
+
+describe("a first hand without a tree", () => {
+  const people = [{ id: "ana", name: "Ana" }, { id: "budi", name: "Budi" }];
+  const isTree = (cardId: string) => getCard(cardId).kind === "tree";
+  /** The first game in which these players, and nobody else, have no tree. */
+  function dealt(without: string[], players: Array<{ id: string; name: string; isBot?: boolean }> = people): GameState {
+    for (let seed = 1; seed < 5000; seed += 1) {
+      const game = createGame(players, seededRandom(seed));
+      if ((game.choosing ?? []).join() === without.join()) {
+        return game;
+      }
+    }
+    throw new Error("No such game");
+  }
+
+  it("may be swapped once, for six other cards from the deck", () => {
+    const game = dealt(["ana"]);
+    const [old, next] = [game.players[0].hand, game.deck.slice(0, 6)];
+    expect(old.some(isTree)).toBe(false);
+    const swapped = applyAction(game, "ana", { type: "redraw" });
+    expect(swapped.players[0].hand).toEqual(next);
+    expect(swapped.deck).toHaveLength(game.deck.length - 6);
+    // The old ones leave the game.
+    expect([...swapped.deck, ...swapped.clearing].filter((cardId) => old.includes(cardId))).toEqual([]);
+    expect(swapped.choosing).toEqual([]);
+    expect(() => applyAction(swapped, "ana", { type: "redraw" })).toThrow(RuleError);
+  });
+
+  it("is chosen by all players at the same time, in any order, before the first turn", () => {
+    const game = dealt(["ana", "budi"]);
+    const first = game.players[game.currentPlayer].id;
+    expect(() => applyAction(game, first, { type: "draw", from: ["deck"] })).toThrow(RuleError);
+    const one = applyAction(game, "budi", { type: "keep" });
+    expect(one.players[1].hand).toEqual(game.players[1].hand);
+    expect(viewGame(one, "budi").choosing).toEqual(["ana"]);
+    const both = applyAction(one, "ana", { type: "redraw" });
+    expect(both.turn).toBe(1);
+    expect(applyAction(both, first, { type: "draw", from: ["deck"] }).drawing).toBe(true);
+  });
+
+  it("is kept when the time runs out, and nobody loses their turn", () => {
+    const game = dealt(["budi"]);
+    const late = runOutOfTime(game);
+    expect(late.players).toEqual(game.players);
+    expect(late.choosing).toEqual([]);
+    expect(late).toMatchObject({ turn: 1, currentPlayer: game.currentPlayer });
+  });
+
+  it("is nothing to decide with a tree, and bots swap at once", () => {
+    expect(() => applyAction(dealt([]), "ana", { type: "redraw" })).toThrow(RuleError);
+    const bots = people.map((player) => ({ ...player, isBot: true }));
+    const redraws = Array.from({ length: 200 }, (_, seed) => createGame(bots, seededRandom(seed))).filter((game) => {
+      expect(game.choosing).toBeUndefined();
+      return game.events!.some(({ type }) => type === "redraw");
+    });
+    expect(redraws.length).toBeGreaterThan(0);
   });
 });

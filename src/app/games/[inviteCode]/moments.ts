@@ -1,7 +1,7 @@
 import { cardFace, getCard, getSpecies } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
-import { tenseCards, waitingCards } from "../../../game/scene-time";
+import { slotsOf } from "../../../game/scene-time";
 import { cardName } from "./card-art";
 
 /** What happened in one version of the game, watched in one go. */
@@ -66,13 +66,24 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
       case "plant":
         hold(event.playerId, 1);
         break;
+      case "deal":
+        event.hands.forEach(({ playerId, cards }) => {
+          deckCount += cards.length;
+          hold(playerId, -cards.length);
+        });
+        break;
+      case "redraw":
+        deckCount += event.cards.length;
+        break;
       case "reveal":
         clearing = clearing.filter((cardId) => cardId !== event.cardId);
-        deckCount += 1;
+        deckCount += (event.cardId === null ? 0 : 1) + (event.winters?.length ?? 0);
+        winterCards -= event.winters?.length ?? 0;
         break;
       case "draw":
         clearing.push(...event.cards.flatMap(({ cardId, from }) => (from === "clearing" && cardId ? cardId : [])));
-        deckCount += event.cards.filter(({ from }) => from === "deck").length;
+        deckCount += event.cards.filter(({ from }) => from === "deck").length + (event.winters?.length ?? 0);
+        winterCards -= event.winters?.length ?? 0;
         hold(event.playerId, -event.cards.length);
         if (event.playerId === view.viewerId) {
           event.cards.forEach(({ cardId }) => arriving.add(cardId));
@@ -89,6 +100,10 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
         }
         break;
       case "winter":
+        // The card of the last one was turned over in the scene before; only the storm is still to come.
+        if (event.stage === LAST_WINTER) {
+          break;
+        }
         winterCards = event.stage - (event.cards ?? 1);
         deckCount += event.stage - winterCards;
     }
@@ -105,6 +120,8 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
     deckCount,
     winterCards,
     hand,
+    // The log would tell how it ends.
+    log: view.log.filter(({ version }) => version < waiting[0].version),
     players: view.players.map((player) => ({
       ...player,
       // The number always fits the cards that a player sees in their own hand.
@@ -120,6 +137,14 @@ export function viewBefore(view: GameView, waiting: EventView[], before?: GameVi
 
 /** The player's own hand, with what they are about to play still in its old place. */
 function handBefore(view: GameView, waiting: EventView[], arriving: Set<string | null>, before?: GameView, current?: number): string[] {
+  // First cards that are still in the deck, or that are about to be swapped.
+  if (waiting.some(({ type }) => type === "deal")) {
+    return [];
+  }
+  const swapped = waiting.find((event) => event.type === "redraw" && event.playerId === view.viewerId);
+  if (swapped?.type === "redraw") {
+    return swapped.old.flatMap((cardId) => cardId ?? []);
+  }
   const now = view.hand.filter((cardId) => !arriving.has(cardId));
   const played = waiting.filter((event) => event.playerId === view.viewerId && (event.type === "pay" || event.type === "plant"));
   if (!before || played.length === 0) {
@@ -158,35 +183,35 @@ function withoutDwellers({ id, slots }: GameView["players"][number]["forest"][nu
 /** One line for everybody who watches. Whatever may still be the last winter card sounds the same. */
 export function describe(event: EventView, view: GameView): string {
   const name = view.players.find(({ id }) => id === event.playerId)?.name ?? "Someone";
-  const secret = tenseCards(event) > 0 || waitingCards(event) > 0 ? tenseCards(event) + waitingCards(event) : 0;
-  if (secret > 0) {
-    return `${event.type === "draw" && event.cause === "time" ? "Time is up. " : ""}${name} turns over ${secret === 1 ? "a card" : cards(secret)} from the deck`;
-  }
   switch (event.type) {
     case "plant":
       return event.as === "sapling" || event.cardId === null ? `${name} plants a sapling` : `${name} ${event.as === "tree" ? "plants" : "plays"} ${withArticle(nameOf(event.cardId, event.as))}`;
     case "pay":
       return `${name} pays with ${list(event.cards.map(cardName))}`;
     case "reveal":
-      return `${cardName(event.cardId)} joins the clearing from the deck`;
+      return `${name} turns over a card for the clearing`;
     case "clear":
       return `The clearing is full, so its ${cards(event.cards.length)} leave the game`;
     case "draw":
-      return `${event.cause === "time" ? "Time is up. " : ""}${name} takes ${taken(event.cards)}`;
+      return `${event.cause === "time" ? "Time is up. " : ""}${name} takes ${taken(event)}`;
     case "cave":
       return `${name} puts ${cards(event.count)} in the cave`;
     case "winter":
       return winterTexts[event.stage] ?? "";
+    case "deal":
+      return `Everybody gets ${cards(event.hands[0]?.cards.length ?? 0)}`;
+    case "redraw":
+      return `${name} had no tree and swaps all ${cards(event.cards.length)}`;
   }
 }
 
 const cards = (count: number) => `${count} card${count === 1 ? "" : "s"}`;
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join());
 
-/** Whatever lay open is named; a card from the deck is only counted. */
-function taken(drawn: Extract<EventView, { type: "draw" }>["cards"]): string {
-  const open = drawn.flatMap(({ cardId, from }) => (from === "clearing" && cardId ? cardName(cardId) : []));
-  const secret = drawn.length - open.length;
+/** Whatever lay open is named; a card from the deck is only counted, also one that never comes because winter came first. */
+function taken(event: Extract<EventView, { type: "draw" }>): string {
+  const open = event.cards.flatMap(({ cardId, from }) => (from === "clearing" && cardId ? cardName(cardId) : []));
+  const secret = slotsOf(event) - event.cards.filter(({ from }) => from === "clearing").length;
   return list([
     ...(open.length > 0 ? [`${list(open)} from the clearing`] : []),
     ...(secret > 0 ? [`${cards(secret)} from the deck`] : [])

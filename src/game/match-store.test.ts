@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { applyAction } from "./engine/engine";
-import { cardPicker, testGame } from "./engine/testing";
+import { applyAction, createGame } from "./engine/engine";
+import { cardPicker, seededRandom, testGame } from "./engine/testing";
 import { isBotReady, moveOfBot, sceneSeconds, secondsForTurn } from "./match-store";
 
 describe("the clock of a turn", () => {
@@ -20,6 +20,11 @@ describe("the clock of a turn", () => {
   });
   it("does not lengthen the first turn", () => {
     expect(secondsForTurn({ ...limited, left: null, turn: "first" })).toBe(60);
+  });
+  it("begins after the cards were dealt", () => {
+    const seconds = sceneSeconds(createGame([{ id: "ana", name: "Ana" }, { id: "budi", name: "Budi" }], seededRandom(3)));
+    expect(seconds).toBeGreaterThan(3);
+    expect(seconds).toBeLessThan(12);
   });
   it("runs on within a turn", () => {
     expect(secondsForTurn({ ...limited, turn: "same" })).toBe(12);
@@ -42,6 +47,10 @@ describe("the turn of a bot", () => {
   it("is nobody else's, and never comes after the game", () => {
     expect(isBotReady({ ...game, bot_turn: false })).toBe(false);
     expect(isBotReady({ ...game, status: "finished" })).toBe(false);
+  });
+  it("waits until everybody has chosen their first cards", () => {
+    expect(isBotReady({ ...game, state: testGame({ choosing: ["budi"] }) })).toBe(false);
+    expect(isBotReady({ ...game, state: testGame({ choosing: [] }) })).toBe(true);
   });
   it("makes one move, and passes rather than getting stuck", () => {
     const { state, action } = moveOfBot(testGame(), "ana");

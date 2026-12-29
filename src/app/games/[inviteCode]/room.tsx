@@ -20,6 +20,8 @@ import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
 import { useGame } from "./use-game";
 import { useGraphics } from "./use-graphics";
+import { Frost } from "./frost";
+import { TurnSplash, type Splash } from "./turn-splash";
 import { useMoments } from "./use-moments";
 import { WinterOverlay } from "./winter-overlay";
 
@@ -75,11 +77,37 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     setCounted(true);
   }, [table.inviteCode]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
-  const { shown: view, watching, playing, leave } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, linger: stay, done: goHome });
+  const { shown: view, watching, playing, busy, mood, leave } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, linger: stay, done: goHome });
   const visit = useCallback((id: string) => {
     leave();
     setVisitedId(id);
   }, [leave]);
+  // With every new turn, also an extra one, the camera goes to whoever plays. From there everybody is free to look around.
+  const followed = useRef<number | null>(null);
+  // Before the first turn some players may still choose their first cards.
+  const turn = view?.status === "active" && view.choosing.length === 0 ? view.turn : null;
+  const playerId = view?.currentPlayerId;
+  useEffect(() => {
+    if (!busy && playerId && turn !== null && turn !== followed.current) {
+      followed.current = turn;
+      setVisitedId(playerId);
+    }
+  }, [busy, playerId, turn]);
+  const announced = useRef<{ turn: number; playerId: string } | null>(null);
+  const [splash, setSplash] = useState<Splash | null>(null);
+  const canSee = picture !== "growing";
+  const isMine = view !== null && playerId === view.viewerId;
+  const playerName = view?.players.find(({ id }) => id === playerId)?.name ?? "";
+  useEffect(() => {
+    const last = announced.current;
+    if (busy) {
+      // It was seen, or the player was faster: it does not come back after the scene.
+      setSplash(null);
+    } else if (canSee && playerId && turn !== null && turn !== last?.turn) {
+      announced.current = { turn, playerId };
+      setSplash({ turn, extra: last?.playerId === playerId && last.turn === turn - 1, name: isMine ? null : playerName });
+    }
+  }, [busy, canSee, isMine, playerId, playerName, turn]);
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingGraphics, setShowingGraphics] = useState(false);
   useRefreshWhile(view === null);
@@ -105,7 +133,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       {view?.status === "finished" && !showingBoards ? (
         counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} graphics={{ open: showingGraphics, onToggle: setShowingGraphics, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>
@@ -122,7 +150,9 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       )}
       {showingGraphics && graphics && picture !== "missing" ? <GraphicsPanel graphics={graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingGraphics(false)} /> : null}
       {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
-      <WinterOverlay stage={watching?.type === "winter" ? watching.stage : null} still={still} />
+      {view?.status === "active" && view.winterCards >= 2 ? <Frost /> : null}
+      {watching ? null : <TurnSplash splash={splash} />}
+      <WinterOverlay frameRate={graphics?.frameRate} level={pace?.level} stage={watching?.type === "winter" ? watching.stage : mood.winter} still={still} />
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
     </>
   );

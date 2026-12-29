@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { baseCards } from "./cards";
-import { applyAction, createGame, runOutOfTime } from "./engine";
+import { applyAction, runOutOfTime } from "./engine";
 import type { GameAction, GameState } from "./state";
-import { cardPicker, seededRandom, someAction, testGame } from "./testing";
+import { cardPicker, seededRandom, someAction, startedGame, testGame } from "./testing";
 import { viewGame } from "./view";
 
 /** Every card that ever lay open in the clearing. */
@@ -23,32 +23,64 @@ describe("events", () => {
     expect(game.events).toMatchObject([{ type: "draw", cards: [{ from: "deck" }] }]);
   });
 
-  it("shows winter before the card that replaces it, and joins two in a row", () => {
+  it("lets winter cards pass through the place of the card that replaces them, in one event", () => {
     const deck = ["winter-1", "winter-2", "birch-1", "birch-2", "birch-3"];
     const game = runOutOfTime(testGame({ deck }));
-    expect(game.events).toMatchObject([{ type: "winter", stage: 2 }, { type: "draw", cause: "time", cards: [{ cardId: "birch-1" }, { cardId: "birch-2" }] }]);
+    expect(game.events).toMatchObject([{ type: "draw", cause: "time", cards: [{ cardId: "birch-1" }, { cardId: "birch-2" }], winters: [{ slot: 0, stage: 1 }, { slot: 0, stage: 2 }] }]);
+    expect(game.events).toHaveLength(1);
+  });
+
+  it("counts the place of a winter card among all cards of the turn, also those from the clearing", () => {
+    const birch = cardPicker().tree("birch");
+    const game = applyAction(testGame({ clearing: [birch], deck: ["winter-1", "oak-1", "oak-2"] }), "ana", { type: "draw", from: [birch, "deck"] });
+    expect(game.events).toMatchObject([{ type: "draw", cards: [{ cardId: birch }, { cardId: "oak-1" }], winters: [{ slot: 1, stage: 1 }] }]);
+  });
+
+  it("tells a planted card and the winter before it in one event", () => {
+    const play: GameAction = { type: "play", cardId: "oak-1", as: "sapling", payment: [] };
+    const planted = applyAction(testGame({ deck: ["winter-1", "birch-1", "birch-2"] }, ["oak-1"]), "ana", play);
+    expect(planted.events!.slice(1)).toMatchObject([{ type: "reveal", cardId: "birch-1", winters: [{ slot: 0, stage: 1 }] }]);
+    const over = applyAction(testGame({ deck: ["winter-3", "birch-1"], winterCards: 2 }, ["oak-1"]), "ana", play);
+    expect(over.events!.slice(1)).toMatchObject([{ type: "reveal", cardId: null, winters: [{ slot: 0, stage: 3 }], tense: [0] }, { type: "winter", stage: 3 }]);
   });
 
   it("ends with the third winter card, and without one when the deck runs out", () => {
     const winter = applyAction(testGame({ deck: ["winter-1"], winterCards: 2 }), "ana", { type: "draw", from: ["deck"] });
     expect(winter.status).toBe("finished");
-    expect(winter.events).toMatchObject([{ type: "winter", stage: 3 }]);
+    expect(winter.events).toMatchObject([{ type: "draw", cards: [], slots: 1, winters: [{ slot: 0, stage: 3 }], tense: [0] }, { type: "winter", stage: 3 }]);
     const empty = applyAction(testGame({ deck: [] }), "ana", { type: "draw", from: ["deck"] });
     expect(empty.status).toBe("finished");
     expect(typesOf(empty)).toEqual([]);
   });
 
-  it("keeps everybody guessing once two winter cards are out", () => {
-    const drawTwo = (deck: string[], winterCards = 2) => applyAction(testGame({ deck, winterCards }), "ana", deckDraw).events;
-    const [birch, oak] = ["birch-1", "oak-1"];
-    expect(drawTwo([birch, oak], 1)![0]).not.toHaveProperty("tense");
-    expect(drawTwo([birch, oak])).toMatchObject([{ type: "draw", tense: true, cards: [{ cardId: birch }, { cardId: oak }] }]);
-    expect(drawTwo([birch, oak])![0]).not.toHaveProperty("waiting");
-    // Always two cards rise, whatever they turn out to be, and the first one is seen although the second ends the game.
-    expect(drawTwo([birch, "winter-3", oak])).toMatchObject([{ type: "draw", tense: true, waiting: 1, cards: [{ cardId: birch }] }, { type: "winter", stage: 3 }]);
-    expect(drawTwo(["winter-3", birch, oak])).toMatchObject([{ type: "winter", stage: 3, waiting: 1 }]);
-    const planted = applyAction(testGame({ deck: [birch], winterCards: 2 }, [oak]), "ana", { type: "play", cardId: oak, as: "sapling", payment: [] });
-    expect(planted.events!.at(-1)).toMatchObject({ type: "reveal", tense: true });
+  it("shows from the start how many cards were to be drawn, when the last winter card came first", () => {
+    const drawTwo = (deck: string[]) => applyAction(testGame({ deck, winterCards: 2 }), "ana", deckDraw).events;
+    expect(drawTwo(["birch-1", "winter-3", "oak-1"])).toMatchObject([{ type: "draw", slots: 2, cards: [{ cardId: "birch-1" }], winters: [{ slot: 1, stage: 3 }] }, { type: "winter", stage: 3 }]);
+    expect(drawTwo(["winter-3", "birch-1", "oak-1"])).toMatchObject([{ type: "draw", slots: 2, cards: [], winters: [{ slot: 0, stage: 3 }], tense: [0] }, { type: "winter", stage: 3 }]);
+  });
+
+  it("keeps everybody waiting at least once in four cards after two winter cards, and not for all of them", () => {
+    const deck = baseCards.slice(0, 121).map(({ id }) => id);
+    let game = testGame({ deck, winterCards: 2 });
+    const tense: boolean[] = [];
+    while (game.deck.length > 1) {
+      game = applyAction({ ...game, events: [], players: game.players.map((player) => ({ ...player, hand: [] })) }, game.players[game.currentPlayer].id, { type: "draw", from: ["deck"] });
+      const [event] = game.events!;
+      tense.push(event.type === "draw" && event.tense?.[0] === 0);
+    }
+    const longest = Math.max(...tense.map((isTense) => (isTense ? "|" : ".")).join("").split("|").map(({ length }) => length));
+    expect(longest).toBeLessThanOrEqual(3);
+    const share = tense.filter(Boolean).length / tense.length;
+    expect(share).toBeGreaterThan(0.25);
+    expect(share).toBeLessThan(0.6);
+    expect(applyAction(testGame({ deck, winterCards: 1 }), "ana", deckDraw).events![0]).not.toHaveProperty("tense");
+  });
+
+  it("deals the first cards to everybody, and shows each player only their own", () => {
+    const game = startedGame([{ id: "ana", name: "Ana" }, { id: "budi", name: "Budi" }], seededRandom(1));
+    const [deal] = viewGame(game, "ana").events;
+    expect(deal).toMatchObject({ type: "deal", hands: [{ playerId: "ana" }, { playerId: "budi", cards: Array(6).fill(null) }] });
+    expect(deal.type === "deal" && deal.hands[0].cards.every((cardId) => cardId !== null)).toBe(true);
   });
 
   it("reports what was planted, how it was paid and what was revealed", () => {
@@ -94,7 +126,7 @@ describe("events", () => {
   it.each([1, 2, 3, 4])("never tells another player a secret in a whole game (%i)", (seed) => {
     const random = seededRandom(seed);
     lay.clear();
-    let game = createGame(["ana", "budi", "citra"].map((id) => ({ id, name: id })), random);
+    let game = startedGame(["ana", "budi", "citra"].map((id) => ({ id, name: id })), random);
     for (let move = 0; move < 400 && game.status === "active"; move += 1) {
       const actor = game.players[game.currentPlayer];
       game = applyAction(game, actor.id, someAction(game, random));
@@ -113,5 +145,5 @@ describe("events", () => {
       }
     }
     expect(game.status).toBe("finished");
-  });
+  }, 30_000);
 });

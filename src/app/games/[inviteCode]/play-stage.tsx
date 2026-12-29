@@ -37,7 +37,7 @@ export function PlayStage({ cardId, options, fitting, chosen, payment, aside, mo
   const halves = card.kind === "split" ? options.filter(({ as }) => as !== "sapling") : [];
   const open = fitting.filter(({ as }) => as !== "sapling");
   const playable = chosen && !flipped ? [chosen.as] : open.map(({ as }) => as);
-  const paying = chosen !== null && chosen.cost > 0 && !aside;
+  const paying = chosen !== null && chosen.cost > 0 && !chosen.blocked && !aside;
   return (
     <section aria-label="Play a card" className={styles.stage} data-aside={aside} data-paying={paying} data-stage="">
       <div className={styles.card} data-card={cardId} data-flipped={flipped}>

@@ -4,8 +4,9 @@
 .small { min-height: 34px; padding: 0 14px; font-size: .88rem; white-space: nowrap; }
 .empty { max-width: 40ch; margin: 0; font-size: 1.05rem; }
 
-/* The blizzard takes them away; what comes after it is the final count. */
-.table[data-ending="true"] > :is(.top, .bottom, .panel) { visibility: hidden; transition: visibility 0s calc(1.4s + var(--after, 0ms)); }
+/* While a card may be the last winter there is nothing else to look at; what is under them keeps its place. After the storm the final count comes. */
+.table > :is(.top, .bottom, .panel, .caption) { transition: opacity .3s; }
+.table:is([data-suspense="true"], [data-ending="true"]) > :is(.top, .bottom, .panel, .caption) { visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; }
 
 .top { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: 8px 18px; padding: 10px 18px; pointer-events: none; }
 .top > a, .top button { pointer-events: auto; }
@@ -26,6 +27,8 @@
 .hand > .held[data-full="true"] { background: var(--sun); }
 .facts { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 4px 10px; border-radius: 8px; background: rgb(248 251 250 / .7); line-height: 1.35; }
 .visited { color: var(--muted); }
+.warning { flex: 0 0 auto; margin: 0; padding: 5px 13px; border: 1px solid rgb(200 232 247 / .9); border-radius: 10px 8px 11px 7px; color: #eaf7fd; background: #1c4656; font-weight: 700; white-space: nowrap; animation: chill 2.4s ease-in-out infinite alternate; }
+@keyframes chill { from { box-shadow: 0 0 4px rgb(190 228 246 / .5); } to { box-shadow: 0 0 20px 3px rgb(190 228 246 / .95); } }
 
 .panel { position: fixed; z-index: 5; top: 60px; right: 18px; display: flex; flex-direction: column; width: 18rem; max-height: min(26rem, 60dvh); padding: 8px 8px 12px 16px; border-radius: 14px 11px 15px 10px; background: rgb(248 251 250 / .97); box-shadow: 0 2px 18px rgb(23 48 44 / .22); }
 .panelTitle { display: flex; align-items: center; justify-content: space-between; }
@@ -49,6 +52,9 @@
 .bottom button { pointer-events: auto; }
 .moves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .views { grid-column: -2; display: flex; flex-wrap: wrap-reverse; gap: 8px; justify-content: flex-end; }
+/* Everybody only watches, so nothing to press lies over it. Its place stays free, and the camera where it is. */
+.table :is(.moves, .views) { transition: opacity .22s ease-out; }
+.table[data-watching="true"] :is(.moves, .views) { visibility: hidden; opacity: 0; transition: opacity .22s ease-in, visibility 0s .22s; }
 .turn { margin: 0; padding: 5px 10px; border-radius: 8px; background: rgb(248 251 250 / .8); font-weight: 700; }
 .turn span { display: block; color: var(--moss-dark); }
 .clock { font-variant-numeric: tabular-nums; }
@@ -59,16 +65,31 @@
 /* While a card is being played, a message takes room of its own, instead of lying below that card. */
 .table:has([data-stage]) .prompts:has(> :not([hidden])) { position: static; grid-column: 1 / -1; order: -1; justify-self: center; transform: none; }
 .prompt { margin: 0; padding: 7px 14px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .96); font-weight: 700; text-align: center; }
+/* Before the first turn, for a hand without a tree. */
+.swap { width: min(360px, calc(100vw - 24px)); padding: 12px 16px 16px; border-radius: 16px 12px 17px 11px; background: rgb(248 251 250 / .97); box-shadow: 0 2px 18px rgb(23 48 44 / .3); text-align: center; }
+.swap h2 { margin: 0; font-size: 2.3rem; line-height: 1.1; }
+.swap p { margin: 2px 0 12px; }
+.swap div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 14px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .97); }
 .offer p { margin: 0; font-weight: 700; }
 /* What everybody is watching. */
 .caption { position: fixed; z-index: 4; top: max(66px, var(--cover-top, 0px) + 4px); left: 50%; width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; transform: translateX(-50%); pointer-events: none; }
 /* The cards of a scene, for whoever looks at cards instead of the 3D world. */
-.shown { --card-w: min(160px, 78vw / max(var(--count), 2)); position: fixed; z-index: 4; top: 46%; left: 50%; display: flex; gap: 12px; padding: 14px; border-radius: 18px; background: rgb(23 48 44 / .82); transform: translate(-50%, -50%); pointer-events: none; animation: rise .5s cubic-bezier(.2, .8, .3, 1.1); }
+.shown { --card-w: min(160px, 78vw / max(var(--count), 2)); position: fixed; z-index: 4; top: 46%; left: 50%; display: grid; grid-template-columns: repeat(var(--count), auto); gap: 12px; padding: 14px; border-radius: 18px; background: rgb(23 48 44 / .82); transform: translate(-50%, -50%); pointer-events: none; animation: rise .5s cubic-bezier(.2, .8, .3, 1.1); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 0) scale(.7); } }
-/* The next card may end the game: it trembles, and then its back turns away. */
+/* The storm takes them with it. */
+.table[data-ending="true"] .shown { visibility: hidden; transition: visibility 0s 2.7s; }
+/* Cards from the deck lie face down until their back turns away. A winter card fades, and the next one comes to its place. */
+.shownPlace { position: relative; display: block; width: var(--card-w); aspect-ratio: 300 / 466; }
+.shownPlace > .card { position: absolute; inset: 0; width: auto; }
+.shown [data-turns] > [data-back]:not(:first-child) { position: absolute; inset: 0; animation: reveal var(--flip) ease-in var(--turns) both; }
 .shown [data-tense] { animation: tremble var(--tremble) linear var(--from) both; }
-.shown [data-tense] > [data-back]:not(:first-child) { position: absolute; inset: 0; animation: reveal var(--flip) ease-in calc(var(--from) + var(--tremble)) both; }
+.shown [data-leaves] { animation: vanish var(--fading) ease var(--fades) both; }
+.shown [data-follows] { animation: arrive var(--coming) ease-out var(--comes) both; }
+.shown [data-follows][data-tense] { animation: arrive var(--coming) ease-out var(--comes) backwards, tremble var(--tremble) linear var(--from); }
+.shown [data-follows][data-leaves] { animation: arrive var(--coming) ease-out var(--comes) backwards, vanish var(--fading) ease var(--fades) forwards; }
+@keyframes vanish { to { opacity: 0; visibility: hidden; } }
+@keyframes arrive { from { opacity: 0; transform: translateX(-60vw) scale(.5); } }
 @keyframes tremble { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: rotate(-2.5deg); box-shadow: 0 0 0 6px rgb(230 245 255 / .5); } 20%, 40%, 60%, 80% { transform: rotate(2.5deg); } }
 @keyframes reveal { to { transform: rotateY(90deg); visibility: hidden; } }
 .caption[hidden] { display: none; }
@@ -207,6 +228,10 @@
   .clearing[data-alone="false"], .clearing[data-alone="false"]:not(:focus-within) { --card-w: 62px; top: calc(var(--cover-top, 88px) + 4px); right: 10px; left: 10px; flex-wrap: nowrap; justify-content: safe center; width: auto; max-width: none; height: auto; padding: 6px; overflow-x: auto; clip-path: none; transform: none; }
 }
 /* The narrowest phones: what a player holds goes below the winter, not the buttons below both. */
+@media (max-width: 760px) {
+  /* Below what there is to know, in a row of its own. */
+  .warning { order: 1; margin: 0 auto; padding: 3px 12px; font-size: .84rem; }
+}
 @media (max-width: 374px) {
   .facts { flex: 1 1 0; min-width: 0; }
 }
@@ -215,6 +240,11 @@
   .top { flex-wrap: wrap; gap: 3px 10px; padding: 3px 10px; }
   .top :global(.brand) { display: none; }
   .places { flex: 1 1 calc(100% - 200px); }
+  .warning { order: 1; margin: 0; padding: 2px 10px; font-size: .8rem; }
+  .top:has(.warning) .winter { display: none; }
+  .swap { padding: 6px 14px 10px; }
+  .swap h2 { font-size: 1.7rem; }
+  .swap p { margin-bottom: 6px; }
   .facts { flex: 0 0 auto; order: 1; font-size: .8rem; }
   .bottom { grid-template: "moves hand views" auto / minmax(222px, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 6px 10px; padding-inline: 10px; }
   .moves { grid-area: moves; flex-wrap: wrap-reverse; gap: 6px; }
@@ -244,4 +274,5 @@
   .hand, .hand[data-hidden], .hand .card { transition: none; }
   .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .clearing .card { animation: none; }
   .fading { transition: none; }
+  .warning { animation: none; }
 }

@@ -138,7 +138,7 @@ describe("game table", () => {
     click("Take card");
     await screen.findByText("Pick your second card from the deck or the clearing");
     expect(actions()).toEqual([{ type: "draw", from: ["deck"] }]);
-    expect(world.pick).toHaveBeenLastCalledWith([]);
+    await waitFor(() => expect(world.pick).toHaveBeenLastCalledWith([]));
     expect(button("Oak")).toBeTruthy();
     expect(visited).toBe("middle");
 
@@ -692,6 +692,38 @@ describe("game table", () => {
       expect(isHidden()).toBe(true);
       click("Cancel");
       expect(isHidden()).toBe(false);
+    });
+
+    it("keeps the hand while a card is paid, also once the price is met", () => {
+      const { state } = withFox();
+      show(viewGame(state, "ana"));
+      const isHidden = () => screen.getByRole("region", { name: "Your hand" }).hasAttribute("data-hidden");
+      click(/^Red Fox \//);
+      expect(isHidden()).toBe(true);
+      click(/^Red Fox.*Left half/);
+      expect(isHidden()).toBe(true);
+      click("Place on the left of Oak");
+      expect(isHidden()).toBe(false);
+      click("Birch");
+      click("Beech");
+      expect((button("Play card")).disabled).toBe(false);
+      expect(isHidden()).toBe(false);
+    });
+
+    it("asks for no payment that the player cannot make", () => {
+      const oak = cardPicker().tree("oak");
+      show(viewGame(testGame({}, [oak]), "ana"));
+      click("Oak");
+      expect(screen.getByText("Not enough cards to pay")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Pay for a card" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Your hand" }).hasAttribute("data-hidden")).toBe(false);
+    });
+
+    it("clears the screen while a move is watched", () => {
+      const view = viewGame(state, "ana");
+      show(view, true, false, { id: 1, version: 1, playerId: "ana", type: "pay", cards: ["birch-1"] } as EventView);
+      expect(document.querySelector("main")!.dataset.watching).toBe("true");
+      expect(screen.getByRole("region", { name: "Your hand" }).hasAttribute("data-hidden")).toBe(true);
     });
 
     it("hides the hand from whoever waits, until they ask for it", () => {
