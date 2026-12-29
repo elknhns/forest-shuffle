@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Graphics } from "./forest-3d/graphics";
 import { SettingsPanel } from "./settings-panel";
-import type { SoundSettings } from "./sound/settings";
+import type { SoundSettings } from "../../sound/settings";
 
 afterEach(cleanup);
 

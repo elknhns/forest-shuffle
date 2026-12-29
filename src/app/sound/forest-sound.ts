@@ -1,4 +1,4 @@
-import type { SpeciesId } from "../../../../game/engine/cards";
+import type { SpeciesId } from "../../game/engine/cards";
 import { createChorus, type Singer } from "./chorus";
 import { breath, noiseOf, pluck, tone, type Stage } from "./instruments";
 import type { SoundSettings } from "./settings";
@@ -156,8 +156,8 @@ export function createWind({ context, wind }: Mixer) {
   };
 }
 
-/** `hear` tells where an animal is at the moment, seen from the player. */
-export function createForestSound(first: SoundSettings, hear: (id: string) => Bearing): ForestSound {
+/** `hear` tells where an animal is at the moment, seen from the player; `onHeard` whether the browser lets anything be heard. */
+export function createForestSound(first: SoundSettings, hear: (id: string) => Bearing, onHeard: (isHeard: boolean) => void = () => undefined): ForestSound {
   let settings = first;
   let mixer: (Mixer & { context: AudioContext }) | null = null;
   let wind: ReturnType<typeof createWind> | null = null;
@@ -257,6 +257,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
         return;
       }
       const context = new AudioContext({ latencyHint: "playback" });
+      context.onstatechange = () => onHeard(context.state === "running");
       mixer = { ...createMixer(context), context };
       mixer.out.gain.value = 0;
       wind = createWind(mixer);
@@ -270,6 +271,10 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
     },
     dispose() {
       clearInterval(timer);
+      if (mixer) {
+        mixer.context.onstatechange = null;
+        onHeard(false);
+      }
       void mixer?.context.close().catch(() => undefined);
       mixer = null;
     }

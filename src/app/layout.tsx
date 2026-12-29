@@ -2,7 +2,8 @@ import { ColorSchemeScript, createTheme, MantineProvider } from "@mantine/core";
 import type { Metadata } from "next";
 import { Amatic_SC, Roboto_Condensed } from "next/font/google";
 import { MistProvider } from "./components/mist";
-import "@mantine/core/styles.css";
+import { SoundProvider } from "./sound/sound-provider";
+import "@mantine/core/styles.layer.css";
 import "./globals.css";
 
 const displayFont = Amatic_SC({
@@ -27,7 +28,8 @@ const theme = createTheme({
 
 export const metadata: Metadata = {
   title: "Forest Shuffle",
-  description: "Play Forest Shuffle online with 2 to 5 players or against bots and watch your forest grow in 3D."
+  description: "Play Forest Shuffle online with 2 to 5 players or against bots and watch your forest grow in 3D.",
+  appleWebApp: { capable: true, title: "Forest Shuffle", statusBarStyle: "default" }
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -37,7 +39,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ColorSchemeScript defaultColorScheme="light" />
       </head>
       <body suppressHydrationWarning>
-        <MantineProvider defaultColorScheme="light" theme={theme}><MistProvider>{children}</MistProvider></MantineProvider>
+        <MantineProvider defaultColorScheme="light" theme={theme}><SoundProvider><MistProvider>{children}</MistProvider></SoundProvider></MantineProvider>
       </body>
     </html>
   );

@@ -1,4 +1,4 @@
-import type { SpeciesId } from "../../../../game/engine/cards";
+import type { SpeciesId } from "../../game/engine/cards";
 import { breath, throat, tone, type Curve, type Stage } from "./instruments";
 
 /** Whoever belongs to the same choir may answer a voice that is not of its own kind. */
