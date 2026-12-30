@@ -38,7 +38,7 @@ type Draft = { cardId: string; turn: number; option: PlayOption | null; near: st
 type Dragged = { cardId: string; x: number; y: number; spot: number | null; paying: boolean };
 
 /** What the 3D world tells whoever plays in it. */
-export type SceneHandlers = { onInspect?: (faces: CardFace[]) => void; onTake?: (card: "deck" | string) => void; onSpot?: (spot: number) => void };
+export type SceneHandlers = { onInspect?: (face: CardFace | null) => void; onTake?: (card: "deck" | string) => void; onSpot?: (spot: number) => void };
 
 type GameTableProps = {
   game: Game & { view: GameView };
@@ -100,6 +100,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   /** The lighter view is offered once, to whose device cannot keep up. */
   const [offered, setOffered] = useState(false);
   const [inspected, setInspected] = useState<CardFace[]>([]);
+  /** The card of the animal or tree that the camera stays with. */
+  const [followed, setFollowed] = useState<CardFace | null>(null);
   /** What the player pressed last, "deck" or a card of the clearing. */
   const [picked, setPicked] = useState<{ turn: number; from: string } | null>(null);
   /** The version in which the player drew. */
@@ -187,6 +189,22 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   useEffect(() => world.current?.pick(toTake ? [toTake] : []), [toTake, world]);
   useEffect(() => world.current?.lookDown(showingCards), [showingCards, world]);
 
+  /** Whoever takes a card in their hand needs to see the whole forest again. */
+  const plays = draft !== null || dragged !== null;
+  useEffect(() => {
+    if (followed && plays) {
+      world.current?.letGo();
+    }
+  }, [followed, plays, world]);
+  useEffect(() => {
+    if (!followed) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && world.current?.letGo();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [followed, world]);
+
   // Somebody with several games open sees from the tab where they are needed.
   useEffect(() => {
     const title = document.title;
@@ -220,7 +238,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
     setPicked(null);
   }
   useEffect(() => {
-    scene.current.onInspect = setInspected;
+    scene.current.onInspect = setFollowed;
   }, [scene]);
   useEffect(() => {
     scene.current.onTake = choose;
@@ -421,6 +439,14 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
 
       <p aria-live="polite" className={styles.caption} hidden={!watching || watching.type === "winter"}>{watching && watching.type !== "winter" ? describe(watching, view) : null}</p>
+
+      {followed && !showingCards ? (
+        <aside aria-label={getSpecies(followed.species).name} className={styles.followed}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img alt={`${getSpecies(followed.species).name}: ${getSpecies(followed.species).text}`} key={followed.image} src={followed.image} />
+          <button aria-label="Back to the forest" onClick={() => world.current?.letGo()} type="button">×</button>
+        </aside>
+      ) : null}
 
       {watching && showingCards ? <ShownCards event={watching} /> : null}
 

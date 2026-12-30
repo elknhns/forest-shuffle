@@ -428,7 +428,8 @@ const redSquirrel: Beast = {
 
 // --- Animals with a shape of their own ---------------------------------------------------
 
-async function mole(detail: Detail): Promise<BufferGeometry> {
+/** The heap of loose earth above a hole of the mole. */
+async function molehill(detail: Detail): Promise<BufferGeometry> {
   const soil: Bone[] = Array.from({ length: 15 }, (_, index) => {
     const angle = index * 2.4;
     const reach = Math.sqrt(index / 15) * 0.42;
@@ -444,7 +445,10 @@ async function mole(detail: Detail): Promise<BufferGeometry> {
     const size = 0.018 + ((index * 5) % 7) * 0.0055;
     return bead([Math.cos(angle) * reach - 0.06, Math.max(size * 0.5, 0.2 - reach * 0.36), Math.sin(angle) * reach], [size, size * 0.8, size * 1.1], index % 2 ? "#4c3524" : "#76583d", "far");
   });
+  return finish([detail === "near" ? heap : await simplified(heap, 0.16), ...clods]).scale(1.35, 1.35, 1.35);
+}
 
+async function mole(detail: Detail): Promise<BufferGeometry> {
   const velvet = "#2e2b2e";
   const pink = "#dfa395";
   const bones: Bone[] = [
@@ -464,8 +468,7 @@ async function mole(detail: Detail): Promise<BufferGeometry> {
     }
   });
   const model = finish([
-    ...(detail === "near" ? [heap, body, fur(body, 13000, ([x, , z]) => (x > 0.33 || Math.abs(z) > 0.165 ? 0 : 0.016))] : [await simplified(heap, 0.16), await simplified(body, 0.18)]),
-    ...clods,
+    ...(detail === "near" ? [body, fur(body, 13000, ([x, , z]) => (x > 0.33 || Math.abs(z) > 0.165 ? 0 : 0.016))] : [await simplified(body, 0.18)]),
     bead([0.434, 0.352, 0], [0.016, 0.018, 0.02], "#e8a99b", detail),
     ...whiskers([0.4, 0.34, 0.018])
   ]);
@@ -522,5 +525,6 @@ export const beastBuilders = {
   "european-fat-dormouse": rigged(dormouse),
   "red-squirrel": rigged(redSquirrel),
   mole,
+  molehill,
   hedgehog
 };

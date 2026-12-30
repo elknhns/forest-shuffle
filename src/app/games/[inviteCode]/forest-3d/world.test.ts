@@ -13,7 +13,7 @@ import { MIDDLE } from "./middle";
 import { createMiddleIsland } from "./middle-island";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
-const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0 }));
+const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0, fov: 0 }));
 
 // jsdom has no WebGL, so only the drawing itself is replaced.
 vi.mock("three", async (importOriginal) => ({
@@ -27,13 +27,23 @@ vi.mock("three", async (importOriginal) => ({
     setSize() {}
     dispose() {}
     render(scene: unknown, camera: unknown) {
-      Object.assign(drawn, { scene, camera, times: drawn.times + 1 });
+      Object.assign(drawn, { scene, camera, fov: (camera as PerspectiveCamera).fov, times: drawn.times + 1 });
     }
   }
 }));
 const box = new BoxGeometry(1, 1, 1);
 box.computeBoundingBox();
-vi.mock("./model-library", () => ({ lookOf: (species: string | null) => ({ geometry: box, smooth: true, scale: species === "peacock-butterfly" ? 0.1 : 1 }), caveLook: () => box }));
+/** The things whose detailed model was asked for. */
+const detailed = new Set<string>();
+vi.mock("./model-library", () => ({
+  lookOf: (species: string | null, key: string, close: boolean) => {
+    if (close) {
+      detailed.add(key);
+    }
+    return { geometry: box, smooth: true, scale: species === "peacock-butterfly" ? 0.1 : 1 };
+  },
+  caveLook: () => box
+}));
 
 const onPick = vi.fn();
 const onVisit = vi.fn();
@@ -218,6 +228,23 @@ describe("life in the forest", () => {
     expect(at(hares[0]).length()).toBeLessThan(underway.length() - 0.3);
   });
 
+  it("calls a new animal to life with light that does not stay, but no tree", () => {
+    start();
+    show(withHares(1), 0, true);
+    draw(5000);
+    const lights = () => (drawn.scene as Scene).getObjectsByProperty("name", "awakening").length;
+    expect(lights()).toBe(0);
+    show(withHares(2), 0, false);
+    draw(100);
+    expect(lights()).toBe(1);
+    draw(4000);
+    expect(lights()).toBe(0);
+
+    show([...withHares(2), { id: "new", face: null, position: [9, 0, 0], dwellers: [] }], 0, false);
+    draw(100);
+    expect(lights()).toBe(0);
+  });
+
   it("keeps animals moving while somebody can see them", () => {
     start();
     show(withHares(1), 0, true);
@@ -331,6 +358,14 @@ describe("the islands of all players", () => {
     draw(60);
     expect(find("a0")!.scale.y).toBeLessThan(0.9);
     expect(find("b0")!.scale.y).toBe(1);
+  });
+
+  it("asks for the detailed models of one's own forest while the camera is still elsewhere, and for none that it will not need", () => {
+    start();
+    detailed.clear();
+    // Budi's tree is too far away for them, also from where the camera goes.
+    world.show(table(), "budi", "ana");
+    expect([...detailed]).toEqual(["a0"]);
   });
 
   it("floats straight to another island without turning, also after the player moved the camera", () => {
@@ -466,6 +501,14 @@ describe("the middle island", () => {
     expect(onTake).toHaveBeenLastCalledWith(beech);
     click(seen("deck"));
     expect(onTake).toHaveBeenLastCalledWith("deck");
+  });
+
+  it("lets the deck lie flat on the ground, with nothing of it in the snow", () => {
+    const middle = createMiddleIsland(new Scene(), { value: 0 }, () => undefined);
+    middle.show([], 160, true);
+    const upOf = new Vector3(0, 0, 1).applyQuaternion(middle.poseOf("deck", true).quaternion!);
+    expect(upOf.y).toBeCloseTo(1);
+    middle.dispose();
   });
 
   it("lets a card leave the deck as it lies there, so it only has to turn over", () => {
@@ -846,6 +889,33 @@ describe("a scene that everybody watches", () => {
     expect((drawn.scene as Scene).getObjectsByProperty("name", "flying-face-down").some(({ position }) => position.distanceTo(place) < 3)).toBe(true);
   });
 
+  it("pulls the view towards a card that trembles, and lets go when it was nothing", () => {
+    open();
+    const tense = event({ type: "draw", cause: "turn", cards: [{ cardId: null, from: "deck" }], slots: 1, tense: [0] });
+    const [card] = openingsOf(tense);
+    void world.watch({ event: tense, islandId: "budi", spot: null }, sceneMs(tense, false));
+    draw(card.at - 40);
+    expect(drawn.fov).toBe(40);
+    draw(card.flipAt - card.at);
+    expect(drawn.fov).toBeGreaterThan(60);
+    // Only the picture is strained; the camera itself stays where it was.
+    expect((drawn.camera as PerspectiveCamera).fov).toBe(40);
+    draw(card.overAt - card.flipAt + 40);
+    expect(drawn.fov).toBe(40);
+  });
+
+  it("does not let go after the last winter card before the storm hides everything", () => {
+    open();
+    const last = event({ type: "draw", cause: "turn", cards: [], slots: 1, winters: [{ slot: 0, stage: 3 }], tense: [0] });
+    void world.watch({ event: last, islandId: "budi", spot: null }, sceneMs(last, false));
+    draw(sceneMs(last, false) + 100);
+    void world.watch({ event: event({ type: "winter", stage: 3 }), islandId: "budi", spot: null }, STORM.ms);
+    draw(1000);
+    expect(drawn.fov).toBe(66);
+    draw(STORM.whiteBy);
+    expect(drawn.fov).toBe(40);
+  });
+
   it("leaves the last winter card where it is until the storm hides it", () => {
     open();
     const last = event({ type: "draw", cause: "turn", cards: [], slots: 2, winters: [{ slot: 0, stage: 3 }], tense: [0] });
@@ -966,6 +1036,28 @@ describe("a scene that everybody watches", () => {
     expect(find("dig")).toBeTruthy();
     draw(4000);
     expect(find("dig")).toBeUndefined();
+  });
+
+  it("keeps the hole and its card where they are on the island, also when the island makes room", () => {
+    open();
+    watch(plant);
+    draw(landingMs(plant, false) - 20);
+    const island = find("dig")!.parent!;
+    const on = (name: string) => island.worldToLocal(find(name)!.getWorldPosition(new Vector3()));
+    const eye = () => island.worldToLocal((drawn.camera as PerspectiveCamera).position.clone());
+    const [hole, card, seen, berth] = [on("dig"), on("flying-face-down"), eye(), island.position.clone()];
+    world.show([forests[0], { ...forests[1], trees: forest(6) }], "ana");
+    for (let step = 0; step < 6; step += 1) {
+      draw(200);
+      expect(on("dig").distanceTo(hole)).toBeLessThan(0.001);
+      // Nor does it slide through the picture.
+      expect(eye().distanceTo(seen)).toBeLessThan(0.01);
+      const now = find("flying-face-down") && on("flying-face-down");
+      if (now) {
+        expect(Math.hypot(now.x - card.x, now.z - card.z)).toBeLessThan(0.001);
+      }
+    }
+    expect(island.position.distanceTo(berth)).toBeGreaterThan(3);
   });
 
   it("jumps there and back with reduced motion, without flying cards", () => {
@@ -1282,5 +1374,77 @@ describe("a flock of butterflies", () => {
       canvas.dispatchEvent(new MouseEvent(type, { clientX: ((x + 1) / 2) * 800, clientY: ((1 - y) / 2) * 600 }));
     }
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ species: "peacock-butterfly" }));
+  });
+});
+
+describe("an animal or tree that is pressed", () => {
+  const pick = cardPicker();
+  const hare = pick.dweller("european-hare", "left");
+  const trees = () => layoutForest([testTree("t0", pick.tree("oak"), { left: [hare] }), testTree("t1", pick.tree("birch"))]);
+  const eye = () => (drawn.camera as PerspectiveCamera).position.clone();
+  const whereIs = (name: string) => (drawn.scene as Scene).getObjectByName(name)!.getWorldPosition(new Vector3());
+  let forest: PlacedTree[];
+
+  function press(name: string, lift = 0) {
+    const canvas = container.querySelector("canvas")!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const { x, y } = whereIs(name).add(new Vector3(0, lift, 0)).project(drawn.camera as PerspectiveCamera);
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: ((x + 1) / 2) * 800, clientY: ((1 - y) / 2) * 600 }));
+    }
+  }
+  const open = () => {
+    forest = trees();
+    start();
+    Object.defineProperty(container, "clientWidth", { value: 800 });
+    Object.defineProperty(container, "clientHeight", { value: 600 });
+    show(forest, 0, true);
+    draw(4000);
+  };
+
+  it("is where the camera goes, and it stays with it wherever it hops", () => {
+    open();
+    const before = eye();
+    press(hare);
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ species: "european-hare" }));
+    draw(2000);
+    let furthest = 0;
+    const from = whereIs(hare);
+    for (let step = 0; step < 200; step += 1) {
+      draw(100, 50);
+      expect(eye().distanceTo(whereIs(hare))).toBeLessThan(5.5);
+      const seen = whereIs(hare).project(drawn.camera as PerspectiveCamera);
+      expect(Math.max(Math.abs(seen.x), Math.abs(seen.y))).toBeLessThan(0.6);
+      furthest = Math.max(furthest, whereIs(hare).distanceTo(from));
+    }
+    expect(furthest).toBeGreaterThan(0.4);
+    world.letGo();
+    expect(onPick).toHaveBeenLastCalledWith(null);
+    draw(3000);
+    expect(eye().distanceTo(before)).toBeLessThan(0.01);
+  });
+
+  it("is let go for a scene, after which the camera is back where it was", () => {
+    open();
+    const before = eye();
+    press("t1");
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ species: "birch" }));
+    draw(2000);
+    expect(eye().distanceTo(before)).toBeGreaterThan(1);
+    void world.watch({ event: { type: "cave", playerId: "ana", cards: null, count: 1, from: "hand" } as unknown as EventView, islandId: shownId, spot: null }, 10);
+    expect(onPick).toHaveBeenLastCalledWith(null);
+    draw(2000);
+    world.endWatch();
+    draw(3000);
+    expect(eye().distanceTo(before)).toBeLessThan(0.01);
+  });
+
+  it("is let go when it is gone", () => {
+    open();
+    press(hare);
+    draw(1500);
+    show(layoutForest([testTree("t1", pick.tree("oak"))]), 0, false);
+    draw(100);
+    expect(onPick).toHaveBeenLastCalledWith(null);
   });
 });

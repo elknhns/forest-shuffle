@@ -3,6 +3,7 @@ import { SimplifyModifier } from "three/examples/jsm/modifiers/SimplifyModifier.
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Detail } from "./catalog";
+import type { Blades } from "./leaf-blade";
 import type { LeafMorph } from "./leaf-morph";
 import { woodIn } from "./wood";
 
@@ -230,15 +231,19 @@ export function finish(pieces: BufferGeometry[]): BufferGeometry {
   const indexed = pieces.map((piece) => (piece.index ? piece : mergeVertices(piece)));
   const result = mergeGeometries(indexed);
   const morphs: LeafMorph[] = [];
+  const blades: Blades[] = [];
   let first = 0;
   for (const piece of indexed) {
     const morph = piece.userData.morph as LeafMorph | undefined;
     if (morph) {
       morphs.push({ ...morph, first });
     }
+    if (piece.userData.blades) {
+      blades.push({ ...(piece.userData.blades as Omit<Blades, "first">), first });
+    }
     first += piece.getAttribute("position").count;
   }
-  result.userData = { morphs, wood: woodIn(indexed) };
+  result.userData = { morphs, blades, wood: woodIn(indexed) };
   return result;
 }
 

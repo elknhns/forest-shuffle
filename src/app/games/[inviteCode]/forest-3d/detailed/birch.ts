@@ -3,7 +3,7 @@ import { BufferGeometry, CatmullRomCurve3, Color, Vector3 } from "three";
 import { leafColors } from "../leaf-colors";
 import type { Detail } from "./catalog";
 import { finish, noise, smoothstep } from "./sculpt";
-import { crownLeaves, inPerchSpace, leafShapes, lightShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
+import { crooked, crownLeaves, inPerchSpace, leafShapes, lightShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
 import { wooden } from "./wood";
 
 const BRANCHES = 40;
@@ -13,13 +13,13 @@ const GRAIN = 0.45;
 export function birch(detail: Detail): BufferGeometry {
   const near = detail === "near";
   const random = randomizer(17);
-  const trunkPoints = [[0, -0.05, 0], [0.05, 1, 0.02], [-0.04, 2.2, 0.05], [0.05, 3.3, -0.02], [0, 4.3, 0.02], [0.04, 5.1, 0]].map(([x, y, z]) => new Vector3(x, y, z));
+  const trunkPoints = crooked(5.1, 0.24, 17);
   const stem = new CatmullRomCurve3(trunkPoints);
 
   const branches = Array.from({ length: BRANCHES }, (_, index) => {
     const share = index / (BRANCHES - 1);
     const angle = index * 2.4 + random() * 0.7;
-    const start = stem.getPoint(0.5 + share * 0.49);
+    const start = stem.getPoint(0.54 + share * 0.45);
     // Widest a little below the middle, with a rounded top.
     const length = 0.24 + 0.98 * Math.sin(Math.PI * (0.3 + share * 0.68)) * (0.8 + random() * 0.4);
     const outward = new Vector3(Math.cos(angle), 0, Math.sin(angle));
@@ -40,7 +40,7 @@ export function birch(detail: Detail): BufferGeometry {
   };
 
   const pieces = trunkAndPerch(trunkPoints, 0.165, bark, GRAIN, detail, 0.14);
-  const leaves = crownLeaves(detail, leafShapes.oval, lightShapes.oval, 1.6);
+  const leaves = crownLeaves(detail, leafShapes.oval, lightShapes.oval, 1.6, "feathered");
   const crownCenter = new Vector3(0, 3.7, 0);
   const [dark, light, gold] = [leafColors.birch.dark, leafColors.birch.light, leafColors.birch.accent].map((color) => new Color(color));
   const [twigCount, leafCount] = [12, 13];

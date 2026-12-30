@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detailAt } from "../island";
+import { detailAt } from "../leaf-detail";
 import { lightShape, morphOf, packMorphs, unpackMorphs } from "./leaf-morph";
 
 const leaf = [[0, 0], [0.3, 0.5], [0, 1], [-0.3, 0.5]] as const;

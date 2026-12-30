@@ -24,7 +24,8 @@ type ForestSceneProps = {
   winter?: number;
   /** What the panels above the picture cover. */
   insets?: Insets;
-  onInspect: (faces: CardFace[]) => void;
+  /** What the camera stays with, or null once it has left. */
+  onInspect: (face: CardFace | null) => void;
   onVisit: (playerId: string) => void;
   onTake?: (card: "deck" | string) => void;
   onSpot?: (spot: number) => void;
@@ -56,7 +57,7 @@ export default function ForestScene({ players, visitedId, homeId, table = before
     }
     try {
       world.current = createForestWorld(container.current, {
-        onPick: (face) => handlers.current.onInspect([face]),
+        onPick: (face) => handlers.current.onInspect(face),
         onTake: (card) => handlers.current.onTake?.(card),
         onSpot: (spot) => handlers.current.onSpot?.(spot),
         onVisit: (island) => {

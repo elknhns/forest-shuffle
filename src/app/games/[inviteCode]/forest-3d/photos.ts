@@ -1,5 +1,7 @@
 import { RepeatWrapping, SRGBColorSpace, TextureLoader, type Texture, type WebGLRenderer } from "three";
 
+import { drawLeaves } from "./leaf-texture";
+
 /** Photographs of real surfaces in `public/textures`: the colours, and how the surface leans (red, green) and how much light gets there (blue). */
 const surfaces = ["bark", "cliff", "moss", "litter"] as const;
 type Surface = (typeof surfaces)[number];
@@ -10,6 +12,8 @@ const empty = (): { value: Texture | null } => ({ value: null });
 const slots = Object.fromEntries(surfaces.map((surface) => [surface, { color: empty(), relief: empty() }])) as Record<Surface, { color: { value: Texture | null }; relief: { value: Texture | null } }>;
 /** 0 shows the painted surfaces, 1 the photos. */
 const share = { value: 0 };
+/** Not a photo but drawn here, and shown together with them. */
+const leaves: { value: Texture | null } = { value: null };
 let arriving: Promise<Texture[]> | null = null;
 
 async function load(surface: Surface, kind: "color" | "relief"): Promise<Texture> {
@@ -24,6 +28,11 @@ async function load(surface: Surface, kind: "color" | "relief"): Promise<Texture
   return texture;
 }
 
+async function draw(): Promise<Texture> {
+  leaves.value ??= drawLeaves();
+  return leaves.value;
+}
+
 /** Decides for one picture whether its surfaces show the photos. They are only loaded once somebody wants them, and fade in. */
 export function createPhotos(renderer: Pick<WebGLRenderer, "initTexture">, onArrived: () => void) {
   let isWanted = false;
@@ -34,7 +43,7 @@ export function createPhotos(renderer: Pick<WebGLRenderer, "initTexture">, onArr
     want(next: boolean) {
       isWanted = next;
       if (next && !arriving) {
-        arriving = Promise.all(surfaces.flatMap((surface) => [load(surface, "color"), load(surface, "relief")]));
+        arriving = Promise.all([...surfaces.flatMap((surface) => [load(surface, "color"), load(surface, "relief")]), draw()]);
       }
       if (next && !waiting) {
         // Without them the painted surfaces simply stay.
@@ -63,6 +72,7 @@ export function createPhotos(renderer: Pick<WebGLRenderer, "initTexture">, onArr
 
 export const photosOf = (...wanted: Surface[]) => ({
   uPhotos: share,
+  uLeaves: leaves,
   ...Object.fromEntries(wanted.flatMap((surface) => [[`u_${surface}`, slots[surface].color], [`u_${surface}Relief`, slots[surface].relief]]))
 });
 

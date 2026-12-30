@@ -56,7 +56,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const cover = useCallback((panel: Insets) => setInsets({ ...panel, top: Math.max(panel.top, HEADER) }), []);
   const showWorld = useCallback(() => setPicture("ready"), []);
   const showCards = useCallback(() => setPicture("missing"), []);
-  const inspect = useCallback((faces: CardFace[]) => scene.current.onInspect?.(faces), []);
+  const inspect = useCallback((face: CardFace | null) => scene.current.onInspect?.(face), []);
   const choose = useCallback((spot: number) => scene.current.onSpot?.(spot), []);
   const take = useCallback((card: string) => scene.current.onTake?.(card), []);
   useEffect(() => {
@@ -121,7 +121,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
   const sounds = useSound();
-  useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, ownTurn: splash?.name === null ? splash.turn : null, still });
+  useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, suspense: mood.suspense, ownTurn: splash?.name === null ? splash.turn : null, still });
   const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
 
   function openBoards() {

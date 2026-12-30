@@ -18,7 +18,7 @@ import { useGame } from "./use-game";
 
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { leave: vi.fn(), lookDown: vi.fn(), pick: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
+const world = { leave: vi.fn(), lookDown: vi.fn(), letGo: vi.fn(), pick: vi.fn(), markSpots: vi.fn(), spotAt: vi.fn<(x: number, y: number) => number | null>() };
 let scene: React.RefObject<SceneHandlers>;
 let visited: string;
 const back = vi.fn();
@@ -438,10 +438,23 @@ describe("game table", () => {
     expect(screen.queryByRole("complementary", { name: "Log" })).toBeNull();
   });
 
-  it("shows the card of whatever was clicked in the forest", async () => {
+  it("shows only the part of the card that belongs to what was clicked in the forest", async () => {
     show(viewGame(testGame(), "ana"));
-    act(() => scene.current.onInspect?.([{ species: "red-fox", symbol: "oak", image: "/fox.jpg" }]));
-    expect(await screen.findByText("Red Fox")).toBeTruthy();
+    const fox = { species: "red-fox", symbol: "oak", image: "/fox.jpg" } as const;
+    act(() => scene.current.onInspect?.(fox));
+    const card = screen.getByRole("complementary", { name: "Red Fox" });
+    expect(within(card).getByRole("img").getAttribute("src")).toBe("/fox.jpg");
+    // Nothing covers the forest, so the camera can stay with the fox.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("Back to the forest");
+    expect(world.letGo).toHaveBeenCalledTimes(1);
+    act(() => scene.current.onInspect?.(null));
+    expect(screen.queryByRole("complementary", { name: "Red Fox" })).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(world.letGo).toHaveBeenCalledTimes(1);
+    act(() => scene.current.onInspect?.(fox));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(world.letGo).toHaveBeenCalledTimes(2);
   });
 
   it("leads straight back to the cards while everybody waits for a second card", () => {

@@ -1,12 +1,13 @@
 import { BufferGeometry, Color, Float32BufferAttribute, SRGBColorSpace, Uint32BufferAttribute } from "three";
 
+import { markVeins, packBlades, placesOn, unpackBlades, type Blades } from "./leaf-blade";
 import { lightShape, packMorphs, unpackMorphs, type LeafMorph } from "./leaf-morph";
 import { grainOf, packWood, unpackWood, type Wood } from "./wood";
 
 /**
  * A compact file for one model: gzip around a 12-byte header (vertex count, index count,
  * size of one position step), then indices, positions, normals and sRGB colours, and for a tree where its
- * bark is and, if it is detailed, how its leaves turn into those of the light model.
+ * bark is, where every corner lies on its leaf and, if it is detailed, how its leaves turn into those of the light model.
  */
 const HEADER = 12;
 
@@ -20,8 +21,8 @@ export async function encodeModel(geometry: BufferGeometry): Promise<Uint8Array>
   }
   const count = position.count;
   const step = Array.from(position.array).reduce((most, value) => Math.max(most, Math.abs(value)), 0) / 32767;
-  const { morphs = [], wood = [] } = geometry.userData as { morphs?: LeafMorph[]; wood?: Wood[] };
-  const tree = morphs.length + wood.length > 0 ? [...packWood(wood), ...packMorphs(morphs)] : [];
+  const { morphs = [], wood = [], blades = [] } = geometry.userData as { morphs?: LeafMorph[]; wood?: Wood[]; blades?: Blades[] };
+  const tree = morphs.length + wood.length + blades.length > 0 ? [...packWood(wood), ...packBlades(blades), ...packMorphs(morphs)] : [];
   const buffer = new ArrayBuffer(HEADER + index.count * 4 + count * 12 + tree.length * 4);
   const header = new DataView(buffer);
   header.setUint32(0, count, true);
@@ -59,8 +60,13 @@ export async function decodeModel(file: ArrayBuffer): Promise<BufferGeometry> {
   if (rest.length > 0) {
     const { array, count } = geometry.getAttribute("position");
     const wood = unpackWood(rest);
-    const morphs = unpackMorphs(rest.subarray(packWood(wood).length));
-    geometry.setAttribute("aGrain", new Float32BufferAttribute(grainOf(count, wood), 1));
+    const afterWood = rest.subarray(packWood(wood).length);
+    const { blades, length } = unpackBlades(afterWood);
+    const morphs = unpackMorphs(afterWood.subarray(length));
+    geometry.setAttribute("aGrain", new Float32BufferAttribute(markVeins(grainOf(count, wood), blades), 1));
+    if (blades.length > 0) {
+      geometry.setAttribute("aLeaf", new Float32BufferAttribute(placesOn(count, blades), 4));
+    }
     if (morphs.length > 0) {
       geometry.setAttribute("aLight", new Float32BufferAttribute(lightShape(array, morphs), 4));
     }

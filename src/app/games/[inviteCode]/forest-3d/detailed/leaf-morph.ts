@@ -18,6 +18,23 @@ function widthAt(shape: LeafShape, along: number): number {
 }
 const tipOf = (shape: LeafShape) => Math.max(...shape.map(([, along]) => along));
 
+/** Where on the light leaf each corner of the detailed one goes. */
+export function goalsOf(corners: readonly Corner[], light: LeafShape): Corner[] {
+  // Each corner of the light leaf gets the nearest one of its own side, and the others lie on the edges in between.
+  const taken = new Map<number, Corner>();
+  for (const goal of light) {
+    const free = corners.map((corner, index) => ({ index, corner })).filter(({ index, corner: [across] }) => !taken.has(index) && Math.sign(across) === Math.sign(goal[0]));
+    const nearest = free.sort((one, other) => Math.abs(one.corner[1] - goal[1]) - Math.abs(other.corner[1] - goal[1]))[0];
+    if (nearest) {
+      taken.set(nearest.index, goal);
+    }
+  }
+  return corners.map(([across, along], corner) => {
+    const height = Math.min(1, Math.max(0, along / tipOf(corners))) * tipOf(light);
+    return taken.get(corner) ?? [Math.sign(across) * widthAt(light, height), height];
+  });
+}
+
 /** `corners` are those of the detailed leaf; without a `light` shape it shrinks into its stem. */
 export function morphOf(corners: readonly Corner[], light: LeafShape | null, grow: number): Omit<LeafMorph, "first" | "leaves"> {
   const [stem, tip, side] = [
@@ -29,22 +46,9 @@ export function morphOf(corners: readonly Corner[], light: LeafShape | null, gro
   const [from, a, b] = [corners[stem], corners[tip], corners[side]];
   const [ax, ay, bx, by] = [a[0] - from[0], a[1] - from[1], b[0] - from[0], b[1] - from[1]];
   const area = ax * by - ay * bx;
-  // Each corner of the light leaf gets the nearest one of its own side, and the others lie on the edges in between.
-  const taken = new Map<number, Corner>();
-  for (const goal of light ?? []) {
-    const free = corners.map((corner, index) => ({ index, corner })).filter(({ index, corner: [across] }) => !taken.has(index) && Math.sign(across) === Math.sign(goal[0]));
-    const nearest = free.sort((one, other) => Math.abs(one.corner[1] - goal[1]) - Math.abs(other.corner[1] - goal[1]))[0];
-    if (nearest) {
-      taken.set(nearest.index, goal);
-    }
-  }
-  const weights = corners.map(([across, along], corner) => {
-    let goal: Corner = [0, 0];
-    if (light) {
-      const height = Math.min(1, Math.max(0, along / tipOf(corners))) * tipOf(light);
-      const [u, v] = taken.get(corner) ?? [Math.sign(across) * widthAt(light, height), height];
-      goal = [u * grow, v * grow];
-    }
+  const goals = light && goalsOf(corners, light);
+  const weights = corners.map((_, corner) => {
+    const goal = goals ? goals[corner].map((value) => value * grow) : [0, 0];
     const [x, y] = [goal[0] - from[0], goal[1] - from[1]];
     return [(x * by - y * bx) / area, (ax * y - ay * x) / area] as const;
   });

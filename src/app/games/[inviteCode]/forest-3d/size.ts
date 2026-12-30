@@ -24,7 +24,7 @@ export const naturalSize: Record<Dweller, number> = {
   "european-hare": 0.55,
   "red-squirrel": 0.3,
   "european-fat-dormouse": 0.28,
-  mole: 0.26,
+  mole: 0.17,
   hedgehog: 0.25,
   goshawk: 0.55,
   "tawny-owl": 0.38,

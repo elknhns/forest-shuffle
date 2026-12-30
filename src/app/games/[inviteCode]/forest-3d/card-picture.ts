@@ -1,4 +1,4 @@
-import { CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Texture } from "three";
+import { CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace, type Texture } from "three";
 
 import { cardFace, getCard, saplingImage, sides, winterImage } from "../../../../game/engine/cards";
 
@@ -79,7 +79,20 @@ export function cardTexture(cardId: string | null, onLoaded: () => void): Textur
 export const asPrinted = { toneMapped: false, fog: false } as const;
 
 const plane = new PlaneGeometry(CARD.width, CARD.height);
-const haloPlane = new PlaneGeometry(CARD.width + 0.22, CARD.height + 0.22);
+
+/** The shape of a card that is wider and higher by this much. Its corners go around those of the card at the same distance everywhere. */
+export function cardShape(wider: number): ShapeGeometry {
+  const [right, top] = [(CARD.width + wider) / 2, (CARD.height + wider) / 2];
+  const round = (ROUND / PIXELS_WIDE) * CARD.width + wider / 2;
+  const shape = new Shape();
+  shape.absarc(right - round, top - round, round, 0, Math.PI / 2);
+  shape.absarc(round - right, top - round, round, Math.PI / 2, Math.PI);
+  shape.absarc(round - right, round - top, round, Math.PI, Math.PI * 1.5);
+  shape.absarc(right - round, round - top, round, Math.PI * 1.5, Math.PI * 2);
+  return new ShapeGeometry(shape, 8);
+}
+
+const haloShape = cardShape(0.22);
 
 /** A card in the world that faces its own z axis, with the back of a card behind it. The pictures are shared; `dispose` keeps them. */
 export function createCard(cardId: string | null, onLoaded: () => void) {
@@ -92,7 +105,7 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
   back.position.z = -0.012;
   const card = new Group();
   // A cold light behind it, while nobody knows yet what it is.
-  const halo = new Mesh(haloPlane, new MeshBasicMaterial({ ...asPrinted, color: "#e6f5ff", transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }));
+  const halo = new Mesh(haloShape, new MeshBasicMaterial({ ...asPrinted, color: "#e6f5ff", transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }));
   halo.position.z = -0.006;
   halo.visible = false;
   card.add(front, back, halo);
@@ -130,6 +143,5 @@ export function createCard(cardId: string | null, onLoaded: () => void) {
 /** A rim around a card: golden for one that may be taken. */
 export function createRim(color = "#f4bb3a", width = 0.18) {
   const material = new MeshBasicMaterial({ ...asPrinted, color, side: DoubleSide });
-  const geometry = new PlaneGeometry(CARD.width + width, CARD.height + width);
-  return { geometry, material };
+  return { geometry: cardShape(width), material };
 }

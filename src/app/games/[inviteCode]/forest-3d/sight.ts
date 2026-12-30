@@ -1,7 +1,7 @@
 import type { Vector3 } from "three";
 
 /** Everybody looks from `eye` at something that reaches this far around `focus`. */
-export type Sight = { eye: Vector3; focus: Vector3; reach: number };
+export type Sight = { eye: Vector3; focus: Vector3; reach: number; /** The tree that belongs to it, and stays wherever it stands. */ own?: string };
 /** What may stand in the way: thin at the bottom, and wide above `from`. */
 export type Obstacle = { x: number; z: number; stem: number; crown: number; from: number; height: number };
 
