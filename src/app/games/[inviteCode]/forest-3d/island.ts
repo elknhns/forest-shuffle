@@ -336,7 +336,9 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     if (item.crowd) {
       const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : item.face?.species === "mole" ? memberLook("molehill", onLoaded) : look.geometry;
       item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended && item.inPicture, {
-        ...(item.arrived || motion.kind === "burrow" ? { out: current.out, up: current.up, aside: current.aside } : { out: 0, up: 0, aside: 0 }),
+        out: current.out,
+        up: current.up,
+        aside: current.aside,
         turn: heading - rotation,
         tilt: current.tilt,
         since: !item.arrived ? null : still ? 0 : (now - item.bornAt) / 1000,

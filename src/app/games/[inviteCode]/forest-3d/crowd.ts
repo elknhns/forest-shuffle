@@ -4,7 +4,7 @@ import { getSpecies, type SpeciesId } from "../../../../game/engine/cards";
 import { burrowAt, firstHeap, heapAt, holeAt, HILLS } from "./burrow";
 import { hillHeight, HILL } from "./detailed/ant-hill";
 import { hash } from "./hash";
-import { fluttering, motions, poseAt, type Motion, type Place } from "./motion";
+import { arrivalAt, arrivalTime, fluttering, motions, poseAt, type Motion, type Place } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 
 /** Where one of many is, as seen from the thing it belongs to. `turn` of 0 faces +x, `tilt` is nose up. Those that walk at their own pace say how far their legs swing. */
@@ -85,15 +85,23 @@ export function antAt(index: number, time: number): Member {
 const GROUP = { least: 4, most: 5 };
 const groupOf = (seed: number): number => GROUP.least + Math.floor(hash(Math.floor(seed * 9973), 29) * (GROUP.most - GROUP.least + 1));
 const BESIDE = [[0.34, 0.46], [-0.02, -0.52], [0.46, -0.24], [0.02, 0.82]];
-/** Each of the others wanders around on its own. `since` is null until all of them have arrived. */
-export function salamanderAt(index: number, since: number | null, { room, seed }: Place): Member {
+/** They come one after the other, each this much later, as a share of the time that the first one needs. */
+const LATER = 0.07;
+/** Each of the others comes and wanders around on its own. `since` is null until all of them have arrived; until then `coming` goes from 0 to 1. */
+export function salamanderAt(index: number, since: number | null, coming: number, { room, seed }: Place): Member {
   const [own, facing, size] = [1, 2, 3].map((salt) => hash(index * 5 + Math.floor(seed * 9973), salt * 7));
-  const pose = poseAt(motions["fire-salamander"], { room: { out: Math.min(room.out, 0.4), aside: Math.min(room.aside, 0.3) }, height: 0, seed: own }, since ?? 0);
+  const motion = motions["fire-salamander"];
+  const place = { room: { out: Math.min(room.out, 0.4), aside: Math.min(room.aside, 0.3) }, height: 0, seed: own };
+  const arrived = Math.max(0, (coming - (index + 1) * LATER) / (1 - BESIDE.length * LATER));
+  const arrival = since === null ? arrivalAt(motion, place, arrived * arrivalTime(motion)) : null;
+  const pose = arrival?.pose ?? poseAt(motion, place, since ?? 0);
+  // Some turn to the left when they are there, and the others to the right.
+  const turn = arrival && index % 2 ? -pose.turn : pose.turn;
   const turned = (facing - 0.5) * 2.4;
   const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
   // Where there is less room they sit closer together.
   const [out, aside] = [BESIDE[index][0] * Math.min(1, room.out / 0.6), BESIDE[index][1] * Math.min(1, room.aside / 0.5)];
-  return { x: out + pose.out * cos + pose.aside * sin, y: pose.up, z: aside - pose.out * sin + pose.aside * cos, turn: turned + pose.turn, tilt: 0, size: 0.72 + size * 0.24, stride: pose.stride, strideAt: pose.strideAt };
+  return { x: out + pose.out * cos + pose.aside * sin, y: pose.up, z: aside - pose.out * sin + pose.aside * cos, turn: turned + turn, tilt: 0, size: (0.72 + size * 0.24) * (arrival?.across ?? 1), stride: pose.stride, strideAt: pose.strideAt };
 }
 
 /** Lumps of earth that fly out of a hole while the mole digs, and how long one of them flies, in seconds. */
@@ -135,7 +143,7 @@ const crowds: Partial<Record<SpeciesId, Kind>> = {
 };
 function kindOf(species: SpeciesId, seed: number): Kind | undefined {
   if (species === "fire-salamander") {
-    return { count: groupOf(seed) - 1, motion: motions[species], at: (index, { since, place }) => salamanderAt(index, since, place), free: true, stays: true, solid: true };
+    return { count: groupOf(seed) - 1, motion: motions[species], at: (index, { since, coming, place }) => salamanderAt(index, since, coming, place), free: true, stays: true, rooted: true, solid: true };
   }
   return getSpecies(species).tags.includes("butterfly") ? { count: flockOf(seed) - 1, motion: fluttering, at: (index, { time }) => flutterAt(index, time, seed), free: true, stays: true } : crowds[species];
 }
@@ -198,11 +206,14 @@ export function createCrowd(species: SpeciesId, owner: Object3D, seed: number): 
       const walks = motion.kind === "walk" && solid;
       mesh.geometry = walks ? withGait(geometry) : geometry;
       const unit = free ? 1 / scale : 1;
-      // Until it has arrived, all of them come along with it.
-      if (stays && (rooted || since !== null)) {
+      // Whatever flies or walks by itself does not swing around when its owner turns.
+      if (free) {
         back.setFromEuler(new Euler(0, turned, leans, "YZX")).invert();
         mesh.quaternion.copy(back);
-        mesh.position.set(-out, -up, -aside).multiplyScalar(unit).applyQuaternion(back);
+        // Until it has arrived, a flock comes along with it.
+        if (stays && (rooted || since !== null)) {
+          mesh.position.set(-out, -up, -aside).multiplyScalar(unit).applyQuaternion(back);
+        }
       }
       for (let index = 0; index < count; index += 1) {
         const { x, y, z, turn, tilt, size, stride = 0, strideAt = 0 } = at(index, { time, seed, since, coming, place: home });
