@@ -6,7 +6,8 @@ type Legs = { hip: number; many?: boolean };
 /** How something moves. Speeds are in forest units per second and flaps are wingbeats per second. */
 export type Motion =
   /** Rooted plants, moved by the wind. */
-  | { kind: "sway"; amount: number }
+  /** `sprouts` grow out of the ground, each at its own place, instead of unfolding like a tree. */
+  | { kind: "sway"; amount: number; sprouts?: boolean }
   | { kind: "stay" }
   | { kind: "walk"; speed: number; legs: Legs; wriggle?: number }
   /** `upright` ones sit on their hind legs and lean forward to hop; `manners` is how much they look around, stand up and feed while they rest. */
@@ -22,7 +23,7 @@ const butterfly: Motion = { kind: "perch", speed: 0.75, flaps: 5.5, hinge: 0.03,
 export const fluttering: Motion = { kind: "hover", speed: 0.5, flaps: 4.5, hinge: 0.03, flutter: 0.06 };
 const bat: Motion = { kind: "hover", speed: 1.1, flaps: 3.2, hinge: 0.1, flutter: 0.05 };
 const tree: Motion = { kind: "sway", amount: 0.13 };
-const mushroom: Motion = { kind: "sway", amount: 0.012 };
+const mushroom: Motion = { kind: "sway", amount: 0.012, sprouts: true };
 
 export const motions: Record<SpeciesId, Motion> = {
   linden: tree,
@@ -55,7 +56,7 @@ export const motions: Record<SpeciesId, Motion> = {
   "fire-salamander": walk(0.13, 0.1, { wriggle: 0.09 }),
   "pond-turtle": walk(0.08, 0.1),
   /** The hill stays; its ants are a crowd of their own. */
-  "wood-ant": { kind: "sway", amount: 0 },
+  "wood-ant": { kind: "sway", amount: 0, sprouts: true },
   "stag-beetle": walk(0.12, 0.17, { many: true }),
   "great-spotted-woodpecker": bird(5, false),
   chaffinch: bird(7, true),
@@ -79,10 +80,10 @@ export const motions: Record<SpeciesId, Motion> = {
   "parasol-mushroom": mushroom,
   chanterelle: mushroom,
   "fly-agaric": mushroom,
-  blackberries: { kind: "sway", amount: 0.04 },
-  "wild-strawberries": { kind: "sway", amount: 0.03 },
-  "tree-ferns": { kind: "sway", amount: 0.07 },
-  moss: { kind: "sway", amount: 0 }
+  blackberries: { kind: "sway", amount: 0.04, sprouts: true },
+  "wild-strawberries": { kind: "sway", amount: 0.03, sprouts: true },
+  "tree-ferns": { kind: "sway", amount: 0.07, sprouts: true },
+  moss: { kind: "sway", amount: 0, sprouts: true }
 };
 
 export const saplingMotion: Motion = { kind: "sway", amount: 0.09 };
@@ -395,7 +396,8 @@ export function huntAt(seed: number, distance: number, time: number): { share: n
 }
 
 /** How something new comes into the forest: its pose, and its size across and upwards. */
-export type Arrival = { pose: Pose; across: number; high: number; done: boolean };
+/** `across` and `high` are the size of the whole model; `grown` is how far its sprouts have come out of the ground. */
+export type Arrival = { pose: Pose; across: number; high: number; grown: number; done: boolean };
 
 const popUp = (progress: number) => {
   const left = clamp(progress) - 1;
@@ -403,6 +405,9 @@ const popUp = (progress: number) => {
 };
 
 export function arrivalTime(motion: Motion): number {
+  if (motion.kind === "sway" && motion.sprouts) {
+    return 2.1;
+  }
   return { sway: 1.5, stay: 1.1, walk: 2.4, hop: 2.2, perch: 2.4, hover: 2.4 }[motion.kind];
 }
 
@@ -412,14 +417,17 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
   const done = progress === 1;
   const side = place.seed > 0.5 ? 1 : -1;
   if (done) {
-    return { pose: poseAt(motion, place, 0), across: 1, high: 1, done };
+    return { pose: poseAt(motion, place, 0), across: 1, high: 1, grown: 1, done };
   }
   switch (motion.kind) {
     case "sway":
+      if (motion.sprouts) {
+        return { pose: resting, across: 1, high: 1, grown: progress, done };
+      }
       // The stem shoots up first and then spreads.
-      return { pose: resting, across: popUp(progress * 1.25 - 0.25), high: popUp(progress * 1.1), done };
+      return { pose: resting, across: popUp(progress * 1.25 - 0.25), high: popUp(progress * 1.1), grown: 1, done };
     case "stay":
-      return { pose: { ...resting, up: -0.7 * (1 - ease(progress)) }, across: 1, high: 1, done };
+      return { pose: { ...resting, up: -0.7 * (1 - ease(progress)) }, across: 1, high: 1, grown: 1, done };
     case "walk":
     case "hop": {
       const [walking, turning] = [clamp(progress / 0.75), ease((progress - 0.75) / 0.25)];
@@ -434,9 +442,9 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
         const spin = hopAt(motion, progress < 0.75 ? 0 : (progress - 0.75) / 0.25, 0.35);
         const spot = { out: far * (1 - (hop + along) / 5), turn: onBranch ? 0 : Math.PI + Math.PI * spin.along };
         const body = progress < 0.75 ? { up, tilt, limbs: { ...limbs, rear: lean(motion, 1, 5 - walking * 5) } } : { up: spin.up, tilt: spin.tilt, limbs: spin.limbs };
-        return { pose: { ...resting, ...spot, ...body, up: body.up - stoneOf(place) * (hop < 4 ? 1 : 1 - along) }, across: size, high: size, done };
+        return { pose: { ...resting, ...spot, ...body, up: body.up - stoneOf(place) * (hop < 4 ? 1 : 1 - along) }, across: size, high: size, grown: 1, done };
       }
-      return { pose: { ...resting, out: far * (1 - ease(walking)), turn, stride: progress < 0.75 ? Math.sin(walking * Math.PI) : Math.sin(turning * Math.PI) * 0.45, strideAt: progress * 18 }, across: size, high: size, done };
+      return { pose: { ...resting, out: far * (1 - ease(walking)), turn, stride: progress < 0.75 ? Math.sin(walking * Math.PI) : Math.sin(turning * Math.PI) * 0.45, strideAt: progress * 18 }, across: size, high: size, grown: 1, done };
     }
     case "perch":
     case "hover": {
@@ -459,6 +467,7 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
         },
         across: size,
         high: size,
+        grown: 1,
         done
       };
     }

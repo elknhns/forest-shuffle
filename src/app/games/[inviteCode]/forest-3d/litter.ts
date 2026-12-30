@@ -230,7 +230,8 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
   /** Which tree each piece of a mesh belongs to. */
   const owners = new Map<InstancedMesh, string[]>();
   let meshes: InstancedMesh[] = [];
-  let shownTrees = "";
+  /** Null before the first `show`: an island without a tree has been shown, too. */
+  let shownTrees: string | null = null;
   let isFirst = true;
   let tended = true;
 

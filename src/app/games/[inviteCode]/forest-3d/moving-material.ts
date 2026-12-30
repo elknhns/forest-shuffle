@@ -4,6 +4,7 @@ import type { SpeciesId } from "../../../../game/engine/cards";
 import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
 import { jointsOf, limbUniforms } from "./limbs";
 import type { Motion, Pose } from "./motion";
+import { photoShader, photosOf } from "./photos";
 import { snowPaint, snowUniforms, type Snow } from "./snow";
 
 /** Seconds, shared by everything that moves by itself. */
@@ -24,8 +25,13 @@ uniform float uFold;  // how far the spread wings of a bird are folded
 uniform vec4 uChest;  // its middle, where the wings leave the body, and the slope of the body on its seat
 uniform vec2 uNeck;   // from the chest to the head while it sits
 uniform vec2 uShoulder;
+uniform float uGrown;  // how far the sprouts of a plant have come out of the ground
+attribute vec3 aSprout; // where this one stands, and how late it comes
 uniform float uDetail; // how far the leaves have left the shape that they have from afar
 attribute vec4 aLight; // that shape, and when on the way this leaf changes
+attribute float aGrain; // how rough the bark is here, 0 on everything else
+varying vec4 vBark;     // where on the plant, before anything moves, and the bark
+varying vec3 vBarkSide;
 varying float vLift;    // how high on a plant this is, from 0 to 1
 
 vec2 turned(vec2 point, float angle) {
@@ -59,6 +65,8 @@ const bending = /* glsl */ `
 #include <begin_vertex>
 {
   vec3 here = position;
+  vBark = vec4(position, aGrain);
+  vBarkSide = normal;
   if (uDetail < 1.0) {
     here = mix(aLight.xyz, position, smoothstep(0.0, 1.0, uDetail * 1.8 - aLight.w * 0.8));
     transformed = here;
@@ -114,6 +122,14 @@ const bending = /* glsl */ `
     transformed.y += above * (0.012 * here.y * sin(uTime * 1.9 + uBody.y) + 0.028 * smoothstep(0.2, 0.7, here.x) * sin(uTime * 0.8 + uBody.y * 2.0));
     transformed.z += above * 0.05 * smoothstep(-0.3, -0.9, here.x) * sin(uTime * 2.3 + uBody.y);
   }
+  if (uGrown < 1.0) {
+    // Each comes up from its own root: first a thin shoot, which then opens.
+    float own = clamp(uGrown * 1.8 - aSprout.z * 0.8, 0.0, 1.0);
+    float left = own - 1.0;
+    float open = smoothstep(0.0, 0.12, own) * mix(0.3, 1.0, smoothstep(0.25, 1.0, own));
+    transformed.xz = aSprout.xy + (transformed.xz - aSprout.xy) * open;
+    transformed.y *= max(0.0, 1.0 + 2.1 * left * left * left + 1.1 * left * left);
+  }
   if (uLimber > 0.0) {
     vec3 unused = vec3(0.0);
     limber(transformed, unused);
@@ -132,6 +148,10 @@ const springUniforms = /* glsl */ `
 uniform float uSpring;
 uniform vec2 uLeafy;    // between these heights the leaves of a plant begin
 varying float vLift;
+varying vec4 vBark;
+varying vec3 vBarkSide;
+uniform mat3 normalMatrix;
+${photoShader("bark")}
 `;
 /** In spring whatever was yellow, red or brown is fresh green; bark and needles stay as they are. */
 const springPaint = /* glsl */ `
@@ -156,6 +176,21 @@ const glowing = /* glsl */ `
 #endif
 gl_FragColor = vec4(outgoingLight, diffuseColor.a);
 `;
+/** Real bark, wherever the model says that it is wood. */
+const barkPaint = /* glsl */ `
+#include <normal_fragment_maps>
+{
+  vec3 at = vBark.xyz * 0.55;
+  vec3 right = dFdx(at);
+  vec3 up = dFdy(at);
+  float wooden = vBark.w * uPhotos;
+  if (wooden > 0.0) {
+    Wrapped bark = wrapped(u_bark, u_barkRelief, at, right, up, normalize(vBarkSide));
+    diffuseColor.rgb *= mix(vec3(1.0), bark.tint * mix(0.35, 1.15, bark.shade), wooden);
+    normal = normalize(normal + normalMatrix * bark.slope * wooden * 1.1);
+  }
+}
+`;
 /** Trees have a trunk below their leaves, grass has none, and nothing else changes. */
 const leafy = { tree: [0.36, 0.5], grass: [-2, -1], none: [8, 9] };
 
@@ -178,6 +213,8 @@ export type MovingMaterial = {
   pose(pose: Pose, spread?: boolean): void;
   /** From 0, where the leaves of a detailed tree look like those of the light one, to 1. */
   detail(share: number): void;
+  /** From 0, where nothing has come out of the ground yet, to 1. */
+  grow(share: number): void;
   /** The model is turned by this much, and the wind is not. */
   turn(angle: number): void;
   dispose(): void;
@@ -212,6 +249,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uLeafy: { value: leafy[leaves] },
     uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : joints ? 0.4 : 1, phase, walking?.wriggle ?? 0] },
     uFold: { value: 0 },
+    uGrown: { value: 1 },
     uDetail: { value: 1 },
     uChest: { value: body?.chest ?? [0, 0, 1, 0] },
     uNeck: { value: body?.neck ?? [0, 1] },
@@ -219,11 +257,11 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   };
   const bend = <T extends Material>(material: T): T => {
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-      Object.assign(shader.uniforms, uniforms);
+      Object.assign(shader.uniforms, uniforms, photosOf("bark"));
       shader.vertexShader = declarations + shader.vertexShader.replace("#include <beginnormal_vertex>", turning).replace("#include <begin_vertex>", bending).replace("#include <shadowmap_vertex>", shade);
       // The shadow has no colour, so there is nothing to replace.
       // Without its opacity being fixed to 1, a model can fade at any time without another shader.
-      shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", treeSnow + springPaint).replace("#include <opaque_fragment>", glowing);
+      shader.fragmentShader = snowUniforms + springUniforms + shader.fragmentShader.replace("#include <normal_fragment_maps>", treeSnow.replace("#include <normal_fragment_maps>", barkPaint) + springPaint).replace("#include <opaque_fragment>", glowing);
     };
     return material;
   };
@@ -250,6 +288,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     },
     detail(share) {
       uniforms.uDetail.value = share;
+    },
+    grow(share) {
+      uniforms.uGrown.value = share;
     },
     turn(angle) {
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];

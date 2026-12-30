@@ -1,11 +1,12 @@
 import { BufferGeometry, Color, Float32BufferAttribute, SRGBColorSpace, Uint32BufferAttribute } from "three";
 
 import { lightShape, packMorphs, unpackMorphs, type LeafMorph } from "./leaf-morph";
+import { grainOf, packWood, unpackWood, type Wood } from "./wood";
 
 /**
  * A compact file for one model: gzip around a 12-byte header (vertex count, index count,
- * size of one position step), then indices, positions, normals and sRGB colours, and for a detailed tree how its
- * leaves turn into those of the light model.
+ * size of one position step), then indices, positions, normals and sRGB colours, and for a tree where its
+ * bark is and, if it is detailed, how its leaves turn into those of the light model.
  */
 const HEADER = 12;
 
@@ -19,14 +20,15 @@ export async function encodeModel(geometry: BufferGeometry): Promise<Uint8Array>
   }
   const count = position.count;
   const step = Array.from(position.array).reduce((most, value) => Math.max(most, Math.abs(value)), 0) / 32767;
-  const morphs = packMorphs((geometry.userData.morphs as LeafMorph[] | undefined) ?? []);
-  const buffer = new ArrayBuffer(HEADER + index.count * 4 + count * 12 + morphs.length * 4);
+  const { morphs = [], wood = [] } = geometry.userData as { morphs?: LeafMorph[]; wood?: Wood[] };
+  const tree = morphs.length + wood.length > 0 ? [...packWood(wood), ...packMorphs(morphs)] : [];
+  const buffer = new ArrayBuffer(HEADER + index.count * 4 + count * 12 + tree.length * 4);
   const header = new DataView(buffer);
   header.setUint32(0, count, true);
   header.setUint32(4, index.count, true);
   header.setFloat32(8, step, true);
   const { indices, positions, normals, colors, rest } = sections(buffer, count, index.count);
-  rest.set(morphs);
+  rest.set(tree);
   indices.set(index.array);
   positions.set(Array.from(position.array, (value) => Math.round(value / step)));
   normals.set(Array.from(normal.array, (value) => Math.round(Math.max(-1, Math.min(1, value)) * 127)));
@@ -55,7 +57,13 @@ export async function decodeModel(file: ArrayBuffer): Promise<BufferGeometry> {
   geometry.setAttribute("normal", new Float32BufferAttribute(Float32Array.from(normals, (value) => value / 127), 3));
   geometry.setAttribute("color", new Float32BufferAttribute(linear, 3));
   if (rest.length > 0) {
-    geometry.setAttribute("aLight", new Float32BufferAttribute(lightShape(geometry.getAttribute("position").array, unpackMorphs(rest)), 4));
+    const { array, count } = geometry.getAttribute("position");
+    const wood = unpackWood(rest);
+    const morphs = unpackMorphs(rest.subarray(packWood(wood).length));
+    geometry.setAttribute("aGrain", new Float32BufferAttribute(grainOf(count, wood), 1));
+    if (morphs.length > 0) {
+      geometry.setAttribute("aLight", new Float32BufferAttribute(lightShape(array, morphs), 4));
+    }
   }
   return geometry;
 }

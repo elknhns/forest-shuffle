@@ -44,9 +44,10 @@
 .empty { display: grid; place-content: center; border: 2px dashed currentColor; font-size: 1.6rem; }
 
 /* While a tree is to be pressed, the card waits in small below the names. */
-.stage[data-aside="true"] { flex-direction: row; align-items: flex-start; justify-content: center; bottom: auto; }
-.stage[data-aside="true"] .card { flex: 0 0 auto; height: 104px; }
-.stage[data-aside="true"] .info { flex: 0 1 auto; min-width: 0; text-align: left; }
+.stage[data-aside] { flex-direction: row; align-items: flex-start; justify-content: center; bottom: auto; }
+.stage[data-aside] .card { flex: 0 0 auto; height: 104px; }
+.stage[data-aside="half"] .card { height: 190px; }
+.stage[data-aside] .info { flex: 0 1 auto; min-width: 0; text-align: left; }
 
 @media (max-width: 760px) {
   .stage { gap: 8px; }
@@ -83,8 +84,9 @@
   .leaves { --size: 22px; gap: 5px; }
   .zone { --slot: 38px; grid-area: zone; align-self: center; gap: 5px; min-width: 0; padding: 5px 10px 7px; }
   .zone p { max-width: 170px; line-height: 1.2; text-align: center; }
-  .stage[data-aside="true"] { display: flex; }
-  .stage[data-aside="true"] .card { height: 84px; }
+  .stage[data-aside] { display: flex; }
+  .stage[data-aside] .card { height: 84px; }
+  .stage[data-aside="half"] .card { height: 150px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .turning { transition: none; }

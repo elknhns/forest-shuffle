@@ -1,4 +1,4 @@
-# Forest Shuffle Online
+# Forest Shuffle 3D
 
 An async-first, self-hostable Forest Shuffle client.
 
@@ -18,6 +18,8 @@ Not implemented yet: the Alpine, Woodland Edge, and Exploration expansions. Prom
 - `src/app/games/[inviteCode]` is the waiting room and the board; `src/app/learn` explains the game.
 - `src/app/components/misty-forest.tsx` is the home page's forest: a random one that follows the rules (`src/game/random-forest.ts`) and grows card by card.
 - `src/app/games/[inviteCode]/forest-3d` draws every player's forest in 3D with three.js, each on its own rock island in a misty canyon, for display only. Its models are generated in code. The detailed ones are baked into `public/models`: after changing a recipe in `forest-3d/detailed`, run `npm run models:bake`. In development, `/model-gallery` shows them up close, and `/model-gallery?forest=wolf,chaffinch,sapling` fills its whole forest with the species you want to watch. Add `players=4` to see that many islands.
+
+The photos on bark, ground and rock (`public/textures`) are made from [Poly Haven](https://polyhaven.com) textures, which are CC0: `bark_brown_02`, `cliff_side`, `forest_leaves_02` and `forest_leaves_03`. The Low graphics level does without them.
 
 Official card artwork and text are not included. The UI is designed to accept assets that the operator has permission to use.
 

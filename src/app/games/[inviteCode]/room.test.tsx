@@ -9,6 +9,7 @@ import { applyAction } from "../../../game/engine/engine";
 import { cardPicker, testGame } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
 import { defaultSettings } from "../../../game/room";
+import { sceneMs } from "../../../game/scene-time";
 import { MistProvider } from "../../components/mist";
 import { SoundProvider } from "../../sound/sound-provider";
 import { createForestWorld } from "./forest-3d/world";
@@ -96,7 +97,7 @@ describe("room", () => {
     expect(world.watch).not.toHaveBeenCalled();
     act(() => handlers().onReady?.());
     const [tree] = after.players[0].forest;
-    expect(world.watch).toHaveBeenCalledWith({ event: expect.objectContaining({ type: "plant", cardId: null, treeId: tree.id }), islandId: "seat-0", spot: tree.spot }, 3400);
+    expect(world.watch).toHaveBeenCalledWith({ event: expect.objectContaining({ type: "plant", cardId: null, treeId: tree.id }), islandId: "seat-0", spot: tree.spot }, sceneMs(viewGame(after, "budi").events.find(({ type }) => type === "plant")!, false));
     expect(world.show.mock.calls.at(-1)![0][0].trees).toHaveLength(0);
   });
 

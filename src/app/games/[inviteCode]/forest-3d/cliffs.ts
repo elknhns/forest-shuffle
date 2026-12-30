@@ -6,6 +6,7 @@ import type { Biome } from "./biomes";
 import { hash } from "./hash";
 import { MIST_LEVEL, mistShader, mistUniforms } from "./mist";
 import type { Outline } from "./outline";
+import { photoShader, photosOf } from "./photos";
 import { rockRelief } from "./rock-relief";
 import { snowOn, type Snow } from "./snow";
 import { soilNoise } from "./soil-noise";
@@ -31,13 +32,13 @@ const rockPaint = /* glsl */ `
   vec3 rock = mix(uDamp, uEarth, smoothstep(0.2, 0.5, layer));
   rock = mix(rock, uDry, smoothstep(0.55, 0.8, layer) * 0.8);
   rock *= 0.8 + 0.35 * soilNoise(vec2(along * 9.0, vRock.y * 5.0) + 120.0);
-  // Little light gets into the cracks.
-  diffuseColor.rgb = rock * (1.0 - seam * 0.35) * mix(0.5, 1.15, smoothstep(0.2, 0.75, layRelief()));
+  diffuseColor.rgb = rock * layRock(seam);
 }
 `;
 /**
  * The relief laid on from three sides, by the way a facet looks. `rockSide` is the normal of that facet, seen from the island.
- * Large blocks give the shape, the same relief again in small makes the surface rough.
+ * Large blocks give the shape, the same relief again in small makes the surface rough. `layRock` returns the colour
+ * that this gives to the rock; the photo does the same and takes over once it is there.
  */
 const reliefShader = /* glsl */ `
 uniform sampler2D uRelief;
@@ -50,20 +51,34 @@ vec4 reliefAt(vec2 at) {
   return vec4((large.xy * 2.0 - 1.0) + (small.xy * 2.0 - 1.0) * 0.6, 0.0, large.a * 0.65 + small.a * 0.35);
 }
 float layRelief() {
-  rockSide = normalize(cross(dFdx(vRock), dFdy(vRock)));
   vec3 share = pow(abs(rockSide), vec3(4.0));
   share /= share.x + share.y + share.z;
   vec4 x = reliefAt(vRock.zy);
   vec4 y = reliefAt(vRock.xz);
   vec4 z = reliefAt(vRock.xy);
-  rockSlope = vec3(0.0, x.y, x.x) * share.x + vec3(y.x, 0.0, y.y) * share.y + vec3(z.x, z.y, 0.0) * share.z;
+  rockSlope = (vec3(0.0, x.y, x.x) * share.x + vec3(y.x, 0.0, y.y) * share.y + vec3(z.x, z.y, 0.0) * share.z) * 0.9;
   return x.a * share.x + y.a * share.y + z.a * share.z;
+}
+vec3 layRock(float seam) {
+  vec3 right = dFdx(vRock);
+  vec3 up = dFdy(vRock);
+  rockSide = normalize(cross(right, up));
+  // Little light gets into the cracks.
+  vec3 painted = vec3((1.0 - seam * 0.35) * mix(0.5, 1.15, smoothstep(0.2, 0.75, layRelief())));
+  if (uPhotos <= 0.0) return painted;
+  Wrapped large = wrapped(u_cliff, u_cliffRelief, vRock * 0.11, right * 0.11, up * 0.11, rockSide);
+  Wrapped small = wrapped(u_cliff, u_cliffRelief, vRock * 0.43 + 0.37, right * 0.43, up * 0.43, rockSide);
+  rockSlope = mix(rockSlope, (large.slope + small.slope * 0.6) * 1.1, uPhotos);
+  vec3 tint = large.tint * mix(vec3(1.0), small.tint, 0.45);
+  // The photo is of yellow stone; a grey cliff only takes a hint of that.
+  vec3 real = mix(tint, vec3(dot(tint, vec3(0.33))), 0.7) * mix(0.4, 1.1, large.shade * mix(1.0, small.shade, 0.5));
+  return mix(painted, real * (1.0 - seam * 0.2), uPhotos);
 }
 `;
 /** The low sun would turn every facet either white or black; leaning them all upwards brings them closer together. */
 const weathered = /* glsl */ `
 #include <normal_fragment_maps>
-normal = normalize(normalMatrix * (normalize(rockSide + vec3(0.0, 0.45, 0.0)) + rockSlope * 0.9));
+normal = normalize(normalMatrix * (normalize(rockSide + vec3(0.0, 0.45, 0.0)) + rockSlope));
 `;
 /** After everything else, so that the rock ends in exactly the colour of the mist beside it. */
 const sinking = /* glsl */ `
@@ -124,12 +139,12 @@ export function plateauOf(edge: Array<[number, number]>, height = 0): BufferGeom
 function rockMaterial(soil: { earth: string; dry: string; damp: string }, snow: Snow): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1, flatShading: true });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, mistUniforms, { uRelief: { value: rockRelief() } });
+    Object.assign(shader.uniforms, mistUniforms, photosOf("cliff"), { uRelief: { value: rockRelief() } });
     for (const [name, color] of Object.entries({ uEarth: soil.earth, uDry: soil.dry, uDamp: soil.damp })) {
       shader.uniforms[name] = { value: new Color(color) };
     }
     shader.vertexShader = `varying vec3 vRock;\nvarying vec3 vMist;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRock = position;\nvMist = (modelMatrix * vec4(position, 1.0)).xyz;")}`;
-    shader.fragmentShader = `varying vec3 vRock;\nvarying vec3 vMist;\nuniform vec3 uEarth, uDry, uDamp;\n${soilNoise}${mistShader}${reliefShader}${shader.fragmentShader
+    shader.fragmentShader = `varying vec3 vRock;\nvarying vec3 vMist;\nuniform vec3 uEarth, uDry, uDamp;\n${soilNoise}${mistShader}${photoShader("cliff")}${reliefShader}${shader.fragmentShader
       .replace("#include <color_fragment>", rockPaint)
       .replace("#include <normal_fragment_maps>", weathered)
       .replace("#include <fog_fragment>", sinking)}`;

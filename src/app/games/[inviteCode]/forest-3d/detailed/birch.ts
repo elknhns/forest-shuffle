@@ -4,8 +4,10 @@ import { leafColors } from "../leaf-colors";
 import type { Detail } from "./catalog";
 import { finish, noise, smoothstep } from "./sculpt";
 import { crownLeaves, inPerchSpace, leafShapes, lightShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
+import { wooden } from "./wood";
 
 const BRANCHES = 40;
+const GRAIN = 0.45;
 
 /** Unlike the other broadleaf trees, a birch is all thin twigs that hang from upright branches. */
 export function birch(detail: Detail): BufferGeometry {
@@ -37,7 +39,7 @@ export function birch(detail: Detail): BufferGeometry {
     return color.lerp(twigColor, smoothstep(0.86, 1, along) * (point.y > 4 ? 1 : 0));
   };
 
-  const pieces = trunkAndPerch(trunkPoints, 0.165, bark, detail, 0.14);
+  const pieces = trunkAndPerch(trunkPoints, 0.165, bark, GRAIN, detail, 0.14);
   const leaves = crownLeaves(detail, leafShapes.oval, lightShapes.oval, 1.6);
   const crownCenter = new Vector3(0, 3.7, 0);
   const [dark, light, gold] = [leafColors.birch.dark, leafColors.birch.light, leafColors.birch.accent].map((color) => new Color(color));
@@ -46,7 +48,7 @@ export function birch(detail: Detail): BufferGeometry {
   branches.forEach(({ points }, index) => {
     const curve = new CatmullRomCurve3(points);
     const thick = 0.034 * (1 - (index / BRANCHES) * 0.45);
-    pieces.push(limb(points, (along) => thick * (1 - along * 0.8), near ? 12 : 4, near ? 7 : 3, (_, __, along) => cream.clone().lerp(twigColor, smoothstep(0.1, 0.5, along))));
+    pieces.push(wooden(limb(points, (along) => thick * (1 - along * 0.8), near ? 12 : 4, near ? 7 : 3, (_, __, along) => cream.clone().lerp(twigColor, smoothstep(0.1, 0.5, along))), GRAIN));
     for (let twig = 0; twig < twigCount; twig += 1) {
       const from = curve.getPoint(0.2 + (twig / (twigCount - 1)) * 0.8);
       const side = new Vector3(random() - 0.5, 0, random() - 0.5).multiplyScalar(1.2);

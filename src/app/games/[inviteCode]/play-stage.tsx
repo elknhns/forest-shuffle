@@ -17,8 +17,8 @@ type PlayStageProps = {
   fitting: PlayOption[];
   chosen: PlayOption | null;
   payment: string[];
-  /** Whether the player now has to press a tree, for which the card makes room. */
-  aside: boolean;
+  /** The card makes room while a tree has to be pressed, and less of it while its half can be pressed as well. */
+  aside: "tree" | "half" | null;
   /** Whether another place can still be chosen on the ground. */
   movable: boolean;
   /** How many points a Roe Deer would bring, and why. */
@@ -39,7 +39,7 @@ export function PlayStage({ cardId, options, fitting, chosen, payment, aside, mo
   const playable = chosen && !flipped ? [chosen.as] : open.map(({ as }) => as);
   const paying = chosen !== null && chosen.cost > 0 && !chosen.blocked && !aside;
   return (
-    <section aria-label="Play a card" className={styles.stage} data-aside={aside} data-paying={paying} data-stage="">
+    <section aria-label="Play a card" className={styles.stage} data-aside={aside ?? undefined} data-paying={paying} data-stage="">
       <div className={styles.card} data-card={cardId} data-flipped={flipped}>
         <div className={styles.turning}>
           <div className={styles.front} inert={flipped}>

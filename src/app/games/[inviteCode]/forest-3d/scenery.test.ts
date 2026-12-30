@@ -1,3 +1,4 @@
+import { type InstancedMesh, Object3D } from "three";
 import { describe, expect, it } from "vitest";
 
 import { CAVE, layoutForest } from "../../../../game/engine/forest-layout";
@@ -6,7 +7,7 @@ import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { antAt, flockOf, flutterAt, gnatAt } from "./crowd";
 import { hillHeight } from "./detailed/ant-hill";
 import { leafColors } from "./leaf-colors";
-import { piecesOf, throwOf, thrownAt } from "./litter";
+import { createLitter, piecesOf, throwOf, thrownAt } from "./litter";
 import { huntAt } from "./motion";
 import { outlineOf } from "./outline";
 import { encircles, sproutsOf } from "./plant-ring";
@@ -96,6 +97,20 @@ describe("the end of the game", () => {
     expect(flowers.length).toBeGreaterThan(150);
     expect(new Set(flowers.map(({ color }) => color)).size).toBeGreaterThan(3);
     flowers.forEach(({ x, z }) => expect(Math.hypot(x - CAVE.position[0], z - CAVE.position[2])).toBeGreaterThan(2));
+  });
+});
+
+describe("the leaves of a tree that comes up", () => {
+  it("wait for it, also when it is the very first one", () => {
+    const parent = new Object3D();
+    const litter = createLitter(parent, { value: 0 }, { value: 1 }, false);
+    litter.show([], false);
+    litter.show([trees[0]], false);
+    const since = parent.children.flatMap((mesh) => [...(mesh as InstancedMesh).geometry.getAttribute("aSince").array]);
+    expect(since.length).toBeGreaterThan(0);
+    // -2 waits for its start; -1 would be a leaf that has always been there.
+    expect(new Set(since)).toEqual(new Set([-2]));
+    litter.dispose();
   });
 });
 

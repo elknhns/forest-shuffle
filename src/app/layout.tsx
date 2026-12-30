@@ -27,9 +27,9 @@ const theme = createTheme({
 });
 
 export const metadata: Metadata = {
-  title: "Forest Shuffle",
+  title: "Forest Shuffle 3D",
   description: "Play Forest Shuffle online with 2 to 5 players or against bots and watch your forest grow in 3D.",
-  appleWebApp: { capable: true, title: "Forest Shuffle", statusBarStyle: "default" }
+  appleWebApp: { capable: true, title: "Forest Shuffle 3D", statusBarStyle: "default" }
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

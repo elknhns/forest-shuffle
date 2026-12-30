@@ -4,9 +4,9 @@ import React from "react";
 import type { TreeSpecies } from "../../../game/engine/cards";
 import type { GameView, PlayerView } from "../../../game/engine/view";
 import { FullscreenButton } from "./fullscreen-button";
-import { biomeOf } from "./forest-3d/biomes";
+import { useBiomes } from "./biome-context";
 import { MIDDLE } from "./forest-3d/middle";
-import { HandCount } from "./hand-count";
+import { CaveCount, HandCount } from "./hand-count";
 import { SymbolCounts } from "./symbols";
 import styles from "./game-table.module.css";
 
@@ -26,10 +26,11 @@ type TopBarProps = {
 
 /** Everybody at the table. Pressing a name brings you to their island. */
 export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, settings, ref }: TopBarProps) {
+  const biomeOf = useBiomes();
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
-      {view.status === "finished" ? <span className="brand">Final boards</span> : <Link className="brand" href="/games">Forest Shuffle</Link>}
+      {view.status === "finished" ? <span className="brand">Final boards</span> : <Link className="brand" href="/games">Forest Shuffle 3D</Link>}
       <nav aria-label="Islands" className={styles.places}>
         {view.players.map((player, seat) => (
           <button
@@ -45,7 +46,7 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, set
             <i />
             <span>{player.id === view.viewerId ? "You" : player.name}</span>
             {player.score ? <b>{player.score.total}</b> : null}
-            {view.status === "active" ? <HandCount count={player.handCount} /> : null}
+            {view.status === "active" ? <><HandCount count={player.handCount} /><CaveCount count={player.caveCount} /></> : null}
           </button>
         ))}
         {view.status === "active" ? (
@@ -57,7 +58,6 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, set
       </nav>
       {view.status === "active" ? <div className={styles.facts}>
         <span className={styles.winter}>Winter {view.winterCards} of 3</span>
-        {visited ? <span className={styles.visited}><span>{visited.id === view.viewerId ? "You" : visited.name}</span>{visited.id === view.viewerId ? " have " : " has "}{countOf(visited)}</span> : null}
       </div> : null}
       {view.status === "active" && view.winterCards === 2 ? <p className={styles.warning}><span aria-hidden="true">❄</span> The next winter card ends the game</p> : null}
       <div className={styles.tools}>

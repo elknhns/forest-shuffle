@@ -13,7 +13,7 @@ export function HomeContent({ user, waitingGames }: { user: SignedInUser | null;
   return (
     <MistyForest>
       <SiteHeader bare user={user} />
-      <h1 className={`display ${styles.title}`}>Forest Shuffle</h1>
+      <h1 className={`display ${styles.title}`}>Forest Shuffle 3D</h1>
       <div className={styles.start}>
         <div className={styles.actions}>
           <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">Create a room</SubmitButton></form>

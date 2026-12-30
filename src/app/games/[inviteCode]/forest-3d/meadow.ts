@@ -105,7 +105,7 @@ export function bladesOf(patches: Patch[], grass: Biome["grass"]): { geometry: B
   for (let column = fromColumn; column <= toColumn; column += 1) {
     for (let row = fromRow; row <= toRow; row += 1) {
       const [atX, atZ] = [(column + hash(column, row)) * BLADE_SPACING, (row + hash(row, column + 0.5)) * BLADE_SPACING];
-      const inCave = Math.hypot(atX - CAVE.position[0], atZ - CAVE.position[2]) < 1.5;
+      const inCave = Math.hypot(atX - CAVE.position[0], atZ - CAVE.position[2]) < 1.8;
       // A few blades stray from their tuft, which hides where the paint ends.
       const start = startsAt(atX, atZ) + (hash(column + 9, row - 4) - 0.6) * 0.5;
       if (inCave || depthAt(patches, atX, atZ) < start || depthAt(before, atX, atZ) >= start) {

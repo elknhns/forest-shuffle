@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Vector3, type DirectionalLight, type FogExp2, type InstancedMesh, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, type Scene, Quaternion } from "three";
+import { BoxGeometry, Vector3, type DirectionalLight, type FogExp2, type InstancedMesh, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PerspectiveCamera, type Points, Scene, Quaternion } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { baseCards } from "../../../../game/engine/cards";
@@ -7,9 +7,10 @@ import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { placeOf } from "../../../../game/engine/forest-spots";
-import { landingMs, openingsOf, sceneMs, STORM } from "../../../../game/scene-time";
+import { landingMs, openingsOf, PLANTED, sceneMs, SHOW_AFTER_MS, STORM } from "../../../../game/scene-time";
 import { asPrinted } from "./card-picture";
 import { MIDDLE } from "./middle";
+import { createMiddleIsland } from "./middle-island";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
 const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0 }));
@@ -467,6 +468,15 @@ describe("the middle island", () => {
     expect(onTake).toHaveBeenLastCalledWith("deck");
   });
 
+  it("lets a card leave the deck as it lies there, so it only has to turn over", () => {
+    const middle = createMiddleIsland(new Scene(), { value: 0 }, () => undefined);
+    middle.show([], 80, false);
+    const upOf = (isSecret: boolean) => new Vector3(0, 1, 0).applyQuaternion(middle.poseOf("deck", isSecret).quaternion!);
+    // The top of the picture points the same way on both sides of the card.
+    expect(upOf(false).distanceTo(upOf(true))).toBeLessThan(0.001);
+    middle.dispose();
+  });
+
   it("rises above the island for the cards, rests there and comes back", () => {
     open();
     const before = (drawn.camera as PerspectiveCamera).position.clone();
@@ -703,6 +713,26 @@ describe("a scene that everybody watches", () => {
     expect(target().distanceTo(home)).toBeLessThan(0.01);
   });
 
+  it("lets no island lose its shadows or its grass while the camera is on its way", () => {
+    open();
+    const lights = () => (drawn.scene as Scene).children.filter((child) => (child as DirectionalLight).isDirectionalLight) as DirectionalLight[];
+    const shaded = () => lights().filter(({ shadow }) => shadow.intensity === 1).length;
+    const blades = () => {
+      const seen: number[] = [];
+      (drawn.scene as Scene).traverseVisible(({ name, scale }) => name.startsWith("grass-") && seen.push(scale.y));
+      return seen;
+    };
+    draw(1000);
+    const [before, lit] = [blades(), lights().find(({ shadow }) => shadow.intensity === 1)!];
+    const home = lit.target.position.clone();
+    expect(before.length).toBeGreaterThan(0);
+    watch(plant);
+    draw(450);
+    expect(shaded()).toBe(2);
+    expect(lit.target.position.distanceTo(home)).toBe(0);
+    expect(blades().filter((height) => height === 1).length).toBeGreaterThanOrEqual(before.length);
+  });
+
   it("stays at a scene until the next one, also when the forests are shown again", () => {
     open();
     const home = target();
@@ -919,13 +949,23 @@ describe("a scene that everybody watches", () => {
     expect(faint()).toEqual([]);
   });
 
-  it("lets the card sink before its tree is due", () => {
+  it("presses the card into the ground, from which its tree then comes", () => {
     open();
     watch(plant);
-    draw(1300);
-    expect(find("flying-face-down")).toBeTruthy();
-    draw(landingMs(plant, false) - 1200);
+    const { riseMs, holdMs, leaveMs, pressMs } = PLANTED;
+    const touches = SHOW_AFTER_MS + riseMs + holdMs + leaveMs;
+    draw(touches);
+    const stands = find("flying-face-down")!.position.y;
+    expect(find("dig")!.visible).toBe(true);
+    draw(landingMs(plant, false) - touches);
+    expect(find("flying-face-down")!.position.y).toBeLessThan(stands - 0.5);
+    draw(pressMs);
     expect(find("flying-face-down")).toBeUndefined();
+    // The ground settles on its own, also when the scene is over.
+    world.endWatch();
+    expect(find("dig")).toBeTruthy();
+    draw(4000);
+    expect(find("dig")).toBeUndefined();
   });
 
   it("jumps there and back with reduced motion, without flying cards", () => {
@@ -1121,11 +1161,11 @@ describe("winter in the world", () => {
     open();
     expect(flakes()).toBe(0);
     world.winter(1);
-    expect(flakes()).toBe(900);
+    expect(flakes()).toBe(1800);
     world.winter(2);
-    expect(flakes()).toBe(2200);
+    expect(flakes()).toBe(3600);
     world.graphics({ quality: "low", frameRate: 60, showRate: false });
-    expect(flakes()).toBe(600);
+    expect(flakes()).toBe(900);
     world.dispose();
     open(true);
     world.winter(2);

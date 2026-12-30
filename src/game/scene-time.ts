@@ -14,8 +14,8 @@ export const rowsOf = (count: number) => (count > ROW_CARDS ? 2 : 1);
 export const SHOW_AFTER_MS = 170;
 /** A card that is shown to everybody rises to the camera, waits there to be read, and goes on. */
 export const SHOWN = { riseMs: 600, holdMs: 1100, leaveMs: 680 };
-/** A planted one is known already, or stays a secret, and then goes into the ground. */
-export const PLANTED = { riseMs: 560, holdMs: 480, leaveMs: 640, sinkMs: 200 };
+/** A planted one is known already, or stays a secret. It is pressed into the ground, and before it is all in, what it brings begins to come up. */
+export const PLANTED = { riseMs: 560, holdMs: 480, leaveMs: 640, pressMs: 920, wakesMs: 740, /** Enough for a tree, and for most of the way of an animal. */ growsMs: 1650 };
 const shownMs = SHOW_AFTER_MS + SHOWN.riseMs + SHOWN.holdMs + SHOWN.leaveMs;
 /** The full clearing is seen for a moment before the wind takes one card after another. */
 export const WIND = { afterMs: 800, nextMs: 65, ms: 1350 };
@@ -122,6 +122,8 @@ export function sceneMs(event: EventView, still: boolean): number {
       return landingMs(event, still) + 200;
     case "clear":
       return landingMs(event, still) + 100;
+    case "plant":
+      return landingMs(event, still) + PLANTED.growsMs;
     case "cave":
       return 2550;
     default:
@@ -145,7 +147,7 @@ export function landingMs(event: EventView, still: boolean): number {
     case "redraw":
       return redrawnAt(event.cards.length) + DEAL.flyMs + DEAL.restMs;
     case "plant":
-      return SHOW_AFTER_MS + PLANTED.riseMs + PLANTED.holdMs + PLANTED.leaveMs + PLANTED.sinkMs / 2;
+      return SHOW_AFTER_MS + PLANTED.riseMs + PLANTED.holdMs + PLANTED.leaveMs + PLANTED.wakesMs;
     case "reveal":
       return endsGame(event) ? leavesAt(event) - 100 : leavesAt(event) + SHOWN.leaveMs;
     case "clear":

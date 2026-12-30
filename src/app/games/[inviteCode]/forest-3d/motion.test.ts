@@ -131,10 +131,10 @@ describe("how something new arrives", () => {
     const time = arrivalTime(motions[id]);
     const first = arrivalAt(motions[id], place, 0);
     // Nothing pops up out of nowhere: it starts tiny, or below the ground.
-    expect(first.high < 0.01 || first.pose.up < -0.5).toBe(true);
+    expect(first.high < 0.01 || first.pose.up < -0.5 || first.grown === 0).toBe(true);
     const last = arrivalAt(motions[id], place, time - 0.001);
     const settled = arrivalAt(motions[id], place, time);
-    expect(settled).toMatchObject({ done: true, across: 1, high: 1 });
+    expect(settled).toMatchObject({ done: true, across: 1, high: 1, grown: 1 });
     expect(moved(last.pose, settled.pose)).toBeLessThan(0.05);
     expect(turned(last.pose, settled.pose)).toBeLessThan(0.05);
     expect(last.high).toBeCloseTo(1, 1);

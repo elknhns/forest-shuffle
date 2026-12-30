@@ -36,7 +36,8 @@ export function MistyForest({ children }: { children: React.ReactNode }) {
       }
       const random = (limit: number) => Math.floor(Math.random() * limit);
       const stages = growingForest(PLAYS.inTheEnd, random);
-      // The seat decides the colours of the land. Small screens show one island, so phones have less to draw.
+      const colors = String(random(1000));
+      // Small screens show one island, so phones have less to draw.
       const wide = window.matchMedia("(min-width: 900px)").matches;
       const seats = wide ? 3 : 1;
       const mine = random(seats);
@@ -44,7 +45,7 @@ export function MistyForest({ children }: { children: React.ReactNode }) {
       const known = new Set<string>();
       const show = (play: number) => {
         const trees = layoutForest(stages[play]);
-        world?.show(others.map((forest, seat) => ({ id: `island-${seat}`, name: "", caveCount: 3, trees: seat === mine ? trees : layoutForest(forest) })), `island-${mine}`);
+        world?.show(others.map((forest, seat) => ({ id: `island-${seat}`, name: "", caveCount: 3, trees: seat === mine ? trees : layoutForest(forest) })), `island-${mine}`, `island-${mine}`, colors);
         const singers = trees.flatMap(({ dwellers }) => dwellers.map(({ key, face }) => ({ id: key, species: face.species })));
         leave = sounds?.settle(singers, (id) => world?.hear(`island-${mine}`, id) ?? null);
         if (known.size > 0) {

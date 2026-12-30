@@ -4,6 +4,7 @@ import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferG
 
 import type { Detail } from "./catalog";
 import type { LeafMorph } from "./leaf-morph";
+import { woodIn } from "./wood";
 
 /**
  * Sculpts an animal from bones. Each bone is a tapered capsule; neighbouring bones melt
@@ -237,7 +238,7 @@ export function finish(pieces: BufferGeometry[]): BufferGeometry {
     }
     first += piece.getAttribute("position").count;
   }
-  result.userData = { morphs };
+  result.userData = { morphs, wood: woodIn(indexed) };
   return result;
 }
 

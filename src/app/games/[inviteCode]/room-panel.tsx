@@ -8,7 +8,7 @@ import type { TableSummary } from "../../../game/table-store";
 import { CardAvatar } from "../../components/card-avatar";
 import { SubmitButton } from "../../components/submit-button";
 import { addBot, joinFromInvite, leaveRoom, removeBot, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
-import { biomeOf } from "./forest-3d/biomes";
+import { useBiomes } from "./biome-context";
 import type { Insets } from "./forest-3d/world";
 import styles from "./room-panel.module.css";
 import { useInsets } from "./use-insets";
@@ -28,6 +28,7 @@ export function RoomPanel({ table, user, onCover }: RoomPanelProps & FrameProps)
   const insets = useInsets(panel);
   useEffect(() => onCover(insets), [insets, onCover]);
   const { inviteCode, players, settings } = table;
+  const biomeOf = useBiomes();
   const me = players.find(({ userId }) => userId === user?.id);
   const full = players.length >= settings.maxPlayers;
   const [open, setOpen] = useState(true);

@@ -27,12 +27,13 @@ const STEP = { x: 1.85, z: 2.5 };
 const SLIDE_MS = 90;
 /** Across the picture, away from the player. */
 const WIND = new Vector3(1, 0, -0.5).normalize();
-/** Upside down, but still the right way round once it is turned over. */
-const FACE_DOWN = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+/** Turned over like the page of a book, so its back is the right way up for the viewer, just like the cards in the deck. */
+const FACE_DOWN = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
 const stone: Biome = {
   name: "stone",
   color: "#174a3b",
+  ink: "#ffffff",
   soil: { earth: "#9b978a", dry: "#bdb9aa", damp: "#7c786c", crack: "#5f5c52" },
   grass: { lush: "#6f8f58", bright: "#9db47c", straw: "#aaa47c" },
   pebbles: ["#cfcbbd", "#726e63"]
@@ -71,7 +72,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   const deckRim = new Mesh(rim.geometry, rim.material);
   deckRim.rotation.x = -Math.PI / 2;
   deck.add(pile, top.card, deckRim);
-  const sign = createNameTag("Deck", stone.color);
+  const sign = createNameTag("Deck", stone);
   sign.tag.position.copy(DECK_AT).setY(2.6);
   props.add(deck);
   group.add(props, sign.tag);

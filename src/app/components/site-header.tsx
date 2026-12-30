@@ -10,7 +10,7 @@ import { SoundButton } from "./sound-button";
 export function SiteHeader({ user, bare = false }: { user: SignedInUser | null; bare?: boolean }) {
   return (
     <header className="site-header">
-      {bare ? <span /> : <Link className="brand" href="/">Forest Shuffle</Link>}
+      {bare ? <span /> : <Link className="brand" href="/">Forest Shuffle 3D</Link>}
       <nav aria-label="Main" className="site-links">
         {bare ? null : <Link href="/learn">How to play</Link>}
         <Link href="/games">Rooms</Link>
