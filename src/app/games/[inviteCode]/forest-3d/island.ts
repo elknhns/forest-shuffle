@@ -11,10 +11,11 @@ import { caveSize, createDen, createEyes } from "./den";
 import { fadeMaterial, fadeTo } from "./fade";
 import { createGround } from "./ground";
 import { createLeafDetail, detailAt, type LeafDetail } from "./leaf-detail";
+import { throatOf } from "./limbs";
 import { createLitter } from "./litter";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
 import { caveLook, lookOf, memberLook } from "./model-library";
-import { arrivalAt, arrivalTime, fluttering, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
+import { arrivalAt, arrivalTime, fluttering, HOWL, howlAt, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { nestShape } from "./nest";
@@ -90,6 +91,10 @@ export type Item = {
   /** Whether it was in the picture. */
   inPicture: boolean;
   leaves: LeafDetail;
+  /** When it is heard, in milliseconds; "soon" until the next picture tells the time. */
+  calling: { startsIn: number; lasts: number; from: number | null } | null;
+  /** When it was drawn last. */
+  drawnAt: number;
   /** The light that calls a newcomer to life, and since when. */
   awakening: { light: Awakening; since: number | null } | null;
 };
@@ -285,6 +290,21 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
   }
 
   /** Puts an item where it is at this moment and returns whether its model is here. */
+  /** How far it has raised its head for its call. */
+  function howlOf(item: Item, now: number): number {
+    if (!item.calling || still) {
+      return 0;
+    }
+    item.calling.from ??= now + item.calling.startsIn * 1000;
+    const since = (now - item.calling.from) / 1000;
+    const { lasts } = item.calling;
+    if (since > lasts + HOWL.sinks) {
+      item.calling = null;
+      return 0;
+    }
+    return howlAt(since, lasts);
+  }
+
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
     const { position } = mesh;
@@ -311,7 +331,14 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       // From here on its own time counts from the moment it settled.
       item.bornAt = now;
     }
-    const current = done && !still ? poseAt(motion, place, (now - item.bornAt) / 1000) : pose;
+    const howl = howlOf(item, now);
+    if (howl > 0 && item.arrived) {
+      // Whoever howls stands still, and goes on afterwards where it stopped.
+      item.bornAt += Math.min(100, now - item.drawnAt) * howl;
+    }
+    item.drawnAt = now;
+    const own = done && !still ? poseAt(motion, place, Math.max(0, now - item.bornAt) / 1000) : pose;
+    const current = howl > 0 ? { ...own, stride: own.stride * (1 - howl), limbs: { ...own.limbs, howl } } : own;
     const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
     const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up + hopOf(item.counted, now, place.seed), home[2] - current.out * sin + current.aside * cos);
     let heading = hunt(item, target, rotation + current.turn, now);
@@ -466,7 +493,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     if (light) {
       group.add(light.group);
     }
-    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, leaves: createLeafDetail(still), awakening: light && { light, since: null } };
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, leaves: createLeafDetail(still), calling: null, drawnAt: 0, awakening: light && { light, since: null } };
   }
 
   function remove(item: Item) {
@@ -650,6 +677,13 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     writePoints,
     update,
     view,
+    /** An animal is heard from now on, or in a moment. Only a wolf shows it so far. */
+    call(key: string, startsIn: number, lasts: number) {
+      const item = items.get(key);
+      if (item?.face && throatOf[item.face.species]) {
+        item.calling = { startsIn, lasts, from: null };
+      }
+    },
     /** Of the ground the forest needs; capes reach further. */
     radius: () => radius,
     /** Within which all trees and the cave stand. */

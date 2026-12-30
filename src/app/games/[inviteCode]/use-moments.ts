@@ -139,11 +139,12 @@ export function useMoments<View extends GameView | null>(view: View, { ready, st
     const rest = current ? current.moment.events.slice(current.index).filter(({ id }) => id !== landed) : [];
     const waiting = [...rest, ...queue.flatMap(({ events }) => events)];
     const before = viewBefore(view, waiting, settled ?? undefined, event?.id);
-    // The points and the end of the game wait for the very last scene.
+    // The points and the end of the game wait for the very last scene. Only the storm hides them itself.
+    const isStorm = event?.type === "winter";
     // Snow falls as soon as its card is open.
     const winterCards = Math.max(before.winterCards, mood.winter ?? 0);
-    return current && waiting.length === 0 ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : winterCards === before.winterCards ? before : { ...before, winterCards };
-  }, [current, event?.id, landed, mood.winter, queue, settled, view]) as View;
+    return current && waiting.length === 0 && !(isStorm && !still) ? { ...view, status: "active", players: view.players.map((player) => ({ ...player, score: scoreBefore(player, view, settled) })) } : winterCards === before.winterCards ? before : { ...before, winterCards };
+  }, [current, event?.id, event?.type, landed, mood.winter, queue, settled, still, view]) as View;
 
   return { shown, watching: event, playing, busy, mood, leave };
 }

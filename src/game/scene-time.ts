@@ -153,7 +153,8 @@ export function landingMs(event: EventView, still: boolean): number {
     case "clear":
       return WIND.afterMs + (event.cards.length - 1) * WIND.nextMs + WIND.ms;
     case "winter":
-      return 1280;
+      // Behind the last storm the final count takes its place, before anybody can see it.
+      return event.stage === LAST_WINTER ? STORM.whiteBy + 150 : 1280;
     case "cave":
       return 760;
   }

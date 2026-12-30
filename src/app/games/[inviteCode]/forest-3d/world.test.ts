@@ -916,6 +916,27 @@ describe("a scene that everybody watches", () => {
     expect(drawn.fov).toBe(40);
   });
 
+  it("rises to the view of all islands only behind the storm, and stays there for the count", () => {
+    open();
+    const eye = () => (drawn.camera as PerspectiveCamera).position.clone();
+    const last = event({ type: "draw", cause: "turn", cards: [], slots: 1, winters: [{ slot: 0, stage: 3 }], tense: [0] });
+    void world.watch({ event: last, islandId: "budi", spot: null }, sceneMs(last, false));
+    draw(sceneMs(last, false) + 200);
+    const atTheCard = eye();
+    void world.watch({ event: event({ type: "winter", stage: 3 }), islandId: "budi", spot: null }, STORM.ms);
+    draw(STORM.whiteBy - 100);
+    expect(eye().distanceTo(atTheCard)).toBeLessThan(0.01);
+    draw(200);
+    const above = eye();
+    expect(above.y).toBeGreaterThan(atTheCard.y + 5);
+    // The count begins while the storm goes on, and the storm ends after that.
+    world.overview("all");
+    draw(1500);
+    world.endWatch();
+    draw(1500);
+    expect(eye().distanceTo(above)).toBeLessThan(0.01);
+  });
+
   it("leaves the last winter card where it is until the storm hides it", () => {
     open();
     const last = event({ type: "draw", cause: "turn", cards: [], slots: 2, winters: [{ slot: 0, stage: 3 }], tense: [0] });
@@ -1307,6 +1328,33 @@ describe("the final count in the world", () => {
     world.highlight("trees", { ana: "+5", budi: "+0" });
     draw(40);
     expect(tags()).toEqual(expect.arrayContaining([[true, "+5"], [true, "+0"]]));
+  });
+
+  it("lets the sun shine on whoever plays, and in the end only on the winner", () => {
+    open();
+    const lit = () => {
+      const beams = (drawn.scene as Scene).getObjectsByProperty("name", "sunbeam");
+      return ["ana", "budi"].filter((_, seat) => beams.some(({ position: { x, z } }) => {
+        const island = (drawn.scene as Scene).getObjectByName(seat === 0 ? "lit" : "t0")!.parent!.position;
+        return Math.hypot(x - island.x, z - island.z) < 0.01;
+      }));
+    };
+    expect(lit()).toEqual([]);
+    world.shine("ana");
+    draw(2000);
+    expect(lit()).toEqual(["ana"]);
+    world.shine("budi");
+    draw(200);
+    expect(lit()).toEqual(["ana", "budi"]);
+    draw(2000);
+    expect(lit()).toEqual(["budi"]);
+    world.shine(null);
+    world.bloom(["ana"]);
+    draw(2000);
+    expect(lit()).toEqual(["ana"]);
+    world.bloom(null);
+    draw(2000);
+    expect(lit()).toEqual([]);
   });
 
   it("lights up only what is being counted", () => {

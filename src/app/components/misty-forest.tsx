@@ -47,7 +47,7 @@ export function MistyForest({ children }: { children: React.ReactNode }) {
         const trees = layoutForest(stages[play]);
         world?.show(others.map((forest, seat) => ({ id: `island-${seat}`, name: "", caveCount: 3, trees: seat === mine ? trees : layoutForest(forest) })), `island-${mine}`, `island-${mine}`, colors);
         const singers = trees.flatMap(({ dwellers }) => dwellers.map(({ key, face }) => ({ id: key, species: face.species })));
-        leave = sounds?.settle(singers, (id) => world?.hear(`island-${mine}`, id) ?? null);
+        leave = sounds?.settle(singers, (id) => world?.hear(`island-${mine}`, id) ?? null, (id, startsIn, lasts) => world?.call(`island-${mine}`, id, startsIn, lasts));
         if (known.size > 0) {
           singers.filter(({ id }) => !known.has(id)).slice(0, 1).forEach(({ id, species }) => sounds?.forest.greet(id, species, 1.1));
         }

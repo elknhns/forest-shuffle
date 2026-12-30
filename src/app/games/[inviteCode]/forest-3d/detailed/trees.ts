@@ -5,35 +5,35 @@ import type { Detail } from "./catalog";
 const linden: Broadleaf = {
   seed: 3,
   trunk: { height: 4.5, bend: 0.2, thickness: 0.21, bark: furrowed("#8d7a62", "#54432f", 1.5), grain: 1 },
-  crown: { middle: 3.95, width: 1.12, height: 1.35, clumps: 20, clumpSize: 0.78 },
+  crown: { middle: 3.95, width: 1.5, height: 1.78, limbs: 14, uneven: 0.5 },
   leaves: { shape: leafShapes.heart, afar: lightShapes.heart, veins: "feathered", size: 0.19, count: 5200, ...leafColors.linden, accentShare: 0.16 }
 };
 
 const oak: Broadleaf = {
   seed: 11,
   trunk: { height: 3.9, bend: 0.3, thickness: 0.33, bark: furrowed("#7d654c", "#35271b", 1.15, 0.55), grain: 1 },
-  crown: { middle: 3.6, width: 1.65, height: 0.95, clumps: 21, clumpSize: 0.8 },
+  crown: { middle: 3.6, width: 1.7, height: 1.34, limbs: 16, uneven: 0.56 },
   leaves: { shape: leafShapes.oak, afar: lightShapes.oak, veins: "feathered", size: 0.25, count: 4900, ...leafColors.oak, accentShare: 0.24 }
 };
 
 const beech: Broadleaf = {
   seed: 23,
   trunk: { height: 4.8, bend: 0.17, thickness: 0.25, bark: smoothBark("#b3b3a8", "#7f8179"), grain: 0.5 },
-  crown: { middle: 4.1, width: 1.3, height: 1.5, clumps: 24, clumpSize: 0.74 },
+  crown: { middle: 4.1, width: 1.56, height: 1.84, limbs: 16, uneven: 0.52 },
   leaves: { shape: leafShapes.oval, afar: lightShapes.oval, veins: "feathered", size: 0.18, count: 6300, ...leafColors.beech, accentShare: 0.12 }
 };
 
 const sycamore: Broadleaf = {
   seed: 37,
   trunk: { height: 4.4, bend: 0.23, thickness: 0.25, bark: furrowed("#94816c", "#64513f", 0.85, 0.2), grain: 1 },
-  crown: { middle: 3.85, width: 1.3, height: 1.25, clumps: 20, clumpSize: 0.8 },
+  crown: { middle: 3.85, width: 1.62, height: 1.66, limbs: 14, uneven: 0.52 },
   leaves: { shape: leafShapes.maple, afar: lightShapes.maple, veins: "fingered", size: 0.22, count: 4600, ...leafColors.sycamore, accentShare: 0.18 }
 };
 
 const horseChestnut: Broadleaf = {
   seed: 41,
   trunk: { height: 4.1, bend: 0.25, thickness: 0.28, bark: furrowed("#7b6450", "#43332a", 1.0), grain: 1 },
-  crown: { middle: 3.75, width: 1.5, height: 1.15, clumps: 20, clumpSize: 0.82 },
+  crown: { middle: 3.75, width: 1.62, height: 1.56, limbs: 14, uneven: 0.46 },
   leaves: { shape: leafShapes.fingers, afar: lightShapes.maple, veins: "fingered", size: 0.25, count: 4300, ...leafColors["horse-chestnut"], accentShare: 0.2 },
   candles: 17
 };

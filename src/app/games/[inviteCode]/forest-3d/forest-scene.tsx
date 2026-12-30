@@ -20,6 +20,8 @@ type ForestSceneProps = {
   /** From whose island the cards in the middle are read. */
   homeId?: string | null;
   table?: { clearing: string[]; deckCount: number | null; open: boolean };
+  /** Whoever is to play stands in the sunlight; null for nobody. */
+  turnId?: string | null;
   /** How many winter cards were turned over. */
   winter?: number;
   /** What the panels above the picture cover. */
@@ -40,7 +42,7 @@ type ForestSceneProps = {
 const beforeTheGame = { clearing: [], deckCount: null, open: false };
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
-export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, winter = 0, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
+export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, turnId = null, winter = 0, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
   const game = useContext(GameCode);
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
@@ -113,6 +115,11 @@ export default function ForestScene({ players, visitedId, homeId, table = before
     const seatOf = (player: string | null | undefined) => players.findIndex(({ id }) => id === player);
     world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(seatOf(visitedId)), islandOf(Math.max(0, seatOf(homeId))), game);
   }, [game, homeId, players, visitedId]);
+
+  const turnSeat = players.findIndex(({ id }) => id === turnId);
+  useEffect(() => {
+    world.current?.shine(turnSeat < 0 ? null : islandOf(turnSeat));
+  }, [turnSeat]);
 
   if (unavailable) {
     return <Text p="lg">This browser cannot show 3D. The table still shows the same forest as cards.</Text>;

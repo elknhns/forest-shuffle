@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventView } from "../../../game/engine/events";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame, type GameView } from "../../../game/engine/view";
-import { landingMs, sceneMs } from "../../../game/scene-time";
+import { landingMs, sceneMs, STORM } from "../../../game/scene-time";
 import { useMoments } from "./use-moments";
 
 const pick = cardPicker();
@@ -157,6 +157,19 @@ describe("watching moments", () => {
     expect(result.current.shown.players[0].score?.total).toBe(start.players[0].score?.total);
     await end();
     expect(result.current.shown).toEqual(after(1, { status: "finished" }));
+  });
+
+  it("ends the game behind the last storm, before the storm is over", async () => {
+    const storm: EventView = { id: 1, version: 1, playerId: "ana", type: "winter", stage: 3 };
+    const over = after(1, { status: "finished", events: [storm] });
+    const { result, rerender } = watch({ ...start, version: 0 });
+    rerender({ view: over, ready: true });
+    await pass(STORM.whiteBy - 100);
+    expect(result.current.shown.status).toBe("active");
+    await pass(400);
+    expect(result.current.shown.status).toBe("finished");
+    expect(result.current.watching?.type).toBe("winter");
+    expect(done).not.toHaveBeenCalled();
   });
 
   it("continues when a scene never ends", async () => {
