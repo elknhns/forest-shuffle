@@ -28,10 +28,12 @@ type FinalCountProps = {
   onCounted: () => void;
   onBoards: () => void;
   onCover: (insets: Insets) => void;
+  /** What the button for the next game says. */
+  nextGame?: string;
 };
 
 /** Counts one group after another for everybody at once, and then shows who won. */
-export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onCounted, onBoards, onCover }: FinalCountProps) {
+export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onCounted, onBoards, onCover, nextGame = "New room" }: FinalCountProps) {
   const [startsAtTable] = useState(counted);
   const { seconds, skip, replay } = useSeconds(ready, startsAtTable || still ? count.table : 0);
   const scores = useMemo(() => players.map(pointsOf), [players]);
@@ -99,14 +101,14 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
       </ol>
       </div>
 
-      {phase === "table" ? <Results onBoards={onBoards} onReplay={replay} players={players} title={title} /> : null}
+      {phase === "table" ? <Results nextGame={nextGame} onBoards={onBoards} onReplay={replay} players={players} title={title} /> : null}
     </main>
   );
 }
 
-type ResultsProps = { players: GameView["players"]; title: string; onBoards: () => void; onReplay: () => void };
+type ResultsProps = { players: GameView["players"]; title: string; nextGame: string; onBoards: () => void; onReplay: () => void };
 
-function Results({ players, title, onBoards, onReplay }: ResultsProps) {
+function Results({ players, title, nextGame, onBoards, onReplay }: ResultsProps) {
   const biomeOf = useBiomes();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -139,7 +141,7 @@ function Results({ players, title, onBoards, onReplay }: ResultsProps) {
         </table>
       </div>
       <div className={styles.next}>
-        <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">New room</SubmitButton></form>
+        <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">{nextGame}</SubmitButton></form>
         <button className="button" onClick={onBoards} type="button">View final boards</button>
         <button className="button" onClick={onReplay} type="button">Replay</button>
       </div>

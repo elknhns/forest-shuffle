@@ -1,6 +1,8 @@
 .page { max-width: 860px; }
 .page p { max-width: 62ch; margin: 0 0 12px; font-size: 1.1rem; }
 .page .lead { margin-top: 12px; font-size: 1.35rem; }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 24px 0; }
+.page .try p { margin: 0; font-size: 1rem; }
 .page section { margin: 48px 0; }
 .page h2 { margin-bottom: 16px; }
 .beside { display: grid; gap: 28px; }

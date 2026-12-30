@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FullscreenButton } from "./fullscreen-button";
 
@@ -18,16 +18,21 @@ afterEach(() => {
 });
 
 describe("full screen button", () => {
-  it("tells how to get it when the browser cannot do it", () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  beforeEach(() => vi.stubGlobal("matchMedia", () => ({ matches: false })));
+
+  it("saves to the home screen on a phone instead, even where the browser could fill the screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer") }));
+    set(document, { fullscreenEnabled: true, fullscreenElement: null });
     render(<FullscreenButton />);
-    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
-    expect(screen.getByRole("complementary", { name: "Full screen" }).textContent).toContain("Add to Home Screen");
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full screen" })).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save to home screen" })));
+    expect(screen.getByRole("complementary", { name: "Save to home screen" })).toBeTruthy();
   });
 
-  it("is not needed when the game was opened from the home screen", () => {
+  it("is not needed when the game was opened from the home screen, or where the browser cannot do it", () => {
+    render(<FullscreenButton />);
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     render(<FullscreenButton />);
     expect(screen.queryByRole("button")).toBeNull();

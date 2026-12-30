@@ -132,7 +132,7 @@ export type ForestWorld = {
    */
   show(forests: ShownForest[], visitedId: string, homeId?: string, game?: string): void;
   /** What lies in the middle. `deckCount` is null before the game; with `open`, golden rims show what may be taken. */
-  table(clearing: string[], deckCount: number | null, open: boolean): void;
+  table(clearing: string[], deckCount: number | null, open: boolean | string): void;
   /** Marks what the player picked so far, "deck" for every card from there. */
   pick(cards: string[]): void;
   /** Centres every view in the part of the picture that nothing covers. */
