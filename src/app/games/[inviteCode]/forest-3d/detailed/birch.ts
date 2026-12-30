@@ -3,7 +3,7 @@ import { BufferGeometry, CatmullRomCurve3, Color, Vector3 } from "three";
 import { leafColors } from "../leaf-colors";
 import type { Detail } from "./catalog";
 import { finish, noise, smoothstep } from "./sculpt";
-import { foliage, inPerchSpace, leafShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
+import { crownLeaves, inPerchSpace, leafShapes, lightShapes, limb, randomizer, trunkAndPerch, UP, type Bark } from "./tree-kit";
 
 const BRANCHES = 40;
 
@@ -38,10 +38,10 @@ export function birch(detail: Detail): BufferGeometry {
   };
 
   const pieces = trunkAndPerch(trunkPoints, 0.165, bark, detail, 0.14);
-  const leaves = foliage();
+  const leaves = crownLeaves(detail, leafShapes.oval, lightShapes.oval, 1.6);
   const crownCenter = new Vector3(0, 3.7, 0);
   const [dark, light, gold] = [leafColors.birch.dark, leafColors.birch.light, leafColors.birch.accent].map((color) => new Color(color));
-  const [twigCount, leafCount] = near ? [12, 13] : [9, 6];
+  const [twigCount, leafCount] = [12, 13];
 
   branches.forEach(({ points }, index) => {
     const curve = new CatmullRomCurve3(points);
@@ -71,9 +71,9 @@ export function birch(detail: Detail): BufferGeometry {
           color.lerp(gold, 0.45);
         }
         const hang = out.clone().multiplyScalar(0.55 + tilt * 0.5).addScaledVector(UP, -0.75);
-        leaves.add(at, hang, UP.clone().addScaledVector(out, 0.6), outward, near ? size : size * 1.55, color, near ? leafShapes.oval : leafShapes.simple);
+        leaves.add((twig + leaf) % 5 < 2, at, hang, UP.clone().addScaledVector(out, 0.6), outward, size, color);
       }
     }
   });
-  return finish([...pieces, leaves.geometry()]);
+  return finish([...pieces, ...leaves.geometries()]);
 }

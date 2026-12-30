@@ -9,7 +9,7 @@ import { decodeModel } from "./model-file";
 
 const names: ModelName[] = [...Object.values(detailedModels).flat(), ...otherModels];
 const hovering = new Set<ModelName>([...[...flying].flatMap((flyer) => detailedModels[flyer]), ...otherModels.filter((name) => name.endsWith("-flying"))]);
-const limits: Record<Detail, number> = { near: 90_000, far: 11_000 };
+const limits: Record<Detail, number> = { near: 90_000, far: 16_000 };
 
 async function stored(name: ModelName, detail: Detail) {
   const file = await readFile(`public${modelUrl(name, detail)}`);
@@ -32,6 +32,21 @@ describe("detailed models", () => {
     for (const attribute of ["position", "normal", "color"]) {
       expect(geometry.getAttribute(attribute).array.every(Number.isFinite)).toBe(true);
     }
+  });
+
+  it.each(["linden", "oak", "beech", "sycamore", "horse-chestnut", "birch", "silver-fir", "douglas-fir"] as const)("has no leaf from afar for %s that the detailed one does not turn into", async (name) => {
+    const [near, far] = await Promise.all([stored(name, "near"), stored(name, "far")]);
+    const [light, crown] = [near.getAttribute("aLight"), far.getAttribute("position")];
+    const cell = (x: number, y: number, z: number) => [x, y, z].map((value) => Math.round(value * 50)).join();
+    const places = new Set<string>();
+    for (let vertex = 0; vertex < light.count; vertex += 1) {
+      const [x, y, z] = [light.getX(vertex), light.getY(vertex), light.getZ(vertex)];
+      [-0.002, 0.002].forEach((dx) => [-0.002, 0.002].forEach((dy) => [-0.002, 0.002].forEach((dz) => places.add(cell(x + dx, y + dy, z + dz)))));
+    }
+    // The leaves are the last part of a tree, and most of it.
+    const leaves = Array.from({ length: Math.floor(crown.count * 0.5) }, (_, index) => crown.count - 1 - index);
+    const strange = leaves.filter((vertex) => !places.has(cell(crown.getX(vertex), crown.getY(vertex), crown.getZ(vertex))));
+    expect(strange.length).toBe(0);
   });
 
   it("covers every species", () => {

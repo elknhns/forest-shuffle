@@ -1,8 +1,11 @@
 import { BufferGeometry, Color, Float32BufferAttribute, SRGBColorSpace, Uint32BufferAttribute } from "three";
 
+import { lightShape, packMorphs, unpackMorphs, type LeafMorph } from "./leaf-morph";
+
 /**
  * A compact file for one model: gzip around a 12-byte header (vertex count, index count,
- * size of one position step), then indices, positions, normals and sRGB colours.
+ * size of one position step), then indices, positions, normals and sRGB colours, and for a detailed tree how its
+ * leaves turn into those of the light model.
  */
 const HEADER = 12;
 
@@ -16,12 +19,14 @@ export async function encodeModel(geometry: BufferGeometry): Promise<Uint8Array>
   }
   const count = position.count;
   const step = Array.from(position.array).reduce((most, value) => Math.max(most, Math.abs(value)), 0) / 32767;
-  const buffer = new ArrayBuffer(HEADER + index.count * 4 + count * 12);
+  const morphs = packMorphs((geometry.userData.morphs as LeafMorph[] | undefined) ?? []);
+  const buffer = new ArrayBuffer(HEADER + index.count * 4 + count * 12 + morphs.length * 4);
   const header = new DataView(buffer);
   header.setUint32(0, count, true);
   header.setUint32(4, index.count, true);
   header.setFloat32(8, step, true);
-  const { indices, positions, normals, colors } = sections(buffer, count, index.count);
+  const { indices, positions, normals, colors, rest } = sections(buffer, count, index.count);
+  rest.set(morphs);
   indices.set(index.array);
   positions.set(Array.from(position.array, (value) => Math.round(value / step)));
   normals.set(Array.from(normal.array, (value) => Math.round(Math.max(-1, Math.min(1, value)) * 127)));
@@ -38,7 +43,7 @@ export async function decodeModel(file: ArrayBuffer): Promise<BufferGeometry> {
   const buffer = await pipe(file, new DecompressionStream("gzip"));
   const header = new DataView(buffer);
   const step = header.getFloat32(8, true);
-  const { indices, positions, normals, colors } = sections(buffer, header.getUint32(0, true), header.getUint32(4, true));
+  const { indices, positions, normals, colors, rest } = sections(buffer, header.getUint32(0, true), header.getUint32(4, true));
   const linear = new Float32Array(colors.length);
   const shade = new Color();
   for (let at = 0; at < colors.length; at += 3) {
@@ -49,6 +54,9 @@ export async function decodeModel(file: ArrayBuffer): Promise<BufferGeometry> {
   geometry.setAttribute("position", new Float32BufferAttribute(Float32Array.from(positions, (value) => value * step), 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(Float32Array.from(normals, (value) => value / 127), 3));
   geometry.setAttribute("color", new Float32BufferAttribute(linear, 3));
+  if (rest.length > 0) {
+    geometry.setAttribute("aLight", new Float32BufferAttribute(lightShape(geometry.getAttribute("position").array, unpackMorphs(rest)), 4));
+  }
   return geometry;
 }
 
@@ -58,7 +66,8 @@ function sections(buffer: ArrayBuffer, vertices: number, indexCount: number) {
     indices: new Uint32Array(buffer, HEADER, indexCount),
     positions: new Int16Array(buffer, positionsAt, vertices * 3),
     normals: new Int8Array(buffer, positionsAt + vertices * 6, vertices * 3),
-    colors: new Uint8Array(buffer, positionsAt + vertices * 9, vertices * 3)
+    colors: new Uint8Array(buffer, positionsAt + vertices * 9, vertices * 3),
+    rest: new Float32Array(buffer, positionsAt + vertices * 12)
   };
 }
 

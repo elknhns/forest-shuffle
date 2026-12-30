@@ -24,6 +24,8 @@ uniform float uFold;  // how far the spread wings of a bird are folded
 uniform vec4 uChest;  // its middle, where the wings leave the body, and the slope of the body on its seat
 uniform vec2 uNeck;   // from the chest to the head while it sits
 uniform vec2 uShoulder;
+uniform float uDetail; // how far the leaves have left the shape that they have from afar
+attribute vec4 aLight; // that shape, and when on the way this leaf changes
 varying float vLift;    // how high on a plant this is, from 0 to 1
 
 vec2 turned(vec2 point, float angle) {
@@ -57,6 +59,10 @@ const bending = /* glsl */ `
 #include <begin_vertex>
 {
   vec3 here = position;
+  if (uDetail < 1.0) {
+    here = mix(aLight.xyz, position, smoothstep(0.0, 1.0, uDetail * 1.8 - aLight.w * 0.8));
+    transformed = here;
+  }
   vLift = uWind.y > 0.0 ? here.y / uWind.y : 0.0;
   if (uWind.y > 0.0) {
     float lift = max(0.0, here.y) / uWind.y;
@@ -170,6 +176,8 @@ export type MovingMaterial = {
   dress(smooth: boolean): void;
   /** `spread` is true for a bird whose model has open wings. */
   pose(pose: Pose, spread?: boolean): void;
+  /** From 0, where the leaves of a detailed tree look like those of the light one, to 1. */
+  detail(share: number): void;
   /** The model is turned by this much, and the wind is not. */
   turn(angle: number): void;
   dispose(): void;
@@ -204,6 +212,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uLeafy: { value: leafy[leaves] },
     uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : joints ? 0.4 : 1, phase, walking?.wriggle ?? 0] },
     uFold: { value: 0 },
+    uDetail: { value: 1 },
     uChest: { value: body?.chest ?? [0, 0, 1, 0] },
     uNeck: { value: body?.neck ?? [0, 1] },
     uShoulder: { value: body?.shoulder ?? [0, 0] }
@@ -238,6 +247,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       uniforms.uLegs.value[2] = strideAt % (Math.PI * 2);
       uniforms.uWings.value[1] = flap;
       uniforms.uWings.value[2] = flapAt % (Math.PI * 2);
+    },
+    detail(share) {
+      uniforms.uDetail.value = share;
     },
     turn(angle) {
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];

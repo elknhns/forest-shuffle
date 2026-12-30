@@ -44,6 +44,8 @@ const TAG_HEIGHT = 9.5;
 const IDLE_PACE = 100;
 /** What stands before a scene becomes this faint, within so many milliseconds. */
 const [FAINT, VEIL_MS] = [0.1, 420];
+/** Leaves take their full shape between the distance where the detailed tree appears and this share of it, and never faster than this. */
+const [ALL_DETAIL, UNFOLD_MS] = [0.6, 700];
 /** Around every tree and animal, with room for where it goes and for its shadow. */
 const AROUND = { tree: { up: 3, radius: 5 }, dweller: { up: 0.8, radius: 3.5 } };
 /** The banner and the cave as they may stand in the way. */
@@ -81,6 +83,8 @@ export type Item = {
   shown: number;
   /** Whether it was in the picture. */
   inPicture: boolean;
+  /** How far its leaves have their full shape, and since when; null while nobody can see them change. */
+  detail: { share: number; at: number } | null;
 };
 
 /** A place for the camera and the point it looks at. */
@@ -97,6 +101,12 @@ type IslandOptions = {
   onLoaded: () => void;
 };
 export type Island = ReturnType<typeof createIsland>;
+
+/** How much of the shape of its leaves a tree shows at this distance: nothing yet where its detailed model replaces the light one. */
+export function detailAt(distance: number, closeUp: number): number {
+  const share = Math.min(1, Math.max(0, (closeUp - distance) / (closeUp * (1 - ALL_DETAIL) || 1)));
+  return share * share * (3 - 2 * share);
+}
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
 export function createIsland({ name, seat, season, still, closeUp, onLoaded }: IslandOptions) {
@@ -258,9 +268,21 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
-    const look = lookOf(item.face?.species ?? null, item.key, item.inPicture && item.shown > FAINT && eye.distanceTo(mesh.position) < closeUp(), onLoaded, item.airborne);
+    const isWatched = item.inPicture && item.shown > FAINT;
+    const goal = isWatched ? detailAt(eye.distanceTo(mesh.position), closeUp()) : 0;
+    const look = lookOf(item.face?.species ?? null, item.key, goal > 0 || (isWatched && (item.detail?.share ?? 0) > 0), onLoaded, item.airborne);
     if (!look) {
       return false;
+    }
+    if (look.geometry.hasAttribute("aLight")) {
+      const passed = item.detail && !still ? (now - item.detail.at) / UNFOLD_MS : 1;
+      const share = item.detail?.share ?? 0;
+      item.detail = { share: share + Math.max(-passed, Math.min(passed, goal - share)), at: now };
+      moving.detail(item.detail.share);
+    } else {
+      // A tree that waits for its detailed model starts from the light one that everybody sees.
+      item.detail = isWatched ? { share: 0, at: now } : null;
+      moving.detail(1);
     }
     mesh.geometry = look.geometry;
     moving.dress(look.smooth);
@@ -385,7 +407,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     const crowd = face && createCrowd(face.species, mesh, place.seed);
     lightItem({ moving, crowd, counted });
     fadeItem({ mesh, moving, crowd, shown: 1 });
-    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true };
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, detail: null };
   }
 
   function remove(item: Item) {
