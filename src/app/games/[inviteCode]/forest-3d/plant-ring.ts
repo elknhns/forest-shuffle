@@ -1,4 +1,4 @@
-import type { BufferGeometry } from "three";
+import { Float32BufferAttribute, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { SpeciesId } from "../../../../game/engine/cards";
@@ -47,7 +47,12 @@ const known = new WeakMap<BufferGeometry, BufferGeometry>();
 export function ringOf(species: SpeciesId, first: BufferGeometry, simple: BufferGeometry, scale: number): BufferGeometry {
   let ring = known.get(first);
   if (!ring) {
-    const plants = sproutsOf(species).map(({ x, z, size, turn }, index) => (index === 0 ? first : simple).clone().scale(size, size, size).rotateY(turn).translate(x / scale, 0, z / scale));
+    const plants = sproutsOf(species).map(({ x, z, size, turn }, index) => {
+      const plant = (index === 0 ? first : simple).clone().scale(size, size, size).rotateY(turn).translate(x / scale, 0, z / scale);
+      // The first one is the first to come up; the others follow in no order.
+      const root = [x / scale, z / scale, index === 0 ? 0 : 0.15 + 0.85 * hash(index, 31)];
+      return plant.setAttribute("aSprout", new Float32BufferAttribute(Array.from({ length: plant.getAttribute("position").count }, () => root).flat(), 3));
+    });
     ring = mergeGeometries(plants) ?? first;
     plants.forEach((plant) => plant.dispose());
     known.set(first, ring);

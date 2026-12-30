@@ -27,15 +27,18 @@ export async function cave(detail: Detail): Promise<BufferGeometry> {
   const bones: Bone[] = [
     ...arch(0.55, 1.02, 0.36, 7),
     ...arch(-0.05, 1.08, 0.48, 6),
-    { from: [-0.8, 0.6, -0.35], to: [-0.8, 0.65, 0.4], radius: [0.85, 0.8], color: shade, blend: 0.15 },
-    { from: [-0.35, 1.5, -0.2], to: [-0.5, 1.45, 0.35], radius: [0.5, 0.42], color: stone, blend: 0.15 },
+    // The back wall stands far behind the opening: the ground goes down below it, and there everybody sits.
+    { from: [-1.08, 0.66, -0.4], to: [-1.08, 0.7, 0.45], radius: [0.82, 0.78], color: shade, blend: 0.15 },
+    { from: [-0.75, 0.3, 1.0], to: [-1.0, 0.3, 0.85], radius: [0.44, 0.5], color: stone, blend: 0.15 },
+    { from: [-0.75, 0.3, -1.0], to: [-1.0, 0.3, -0.85], radius: [0.44, 0.5], color: shade, blend: 0.15 },
+    { from: [-0.4, 1.5, -0.25], to: [-0.6, 1.45, 0.4], radius: [0.52, 0.46], color: stone, blend: 0.15 },
     { from: [0.2, 0.1, 1.45], to: [-0.4, 0.15, 1.35], radius: [0.38, 0.45], color: stone, blend: 0.1 },
     { from: [0.0, 0.1, -1.45], to: [-0.6, 0.2, -1.25], radius: [0.42, 0.5], color: shade, blend: 0.1 },
     // Loose boulders beside the entrance.
     { from: [1.15, 0.05, 1.0], to: [1.2, 0.08, 1.12], radius: [0.24, 0.2], color: stone, blend: 0.02 },
     { from: [1.2, 0.03, -0.98], to: [1.12, 0.05, -1.1], radius: [0.17, 0.2], color: shade, blend: 0.02 }
   ];
-  const inside = (x: number, y: number, z: number) => smoothstep(0.95, 0.6, Math.hypot(Math.max(0, y - OPENING), z)) * smoothstep(0.62, 0.2, x) * smoothstep(-0.5, -0.1, x + 0.2);
+  const inside = (x: number, y: number, z: number) => smoothstep(0.95, 0.6, Math.hypot(Math.max(0, y - OPENING), z)) * smoothstep(0.62, 0.2, x) * smoothstep(-0.8, -0.5, x);
   const rock = sculpt(bones, near ? 0.034 : 0.05, (color, [x, y, z], [, ny]) => {
     const layer = noise(x * 2.5 + 20, y * 9 + 20, z * 2.5 + 20) * 0.6 + noise(x * 14 + 40, y * 14 + 40, z * 14 + 40) * 0.4;
     color.lerp(tint("#4c4844"), smoothstep(0.5, 0.75, layer) * 0.6).lerp(tint("#c9c1b2"), smoothstep(0.52, 0.25, layer) * 0.4);

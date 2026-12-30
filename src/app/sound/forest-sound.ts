@@ -29,8 +29,20 @@ const TICK_MS = 250;
 const AHEAD = 0.6;
 const FULL = 0.9;
 
-/** Slow notes that always go together. In winter they are lower and there are fewer. */
-const scales = { autumn: [146.8, 185, 220, 246.9, 293.7, 370, 440], winter: [130.8, 155.6, 196, 233.1, 261.6, 311.1] };
+/** Everything with a pitch belongs to D major, so the music and what rings in the game always go together. */
+const D3 = 146.83;
+const inD = (semitones: number) => D3 * 2 ** (semitones / 12);
+/** Slow notes in any order: D, F sharp, A and B, and the same again higher up. */
+const melody = [0, 4, 7, 9, 12, 16, 19].map(inD);
+/** "Your turn" goes up from A to D. */
+const call = [19, 24].map(inD);
+/** Winter itself, always at the same height: D, A, F sharp and A. */
+const ice = [36, 31, 40, 43].map(inD);
+/** Every winter card lifts the music and the call by an octave. The third one ends the game. */
+const HIGHEST = 2;
+export const octaveOf = (winter: number) => 2 ** Math.min(HIGHEST, winter);
+/** High notes sound louder and sharper than low ones. */
+const softer = (octave: number) => octave ** -0.35;
 
 /** What the page uses while it is drawn, and what a test uses that has no loudspeaker. */
 export type Mixer = { context: BaseAudioContext; animals: GainNode; game: GainNode; music: GainNode; wind: GainNode; out: GainNode };
@@ -93,7 +105,8 @@ export function sing({ context, animals }: Mixer, species: SpeciesId, at: number
   end.onended = () => [end, place, air, side].forEach((node) => node.disconnect());
 }
 
-export function ring({ context, game }: Mixer, cue: Cue, at: number, random: () => number = Math.random) {
+/** `octave` is how many times higher than in autumn the call rings. */
+export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1, random: () => number = Math.random) {
   const stage: Stage = { context, out: game, at, random };
   switch (cue) {
     case "leaves":
@@ -111,11 +124,10 @@ export function ring({ context, game }: Mixer, cue: Cue, at: number, random: () 
       return;
     case "winter":
       breath(stage, { band: [[0, 380], [1.6, 900], [3.2, 620], [5, 340]], narrow: 2.6, level: [[0, 0], [1.5, 0.3], [3, 0.2], [5, 0]] });
-      [1244.5, 932.3, 1568, 1864.7].forEach((pitch, index) => pluck({ ...stage, at: at + 0.35 + index * 0.42 }, pitch, 0.045, 3.4));
+      ice.forEach((pitch, index) => pluck({ ...stage, at: at + 0.35 + index * 0.42 }, pitch, 0.045, 3.4));
       return;
     case "turn":
-      pluck(stage, 440, 0.13);
-      pluck({ ...stage, at: at + 0.2 }, 587.3, 0.13);
+      call.forEach((pitch, index) => pluck({ ...stage, at: at + index * 0.2 }, pitch * octave, 0.13 * softer(octave)));
   }
 }
 
@@ -184,13 +196,13 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
 
   /** One to three notes, and then a long rest. */
   function play({ context, music }: Mixer) {
-    const scale = winter > 0 ? scales.winter : scales.autumn;
-    let step = Math.floor(Math.random() * scale.length);
+    const octave = octaveOf(winter);
+    let step = Math.floor(Math.random() * melody.length);
     let at = Math.max(nextNote, context.currentTime + 0.05);
     const notes = 1 + Math.floor(Math.random() * 3);
     for (let note = 0; note < notes; note += 1) {
-      pluck({ context, out: music, at, random: Math.random }, scale[step], 0.075 + Math.random() * 0.035, 4.5);
-      step = Math.max(0, Math.min(scale.length - 1, step + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2))));
+      pluck({ context, out: music, at, random: Math.random }, melody[step] * octave, (0.075 + Math.random() * 0.035) * softer(octave), 4.5);
+      step = Math.max(0, Math.min(melody.length - 1, step + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2))));
       at += 0.55 + Math.random() * 0.75;
     }
     nextNote = at + (4 + Math.random() * 6) * (winter > 0 ? 1.4 : 1);
@@ -236,7 +248,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
     },
     cue(cue, delay = 0) {
       if (mixer?.context.state === "running") {
-        ring(mixer, cue, mixer.context.currentTime + 0.02 + delay);
+        ring(mixer, cue, mixer.context.currentTime + 0.02 + delay, octaveOf(winter));
       }
     },
     greet(id, species, delay = 0) {

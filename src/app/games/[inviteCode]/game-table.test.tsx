@@ -318,23 +318,38 @@ describe("game table", () => {
     expect(cards()).toBeNull();
   });
 
-  it("opens the cards by itself for an animal, and closes them once it is played", async () => {
-    const { payment, state } = withFox();
-    serve(state);
+  it("shows the same places for a card that is pressed as for one that is dragged, and takes the tree that is pressed", async () => {
+    const { fox, state } = withFox();
+    const server = serve(state);
     show(viewGame(state, "ana"));
-    expect(cards()).toBeNull();
     click(/^Red Fox \//);
+    expect(world.markSpots.mock.lastCall![0]).toEqual(expect.arrayContaining([0, 1]));
     click(/^Red Fox.*Left half/);
-    expect(cards()).toBeTruthy();
-    expect(world.lookDown).toHaveBeenLastCalledWith(true);
-    expect(screen.getAllByRole("button", { name: /^Place on the left of/ })).toHaveLength(2);
-    click("Place on the left of Oak");
-    expect(payment).toHaveLength(2);
+    expect(cards()).toBeNull();
+    expect(world.markSpots.mock.lastCall).toEqual([[0, 1], null, []]);
+    expect(button("Play card").disabled).toBe(true);
+    act(() => scene.current.onSpot!(1));
+    expect(world.markSpots.mock.lastCall![1]).toBe(1);
     click("Birch");
     click("Beech");
     click("Play card");
-    await waitFor(() => expect(cards()).toBeNull());
-    await waitFor(() => expect(world.lookDown).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(server.sent).toHaveLength(1));
+    expect(server.sent[0]).toMatchObject({ action: { cardId: fox, as: "left", treeId: "t2" } });
+  });
+
+  it("asks for the half after the tree was pressed first, and ignores a full tree", () => {
+    const { state } = withFox();
+    const [me, ...rest] = state.players;
+    const [oak, linden] = me.forest;
+    const full = { ...linden, slots: { ...linden.slots, left: [cardPicker().dweller("red-fox", "left")], right: [cardPicker().dweller("red-fox", "right")] } };
+    show(viewGame({ ...state, players: [{ ...me, forest: [oak, full] }, ...rest] }, "ana"));
+    click(/^Red Fox \//);
+    expect(world.markSpots.mock.lastCall![2]).toEqual([1]);
+    act(() => scene.current.onSpot!(1));
+    expect(world.markSpots.mock.lastCall![0]).toContain(0);
+    act(() => scene.current.onSpot!(0));
+    click(/^Red Fox.*Left half/);
+    expect(screen.getByRole("region", { name: "Pay for a card" })).toBeTruthy();
   });
 
   it("keeps the cards open when the player opened them", () => {
@@ -534,7 +549,7 @@ describe("game table", () => {
       expect(button("Play card").disabled).toBe(true);
       click(/^Red Fox.*Left half/);
       expect(screen.getByText("Now press the tree it belongs to")).toBeTruthy();
-      click("Place on the left of Linden");
+      act(() => scene.current.onSpot!(1));
       payment.forEach((_, index) => click(["Birch", "Beech"][index]));
       expect(button("Play card").disabled).toBe(false);
       // Turned over it needs no payment, and it still knows where it was dropped.
@@ -702,7 +717,7 @@ describe("game table", () => {
       expect(isHidden()).toBe(true);
       click(/^Red Fox.*Left half/);
       expect(isHidden()).toBe(true);
-      click("Place on the left of Oak");
+      act(() => scene.current.onSpot!(0));
       expect(isHidden()).toBe(false);
       click("Birch");
       click("Beech");
@@ -853,6 +868,7 @@ describe("game table", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     show(viewGame(state, "ana"));
+    click("Cards view");
 
     const play = () => screen.getByRole("button", { name: "Play card" }) as HTMLButtonElement;
     fireEvent.click(screen.getByRole("button", { name: /^Red Fox \// }));
@@ -869,7 +885,6 @@ describe("game table", () => {
       version: 1,
       action: { type: "play", cardId: fox, as: "left", treeId: "t2", payment }
     });
-    click("Cards view");
     expect(button("Red Fox: details")).toBeTruthy();
   });
 

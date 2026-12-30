@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 /** Opened from the home screen of a phone, the game has the whole screen. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Forest Shuffle",
-    short_name: "Forest Shuffle",
+    name: "Forest Shuffle 3D",
+    short_name: "Forest Shuffle 3D",
     start_url: "/",
     display: "standalone",
     background_color: "#c9dce2",

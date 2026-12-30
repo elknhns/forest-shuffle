@@ -30,8 +30,16 @@ describe("the archipelago", () => {
     berths.forEach(({ x, z }) => expect(Math.hypot(x, z)).toBeGreaterThan((7 + 12) * WIDEST));
   });
 
+  it("mixes the colours for every game, the same for everybody in it and without purple", () => {
+    const seats = [0, 1, 2, 3, 4, 5, 6];
+    const orderOf = (game: string) => seats.map((seat) => biomeOf(seat, game).name).join();
+    expect(orderOf("OAK-123")).toBe(orderOf("OAK-123"));
+    expect(new Set(["OAK-123", "ELM-456", "FIR-789", "ASH-012"].map(orderOf)).size).toBeGreaterThan(2);
+    expect(seats.map((seat) => biomeOf(seat, "OAK-123").name).sort()).toEqual(["blue", "dark green", "light green", "orange", "red", "white", "yellow"]);
+  });
+
   it("gives all five seats their own colours", () => {
-    const five = [0, 1, 2, 3, 4].map(biomeOf);
+    const five = [0, 1, 2, 3, 4].map((seat) => biomeOf(seat, "OAK-123"));
     expect(new Set(five.map(({ color }) => color)).size).toBe(5);
     expect(new Set(five.map(({ soil }) => soil.earth)).size).toBe(5);
     expect(new Set(five.map(({ grass }) => grass.lush)).size).toBe(5);

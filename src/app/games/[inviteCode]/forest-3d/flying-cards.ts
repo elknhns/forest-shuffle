@@ -14,7 +14,7 @@ export type Pose = { position: Vector3; quaternion?: Quaternion; turned?: boolea
 /** Somewhere in the world, or somewhere that moves along with the camera. */
 export type Place = Pose | ((camera: Camera) => Pose);
 /** One part of the way: to a place, or along a path of its own. */
-export type Step = { ms: number } & ({ to: Place; /** How far up it bows, compared with the distance. */ arc?: number; /** Trembles, more and more. */ shake?: boolean; /** Vanishes on the way. */ fades?: boolean; /** Goes behind what stands before it, and into the ground. */ solid?: boolean } | { along: (share: number) => Pose });
+export type Step = { ms: number } & ({ to: Place; /** How far up it bows, compared with the distance. */ arc?: number; /** Trembles, more and more. */ shake?: boolean; /** Vanishes on the way. */ fades?: boolean; /** Goes behind what stands before it, and into the ground. */ solid?: boolean } | { along: (share: number) => Pose; solid?: boolean });
 type FlightOptions = {
   from: Place;
   steps: Step[];
@@ -65,7 +65,7 @@ export function createFlyingCards(scene: Scene, onLoaded: () => void) {
       card.card.position.copy(position);
       card.card.quaternion.copy(quaternion);
       card.card.scale.setScalar(Math.max(0.001, scale));
-      if ("to" in step && step.solid) {
+      if (step.solid) {
         card.putOnTop(null);
       }
       return true;

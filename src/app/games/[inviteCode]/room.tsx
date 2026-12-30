@@ -9,6 +9,7 @@ import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
+import { GameCode } from "./biome-context";
 import { rememberCount, wasCounted } from "./count-timeline";
 import { FinalCount } from "./final-count";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
@@ -129,7 +130,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   }
 
   return (
-    <>
+    <GameCode.Provider value={table.inviteCode}>
       <div className={styles.world}>
         {picture === "missing" ? null : (
           <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
@@ -160,7 +161,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       {watching ? null : <TurnSplash splash={splash} />}
       <WinterOverlay frameRate={graphics?.frameRate} level={pace?.level} stage={watching?.type === "winter" ? watching.stage : mood.winter} still={still} />
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
-    </>
+    </GameCode.Provider>
   );
 }
 

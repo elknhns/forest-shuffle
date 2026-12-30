@@ -4,9 +4,9 @@ import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
 import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
-import { biomeOf } from "./biomes";
+import type { Biome } from "./biomes";
 import { createCrowd, type Crowd } from "./crowd";
-import { caveSize, createEyes } from "./den";
+import { caveSize, createDen, createEyes } from "./den";
 import { fadeMaterial, fadeTo } from "./fade";
 import { createGround } from "./ground";
 import { createLitter } from "./litter";
@@ -46,6 +46,8 @@ const IDLE_PACE = 100;
 const [FAINT, VEIL_MS] = [0.1, 420];
 /** Leaves take their full shape between the distance where the detailed tree appears and this share of it, and never faster than this. */
 const [ALL_DETAIL, UNFOLD_MS] = [0.6, 700];
+/** Blades of grass rise out of the ground and sink back into it when somebody comes near or leaves. */
+const BLADES_MS = 600;
 /** Around every tree and animal, with room for where it goes and for its shadow. */
 const AROUND = { tree: { up: 3, radius: 5 }, dweller: { up: 0.8, radius: 3.5 } };
 /** The banner and the cave as they may stand in the way. */
@@ -85,14 +87,20 @@ export type Item = {
   inPicture: boolean;
   /** How far its leaves have their full shape, and since when; null while nobody can see them change. */
   detail: { share: number; at: number } | null;
+  /** Whether its detailed model was asked for. */
+  close: boolean;
 };
+
+/** `isNear` lets grass and small animals come out, `isSeen` tells whether the island is in the picture, and `ahead` is where a camera on its way will be. */
+export type Attention = { isNear: boolean; isSeen: boolean; ahead: Vector3 | null };
 
 /** A place for the camera and the point it looks at. */
 export type View = { position: Vector3; target: Vector3 };
 
 type IslandOptions = {
   name: string;
-  /** Decides the colours and the shape of the island. */
+  biome: Biome;
+  /** Decides the shape of the island. */
   seat: number;
   season: Season;
   still: boolean;
@@ -109,21 +117,20 @@ export function detailAt(distance: number, closeUp: number): number {
 }
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
-export function createIsland({ name, seat, season, still, closeUp, onLoaded }: IslandOptions) {
+export function createIsland({ name, biome, seat, season, still, closeUp, onLoaded }: IslandOptions) {
   const group = new Group();
   const waiting = new BufferGeometry();
-  const biome = biomeOf(seat);
   const outline = outlineOf(seat);
   const { snow } = season;
-  const ground = createGround(group, biome, outline, season);
+  const ground = createGround(group, biome, outline, season, CAVE.position);
   const rocks = createRocks(group, biome, outline, snow);
   const litter = createLitter(group, snow, season.litter, still);
   const seasonGround = createSeasonGround(group, outline, season);
   const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, season, undefined, "grass");
   blades.picture.side = FrontSide;
-  const { banner, dispose: disposeBanner } = createBanner(name, biome.color);
+  const { banner, dispose: disposeBanner } = createBanner(name, biome);
   banner.position.set(...BANNER);
-  const { tag, write: writePoints, dispose: disposeTag } = createNameTag(name, biome.color);
+  const { tag, write: writePoints, dispose: disposeTag } = createNameTag(name, biome);
   tag.position.y = TAG_HEIGHT;
   // Not drawn; a click anywhere on the island hits it.
   const bounds = new Mesh(new CylinderGeometry(1, 1, 7, 24), new MeshBasicMaterial());
@@ -139,6 +146,10 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   cave.rotation.y = CAVE.rotation;
   group.add(cave);
   const eyes = createEyes(cave);
+  const { den, dispose: disposeDen } = createDen(biome.soil);
+  den.position.copy(cave.position);
+  den.rotation.copy(cave.rotation);
+  group.add(den);
   const cobble = snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), snow, "nest");
   let nestStones: BufferGeometry | null = null;
   /** The stones of the toads, by tree. */
@@ -154,6 +165,11 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
   /** Where the next tree may stand, while the player is choosing. */
   let marked: Position[] = [];
   let tended = true;
+  /** How far the blades of grass have come out of the ground, and since when. */
+  let blade: { height: number; at: number } | null = null;
+  /** Where the camera will be when it arrives; null while nobody flies. */
+  let ahead: Vector3 | null = null;
+  let caveIsClose = false;
   let updatedAt = -Infinity;
   /** How much of the models can be seen; the ground and its grass always stay. */
   let presence = 1;
@@ -265,12 +281,18 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     return heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, here.share * 5);
   }
 
+  /** On a flight things show the detail that they will have at its end, from the start. */
+  const distanceTo = (place: Vector3, eye: Vector3) => Math.min(eye.distanceTo(place), ahead?.distanceTo(place) ?? Infinity);
+
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
     const isWatched = item.inPicture && item.shown > FAINT;
-    const goal = isWatched ? detailAt(eye.distanceTo(mesh.position), closeUp()) : 0;
-    const look = lookOf(item.face?.species ?? null, item.key, goal > 0 || (isWatched && (item.detail?.share ?? 0) > 0), onLoaded, item.airborne);
+    const wanted = isWatched ? detailAt(distanceTo(mesh.position, eye), closeUp()) : 0;
+    // Nothing gets simpler before everybody's eyes: that waits for the end of the flight.
+    const goal = isWatched && ahead && closeUp() > 0 ? Math.max(wanted, item.detail?.share ?? 0) : wanted;
+    item.close = goal > 0 || (isWatched && ((item.detail?.share ?? 0) > 0 || (item.close && ahead !== null && closeUp() > 0)));
+    const look = lookOf(item.face?.species ?? null, item.key, item.close, onLoaded, item.airborne);
     if (!look) {
       return false;
     }
@@ -294,8 +316,8 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     }
     // Whatever was there before the player looked does not arrive again.
     const age = Math.max(0, (now - item.bornAt) / 1000);
-    const settled: Arrival = { pose: poseAt(motion, place, 0), across: 1, high: 1, done: true };
-    const { pose, across, high, done } = still || item.arrived ? settled : arrivalAt(motion, place, age);
+    const settled: Arrival = { pose: poseAt(motion, place, 0), across: 1, high: 1, grown: 1, done: true };
+    const { pose, across, high, grown, done } = still || item.arrived ? settled : arrivalAt(motion, place, age);
     if (done && !item.arrived) {
       item.arrived = true;
       // From here on its own time counts from the moment it settled.
@@ -321,6 +343,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     moving.turn(heading);
     mesh.scale.set(look.scale * across, look.scale * high, look.scale * across);
     moving.pose(current, look.spread);
+    moving.grow(grown);
     item.airborne = current.airborne;
     if (item.crowd) {
       const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : look.geometry;
@@ -348,8 +371,16 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     ground.paint([...items.values()].flatMap(({ grass }) => grass?.patch ?? []));
   }
 
+  /** The ground closes while the cards lie on it, because there is no rock around the hole then. */
+  function openDen() {
+    const size = cave.geometry === waiting ? 0 : caveIs * presence;
+    den.visible = size > 0;
+    ground.dig(CAVE.position[0], CAVE.position[2], CAVE.rotation, size);
+  }
+
   function showCave(now: number, eye: Vector3) {
-    const model = caveLook(eye.distanceTo(cave.position) < closeUp(), onLoaded);
+    caveIsClose = distanceTo(cave.position, eye) < closeUp() || (caveIsClose && ahead !== null && closeUp() > 0);
+    const model = caveLook(caveIsClose, onLoaded);
     if (model) {
       cave.geometry = model;
     }
@@ -359,6 +390,8 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     const goal = caveSize(caveCards);
     caveIs = settled || still || Math.abs(goal - caveIs) < 0.001 ? goal : caveIs + (goal - caveIs) * (1 - Math.exp((-3 * passed) / CAVE_GROWS));
     cave.scale.setScalar(caveIs);
+    den.scale.setScalar(caveIs);
+    openDen();
     eyes.look(model ? caveCards : 0, caveIs, now, still);
   }
 
@@ -407,7 +440,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     const crowd = face && createCrowd(face.species, mesh, place.seed);
     lightItem({ moving, crowd, counted });
     fadeItem({ mesh, moving, crowd, shown: 1 });
-    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, detail: null };
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, detail: null, close: false };
   }
 
   function remove(item: Item) {
@@ -430,6 +463,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
       mesh.name = `grass-${tree.id}`;
       mesh.receiveShadow = true;
       mesh.visible = tended;
+      mesh.scale.y = Math.max(0.001, blade?.height ?? 1);
       geometry.setDrawRange(0, 0);
       item.grass = { mesh, patch: { ...patches[patches.length - 1], grown: 0 }, countAt, from: settled ? -Infinity : null };
       group.add(mesh);
@@ -490,17 +524,31 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
     bounds.updateMatrixWorld();
   }
 
-  /** `eye` and `picture` are where the camera is and what it sees, on the island's own map; an island that is not `tended` is only seen from afar. */
-  function update(now: number, eye: Vector3, isTended: boolean, picture: Frustum) {
-    if (isTended !== tended) {
-      tended = isTended;
-      updatedAt = -Infinity;
+  /** Out of the picture the blades change at once, because nobody can see them grow. */
+  function raiseBlades(now: number, isNear: boolean, isSeen: boolean) {
+    const [goal, before] = [isNear ? 1 : 0, blade?.height];
+    const step = blade && isSeen && !still ? (now - blade.at) / BLADES_MS : 1;
+    const height = before === undefined ? goal : before + Math.max(-step, Math.min(step, goal - before));
+    blade = { height, at: now };
+    const isOut = isSeen && height > 0;
+    if (height !== before || isOut !== tended) {
       items.forEach(({ grass }) => {
         if (grass) {
-          grass.mesh.visible = tended;
+          grass.mesh.visible = isOut;
+          grass.mesh.scale.y = Math.max(0.001, height);
         }
       });
     }
+    if (isOut !== tended) {
+      tended = isOut;
+      updatedAt = -Infinity;
+    }
+  }
+
+  /** `eye`, `ahead` and `picture` are where the camera is and will be, and what it sees, on the island's own map. An island that nobody is near is only seen from afar. */
+  function update(now: number, eye: Vector3, attention: Attention, picture: Frustum) {
+    ahead = attention.ahead;
+    raiseBlades(now, attention.isNear, attention.isSeen);
     // The season reaches an island whether or not anybody is near it.
     litter.tend(tended);
     seasonGround.update();
@@ -559,6 +607,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
 
   return {
     group,
+    soil: biome.soil,
     items,
     bounds,
     tag,
@@ -603,6 +652,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
       items.forEach(fadeItem);
       fadeTo(banner, share * signs.banner);
       fadeTo(cave, share * signs.cave);
+      openDen();
       nests.forEach(({ mesh }) => (mesh.visible = share > 0));
       fadeMaterial(cobble, share);
       litter.fade(share);
@@ -620,6 +670,7 @@ export function createIsland({ name, seat, season, still, closeUp, onLoaded }: I
       bounds.material.dispose();
       rock.dispose();
       eyes.dispose();
+      disposeDen();
       rocks.dispose();
       litter.dispose();
       seasonGround.dispose();

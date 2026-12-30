@@ -1,12 +1,13 @@
 "use client";
 
 import { Text } from "@mantine/core";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 
 import type { CardFace } from "../../../../game/engine/cards";
 import { layoutForest } from "../../../../game/engine/forest-layout";
 import { openSpots, spotsOf } from "../../../../game/engine/forest-spots";
 import type { PlayerView } from "../../../../game/engine/view";
+import { GameCode } from "../biome-context";
 import styles from "../game-table.module.css";
 import { islandOf, MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Insets, type Pace } from "./world";
@@ -39,6 +40,7 @@ const beforeTheGame = { clearing: [], deckCount: null, open: false };
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
 export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, winter = 0, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
+  const game = useContext(GameCode);
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
   const handlers = useRef({ onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, players });
@@ -108,8 +110,8 @@ export default function ForestScene({ players, visitedId, homeId, table = before
   useEffect(() => {
     const forests = players.map(({ name, forest, caveCount, score }, seat) => ({ id: islandOf(seat), points: score?.total ?? null, name, trees: layoutForest(forest), caveCount, spots: openSpots(spotsOf(forest)) }));
     const seatOf = (player: string | null | undefined) => players.findIndex(({ id }) => id === player);
-    world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(seatOf(visitedId)), islandOf(Math.max(0, seatOf(homeId))));
-  }, [homeId, players, visitedId]);
+    world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(seatOf(visitedId)), islandOf(Math.max(0, seatOf(homeId))), game);
+  }, [game, homeId, players, visitedId]);
 
   if (unavailable) {
     return <Text p="lg">This browser cannot show 3D. The table still shows the same forest as cards.</Text>;

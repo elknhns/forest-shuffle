@@ -8,7 +8,7 @@ import { SubmitButton } from "../../components/submit-button";
 import { createRoom } from "../actions";
 import { count, countAt, groupLabels, pointsOf, ranked, verdict, winnersOf } from "./count-timeline";
 import styles from "./final-count.module.css";
-import { biomeOf } from "./forest-3d/biomes";
+import { useBiomes } from "./biome-context";
 import { islandOf } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import { useInsets } from "./use-insets";
@@ -65,6 +65,7 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
     };
   }, [world]);
 
+  const biomeOf = useBiomes();
   const most = Math.max(1, ...players.map(({ score }) => score?.total ?? 0)) * 1.06;
   const heading = phase === "winner" ? title : phase === "pause" ? "One left" : group ? groupLabels[group] : "";
   return (
@@ -106,6 +107,7 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
 type ResultsProps = { players: GameView["players"]; title: string; onBoards: () => void; onReplay: () => void };
 
 function Results({ players, title, onBoards, onReplay }: ResultsProps) {
+  const biomeOf = useBiomes();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const ranking = ranked(players);

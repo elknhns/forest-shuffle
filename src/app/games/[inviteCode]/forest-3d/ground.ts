@@ -1,11 +1,13 @@
-import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat } from "three";
+import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat, Vector3 } from "three";
 
 import type { Biome } from "./biomes";
 import { bumps } from "./bumps";
+import { denShader } from "./den";
 import { createCliffs, edgeOf, plateauOf } from "./cliffs";
 import { hash } from "./hash";
 import { meadowShader, type Patch } from "./meadow";
 import { WIDEST, type Outline } from "./outline";
+import { photoShader, photosOf } from "./photos";
 import { snowOn, type Snow } from "./snow";
 import { soilNoise } from "./soil-noise";
 
@@ -39,17 +41,45 @@ const soilPaint = /* glsl */ `
   grass = mix(grass, mix(uStraw, lush, 0.45) * (0.8 + grain * 0.3), smoothstep(2.6, -0.6, depth + (soilNoise(at * 1.1 + 130.0) - 0.5) * 2.0) * 0.75);
   soil = mix(soil, grass, smoothstep(-0.9, 1.3, turf));
   diffuseColor.rgb = soil * footShade;
+  vec2 right = dFdx(at);
+  vec2 up = dFdy(at);
+  if (uPhotos > 0.0) {
+    // Real floors: trodden earth where it is bare, moss and twigs in the meadow, leaves below the trees.
+    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    // Two pictures of the same floor take turns, so that nobody sees it repeat.
+    float patchy = smoothstep(0.4, 0.6, soilNoise(at * 0.45 + 170.0));
+    float grown = smoothstep(0.15, 0.75, rooted);
+    float shed = smoothstep(0.8, 0.6, footShade) * 0.85;
+    Photo real = Photo(vec3(1.0), vec2(0.0), 1.0);
+    if (grown < 1.0) {
+      real = photoMix(photoAt(u_moss, u_mossRelief, turn * at * 0.23, turn * right * 0.23, turn * up * 0.23), photoAt(u_litter, u_litterRelief, at * 0.31, right * 0.31, up * 0.31), 0.35);
+      real.tint = vec3(mix(1.0, dot(real.tint, vec3(0.33)), 0.8));
+    }
+    if (grown > 0.0) {
+      Photo mossy = photoMix(photoAt(u_moss, u_mossRelief, at * 0.3, right * 0.3, up * 0.3), photoAt(u_moss, u_mossRelief, turn * at * 0.37 + 0.4, turn * right * 0.37, turn * up * 0.37), patchy);
+      real = photoMix(real, mossy, grown);
+    }
+    if (shed > 0.0) {
+      real = photoMix(real, photoAt(u_litter, u_litterRelief, at * 0.5, right * 0.5, up * 0.5), shed);
+    }
+    floorSlope = real.slope * uPhotos;
+    diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.0), real.tint, 0.9) * mix(0.55, 1.08, real.shade), uPhotos);
+  }
 }
 `;
 /** Crumbs of earth that catch the low sun; from far away they would only flicker. */
 const crumbs = /* glsl */ `
 #include <normal_fragment_maps>
+normal = normalize(normal + normalMatrix * vec3(floorSlope.x, 0.0, floorSlope.y) * 0.9);
 normal = bumped(normal, (soilNoise(vGround * 7.0) * 0.05 + soilNoise(vGround * 24.0 + 9.0) * 0.02) * smoothstep(40.0, 8.0, length(vViewPosition)));
 `;
 const soilShader = /* glsl */ `
 varying vec2 vGround;
 uniform vec3 uEarth, uDry, uDamp, uCrack, uLush, uBright, uStraw;
 uniform float uSpring;
+uniform mat3 normalMatrix;
+vec2 floorSlope = vec2(0.0);
+${photoShader("moss", "litter")}
 `;
 const plates = /* glsl */ `
 /** 0 where two plates of dry mud meet. */
@@ -69,25 +99,31 @@ float plateEdge(vec2 p) {
 }
 `;
 
-function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }, spring: Snow): MeshStandardMaterial {
+type Den = { uDen: { value: Vector3 }; uDenSize: { value: number } };
+
+function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataTexture }; uPatchCount: { value: number } }, spring: Snow, den: Den): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 1 });
   material.onBeforeCompile = (shader) => {
     const colors = { uEarth: soil.earth, uDry: soil.dry, uDamp: soil.damp, uCrack: soil.crack, uLush: grass.lush, uBright: grass.bright, uStraw: grass.straw };
-    Object.assign(shader.uniforms, meadow, { uSpring: spring });
+    Object.assign(shader.uniforms, meadow, photosOf("moss", "litter"), { uSpring: spring }, den);
     for (const [name, color] of Object.entries(colors)) {
       shader.uniforms[name] = { value: new Color(color) };
     }
     shader.vertexShader = `varying vec2 vGround;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;")}`;
-    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + shader.fragmentShader.replace("void main() {", `${bumps}void main() {`).replace("#include <color_fragment>", soilPaint).replace("#include <normal_fragment_maps>", crumbs);
+    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + denShader + shader.fragmentShader.replace("void main() {", `${bumps}void main() {`).replace("#include <color_fragment>", `float den = denAt(vGround);\nif (den < 1.0) {\n  discard;\n}\n${soilPaint}\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(1.0, 1.45, den));`).replace("#include <normal_fragment_maps>", crumbs);
   };
   return material;
 }
 
+/** No pebbles hang over the way down into a cave, however large it gets. */
+const CAVE_CLEAR = 1.95;
+
 /** The ground of one island, with its cliffs and pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }) {
+export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }, cave: readonly [x: number, y: number, z: number] | null = null) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
-  const material = snowOn(soilMaterial(biome, meadow, spring), snow, "soil");
+  const den: Den = { uDen: { value: new Vector3() }, uDenSize: { value: 0 } };
+  const material = snowOn(soilMaterial(biome, meadow, spring, den), snow, "soil");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   const ground = new Mesh(new BufferGeometry(), material);
   const cliffs = createCliffs(scene, biome, snow);
@@ -105,6 +141,11 @@ export function createGround(scene: Object3D, biome: Biome, outline: Outline, { 
     }
   };
   return {
+    /** Opens the ground where a cave leads down; a `size` of 0 closes it. */
+    dig(x: number, z: number, turn: number, size: number) {
+      den.uDen.value.set(x, z, turn);
+      den.uDenSize.value = size;
+    },
     paint(patches: Patch[]) {
       const shown = patches.slice(0, MOST_PATCHES);
       shown.forEach(({ x, z, towards, grown }, index) => {
@@ -133,7 +174,8 @@ export function createGround(scene: Object3D, biome: Biome, outline: Outline, { 
       for (let index = 0; index < count; index += 1) {
         // A spiral that only gets longer keeps every pebble in its place.
         const [angle, reach, size] = [index * 2.39996 + hash(index, 7), 0.75 * Math.sqrt(index + 0.5) * 0.97, 0.02 + hash(index, 8) ** 3 * 0.085];
-        if (reach > radius * outline(angle) - 0.3) {
+        const inCave = cave && Math.hypot(Math.cos(angle) * reach - cave[0], Math.sin(angle) * reach - cave[2]) < CAVE_CLEAR;
+        if (inCave || reach > radius * outline(angle) - 0.3) {
           continue;
         }
         place.position.set(Math.cos(angle) * reach, size * 0.25, Math.sin(angle) * reach);

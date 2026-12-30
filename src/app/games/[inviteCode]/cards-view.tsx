@@ -6,7 +6,7 @@ import type { PlayAs } from "../../../game/engine/state";
 import type { PlayerView } from "../../../game/engine/view";
 import { ForestTree } from "./card-art";
 import { rowsOf } from "./card-rows";
-import { biomeOf } from "./forest-3d/biomes";
+import { useBiomes } from "./biome-context";
 import styles from "./game-table.module.css";
 
 export type Target = { side: Side; selected: boolean; onSelect: () => void };
@@ -39,7 +39,7 @@ type CardsViewProps = {
 export function CardsView({ player, seat, own, grounded, target, winter, plots, arriving, onInspect }: CardsViewProps) {
   const ground = useRef<HTMLElement>(null);
   const width = useWidth(ground);
-  const { soil, grass } = biomeOf(seat);
+  const { soil, grass } = useBiomes()(seat);
   const taken = spotsOf(player.forest);
   const targets = player.forest.map(({ id }) => target(id));
   const choosing = targets.some((side) => side !== null);

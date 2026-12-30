@@ -1,6 +1,7 @@
 import { BufferAttribute, CanvasTexture, Color, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Sprite, SpriteMaterial, type Texture } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import type { Biome } from "./biomes";
 import { asPrinted } from "./card-picture";
 import { clock } from "./moving-material";
 
@@ -35,7 +36,7 @@ function drawn(width: number, height: number, draw: (context: CanvasRenderingCon
 }
 
 /** A pole with a waving cloth in the player's colour, readable from both sides. It stands on y = 0. */
-export function createBanner(name: string, color: string) {
+export function createBanner(name: string, { color, ink }: Pick<Biome, "color" | "ink">) {
   const [width, height, top] = [2, 0.74, 2.5];
   const front = new PlaneGeometry(width, height, 14, 1);
   const back = front.clone();
@@ -58,10 +59,11 @@ export function createBanner(name: string, color: string) {
   const texture = drawn(512, 190, (context) => {
     context.fillStyle = color;
     context.fillRect(0, 0, 512, 190);
-    context.fillStyle = "rgba(255, 255, 255, 0.85)";
+    context.globalAlpha = 0.85;
+    context.fillStyle = ink;
     context.fillRect(0, 14, 512, 7);
     context.fillRect(0, 169, 512, 7);
-    context.fillStyle = "#ffffff";
+    context.globalAlpha = 1;
     context.font = FONT.replace("64px", "84px");
     context.fillText(fitted(context, name, 450), 256, 99);
   });
@@ -98,7 +100,7 @@ export function createBanner(name: string, color: string) {
 }
 
 /** A name with an optional number, floating above an island and always the same size on the screen. */
-export function createNameTag(name: string, color: string) {
+export function createNameTag(name: string, { color, ink }: Pick<Biome, "color" | "ink">) {
   let context: CanvasRenderingContext2D | null = null;
   let written: number | string | null | undefined;
   const texture = drawn(512, 112, (fresh) => {
@@ -128,7 +130,7 @@ export function createNameTag(name: string, color: string) {
     context.beginPath();
     context.roundRect(256 - width / 2, 6, width, 96, 22);
     context.fill();
-    context.fillStyle = "#ffffff";
+    context.fillStyle = ink;
     context.fillText(text, 256, 57);
     texture.needsUpdate = true;
   }

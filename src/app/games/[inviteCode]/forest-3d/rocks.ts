@@ -1,10 +1,14 @@
-import { IcosahedronGeometry, InstancedMesh, Color, MeshStandardMaterial, Object3D, Vector3 } from "three";
+import { type BufferGeometry, IcosahedronGeometry, InstancedMesh, Color, MeshStandardMaterial, Object3D, Vector3 } from "three";
+
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
 import type { Biome } from "./biomes";
 import { hash } from "./hash";
 import type { Outline } from "./outline";
+import { photoShader, photosOf } from "./photos";
+import { noiseAt } from "./soil-noise";
 import { snowOn, type Snow } from "./snow";
 
 /** `size` is half of its width. */
@@ -56,27 +60,52 @@ export function rocksOn(radius: number, outline: Outline, trees: ReadonlyArray<P
 }
 
 /** A weathered boulder with a radius of about 1. */
-export function boulder(seed = 1): IcosahedronGeometry {
-  const geometry = new IcosahedronGeometry(1, 1);
+export function boulder(seed = 1): BufferGeometry {
+  const ball = new IcosahedronGeometry(1, 3);
+  ball.deleteAttribute("uv");
+  ball.deleteAttribute("normal");
+  const geometry = mergeVertices(ball);
   const position = geometry.getAttribute("position");
+  // Broken off along a few planes, then worn by the weather.
+  const planes = Array.from({ length: 13 }, (_, index) => {
+    const [high, turn] = [1 - (2 * (index + 0.5)) / 13, index * 2.39996 + hash(index, seed) * 0.9];
+    const wide = Math.sqrt(1 - high * high);
+    return { side: new Vector3(Math.cos(turn) * wide, high, Math.sin(turn) * wide), away: 0.74 + hash(index, seed + 9) * 0.26 };
+  });
   const corner = new Vector3();
   for (let vertex = 0; vertex < position.count; vertex += 1) {
     corner.fromBufferAttribute(position, vertex);
-    // Every face has corners of its own; the same corner has to go the same way in all of them.
-    corner.multiplyScalar(0.82 + hash(Math.round(corner.x * 50) + seed, Math.round(corner.y * 50) + Math.round(corner.z * 50) * 1.7) * 0.36);
+    const reach = -Math.log(planes.reduce((sum, { side, away }) => sum + Math.exp(-22 * Math.min(3, away / Math.max(0.01, corner.dot(side)))), 0)) / 22;
+    corner.multiplyScalar(reach * 1.06 + (noiseAt(corner.x * 4 + corner.y * 3 + 20, corner.z * 4 - corner.y * 2 + 20) - 0.5) * 0.07);
     position.setXYZ(vertex, corner.x, corner.y, corner.z);
   }
   geometry.computeVertexNormals();
   return geometry;
 }
 
+const stonePaint = /* glsl */ `
+#include <color_fragment>
+{
+  vec3 right = dFdx(vStone);
+  vec3 up = dFdy(vStone);
+  // Darker where it sinks into the ground, so it lies there and does not float.
+  diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(-0.02, 0.2, vStone.y));
+  if (uPhotos > 0.0) {
+    Wrapped stone = wrapped(u_cliff, u_cliffRelief, vStone * 0.7, right * 0.7, up * 0.7, normalize(cross(right, up)));
+    stoneSlope = stone.slope * uPhotos;
+    vec3 real = mix(stone.tint, vec3(dot(stone.tint, vec3(0.33))), 0.6) * mix(0.45, 1.05, stone.shade);
+    diffuseColor.rgb *= mix(vec3(1.0), real, uPhotos);
+  }
+}
+`;
+
 export function createRocks(parent: Object3D, biome: Biome, outline: Outline, snow: Snow) {
   const shape = boulder();
-  const stone = new MeshStandardMaterial({ roughness: 1, flatShading: true });
+  const stone = new MeshStandardMaterial({ roughness: 1 });
   stone.onBeforeCompile = (shader) => {
-    shader.vertexShader = `varying float vAbove;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAbove = (instanceMatrix * vec4(position, 1.0)).y;")}`;
-    // Darker where it sinks into the ground, so it lies there and does not float.
-    shader.fragmentShader = `varying float vAbove;\n${shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(0.5, 1.0, smoothstep(-0.02, 0.2, vAbove));")}`;
+    Object.assign(shader.uniforms, photosOf("cliff"));
+    shader.vertexShader = `varying vec3 vStone;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvStone = (instanceMatrix * vec4(position, 1.0)).xyz;")}`;
+    shader.fragmentShader = `varying vec3 vStone;\nuniform mat3 normalMatrix;\nvec3 stoneSlope = vec3(0.0);\n${photoShader("cliff")}\n${shader.fragmentShader.replace("#include <color_fragment>", stonePaint).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(normal + normalMatrix * stoneSlope * 0.9);")}`;
   };
   const material = snowOn(stone, snow, "rocks");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));

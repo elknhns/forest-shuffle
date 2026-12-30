@@ -39,6 +39,27 @@ function createPuff(): HTMLCanvasElement {
   return puff;
 }
 
+/** Loose tufts of snow, each a few soft crystals that hang together. */
+const SHAPES = 6;
+function createTuft(shape: number): HTMLCanvasElement {
+  const tuft = document.createElement("canvas");
+  tuft.width = tuft.height = 64;
+  const context = tuft.getContext("2d");
+  if (context) {
+    for (let part = 0; part < 7; part += 1) {
+      const [angle, away, wide] = [chance(shape * 9 + part, 61) * Math.PI * 2, chance(shape * 9 + part, 62) * 13, 7 + chance(shape * 9 + part, 63) * 10];
+      const [x, y] = [32 + Math.cos(angle) * away, 32 + Math.sin(angle) * away];
+      const shade = context.createRadialGradient(x, y, 0, x, y, wide);
+      shade.addColorStop(0, "rgba(255,255,255,.75)");
+      shade.addColorStop(0.5, "rgba(251,253,255,.4)");
+      shade.addColorStop(1, "rgba(246,250,253,0)");
+      context.fillStyle = shade;
+      context.fillRect(0, 0, 64, 64);
+    }
+  }
+  return tuft;
+}
+
 const GUSTS = 46;
 const DUST = 220;
 const LINES = 110;
@@ -46,6 +67,7 @@ const LINES = 110;
 /** Draws the storm. `amount` is how many flakes this device can move. */
 export function createStorm(context: CanvasRenderingContext2D, amount: number) {
   const puff = createPuff();
+  const tufts = Array.from({ length: SHAPES }, (_, shape) => createTuft(shape));
 
   function flakes(seconds: number, width: number, height: number, force: number) {
     const count = Math.round(amount * mix(0.1, 1, force));
@@ -55,14 +77,16 @@ export function createStorm(context: CanvasRenderingContext2D, amount: number) {
       const down = mix(26 + near * 46, 90 + near * 170, force);
       const x = around(chance(index, 2) * (width + 160) + across * seconds, width + 160) - 80;
       const y = around(chance(index, 3) * (height + 120) + down * seconds + Math.sin(seconds * 2.2 + index * 0.7) * 26 * force, height + 120) - 60;
-      const size = 0.9 + near * near * 3.6;
+      // Most are far away; the few that pass close by are out of focus.
+      const size = 0.8 + near ** 4 * 6;
       const long = size * 1.6 + Math.hypot(across, down) * 0.02 * force * (0.5 + chance(index, 4));
       const thick = size * 1.6;
       const speed = Math.hypot(across, down);
-      const [cos, sin] = force > 0.05 ? [across / speed, down / speed] : [1, 0];
+      const turn = force > 0.05 ? Math.atan2(down, across) : chance(index, 5) * Math.PI * 2 + seconds * (chance(index, 6) - 0.5);
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       context.setTransform(cos, sin, -sin, cos, x, y);
-      context.globalAlpha = 0.35 + near * 0.6;
-      context.drawImage(puff, -long, -thick, long * 2, thick * 2);
+      context.globalAlpha = (0.45 + near * 0.5) * (1 - 0.55 * Math.max(0, near - 0.8) * 5);
+      context.drawImage(tufts[index % SHAPES], -long, -thick, long * 2, thick * 2);
     }
     context.setTransform(1, 0, 0, 1, 0, 0);
   }

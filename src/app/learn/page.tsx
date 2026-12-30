@@ -8,7 +8,7 @@ import { createRoom } from "../games/actions";
 import { ExampleTree } from "./example";
 import styles from "./learn.module.css";
 
-export const metadata: Metadata = { title: "How to play Forest Shuffle" };
+export const metadata: Metadata = { title: "How to play Forest Shuffle 3D" };
 
 export default async function LearnPage() {
   return (

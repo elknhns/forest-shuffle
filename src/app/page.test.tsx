@@ -20,7 +20,7 @@ describe("home page", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(<HomeContent user={null} waitingGames={0} />);
 
-    expect(screen.getByRole("heading", { name: "Forest Shuffle" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Forest Shuffle 3D" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create a room" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Learn to play" }).getAttribute("href")).toBe("/learn");
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();

@@ -92,8 +92,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
-  /** Null follows the draft: the cards open by themselves for a card that goes beside a tree. */
-  const [wantsCards, setWantsCards] = useState<boolean | null>(null);
+  const [prefersCards, setWantsCards] = useState(false);
   const [pulled, setPulled] = useState<Dragged | null>(null);
   const [showingLog, setShowingLog] = useState(false);
   /** Whoever waits for their turn sees the forests, and their own cards only if they want to. */
@@ -145,18 +144,11 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   const isPriced = draft?.option != null && draft.option.cost > 0 && (draft.option.treeIds === null || draft.treeId !== null);
   /** Nothing covers a scene, and beside a card in the middle the hand is only there for its price. */
   const hidesHand = watching !== null || (myTurn ? draft !== null && !isPriced : !peeks && !starting);
-  const besideTree = Boolean(draft?.option?.treeIds) && !draft?.near;
-  const prefersCards = wantsCards ?? besideTree;
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
   const borrowed = playing && settings.movesIn3d;
   const showingCards = !hasPicture || (prefersCards && !borrowed);
   /** What the switch offers. While nothing moves but more is to come, it leads straight back to the cards. */
   const offersCards = !prefersCards || (borrowed && !watching);
-  useEffect(() => {
-    if (!besideTree) {
-      setWantsCards((wanted) => (wanted === false ? null : wanted));
-    }
-  }, [besideTree]);
   const dragged = pulled && canPlay && !watching && view.hand.includes(pulled.cardId) ? pulled : null;
   useEffect(() => {
     // Time ran out or the card is gone: it must not float there again in the next turn.
@@ -166,27 +158,30 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   }, [dragged, pulled]);
   /** Only a card that is to be planted looks for a place in the forest. */
   const planting = dragged?.paying ? null : dragged;
+  /** A card that was pressed instead of dragged looks for its place in the same way, until it lies beside a tree. */
+  const seeker = planting?.cardId ?? (draft && !draft.near ? draft.cardId : null);
+  /** Once its half is chosen, only that one counts. */
+  const seekerAs = planting ? null : (draft?.option?.as ?? null);
   /** Where a tree may go right now: for the card in the air, or for the one being prepared. */
   const plantable = useMemo(() => {
-    const cardId = planting?.cardId ?? (draft && (draft.option ? draft.option.spots : draft.spot !== null) ? draft.cardId : null);
+    const cardId = planting?.cardId ?? (draft && (draft.option ? draft.option.spots : !draft.near) ? draft.cardId : null);
     return cardId === null ? null : (playOptions(view, cardId).find(({ spots, blocked }) => spots && !blocked)?.spots ?? null);
   }, [planting?.cardId, draft, view]);
-  /** The trees beside which the card in the air may be dropped, by the spot on which they stand. */
+  /** The trees beside which that card may go, by the spot on which they stand. */
   const welcoming = useMemo(() => {
     const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
-    const open = planting ? playOptions(view, planting.cardId).filter(({ blocked }) => !blocked) : [];
+    const open = seeker ? playOptions(view, seeker).filter(({ as, blocked }) => !blocked && (seekerAs === null || as === seekerAs)) : [];
     return new Map(spotsOf(forest).flatMap((place, index) => (open.some(({ treeIds }) => treeIds?.includes(forest[index].id)) ? [[place, forest[index].id] as const] : [])));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planting?.cardId, ownId, view]);
+  }, [seeker, seekerAs, ownId, view]);
   /** The trees that have no place for it. They can be pointed at, and say so. A card that becomes a tree looks for open ground instead. */
   const full = useMemo(() => {
     const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
-    const joins = planting !== null && getCard(planting.cardId).kind === "split";
+    const joins = seeker !== null && getCard(seeker).kind === "split" && seekerAs !== "sapling";
     return joins ? spotsOf(forest).filter((place) => !welcoming.has(place)) : [];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planting?.cardId, ownId, view, welcoming]);
+  }, [seeker, seekerAs, ownId, view, welcoming]);
   const marks = useMemo(() => (plantable || welcoming.size > 0 ? [...(plantable ?? []), ...welcoming.keys()] : null), [plantable, welcoming]);
-  const spot = planting ? planting.spot : (draft?.spot ?? null);
+  const chosenTree = draft?.treeId ? ([...welcoming].find(([, treeId]) => treeId === draft.treeId)?.[0] ?? null) : null;
+  const spot = planting ? planting.spot : (chosenTree ?? draft?.spot ?? null);
   useEffect(() => world.current?.markSpots(marks, spot, full), [full, marks, spot, world]);
   useEffect(() => () => clearSpots(world), [world]);
   useEffect(() => world.current?.pick(toTake ? [toTake] : []), [toTake, world]);
@@ -195,7 +190,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   // Somebody with several games open sees from the tab where they are needed.
   useEffect(() => {
     const title = document.title;
-    document.title = myTurn ? "Your turn in Forest Shuffle" : title;
+    document.title = myTurn ? "Your turn in Forest Shuffle 3D" : title;
     return () => {
       document.title = title;
     };
@@ -257,9 +252,18 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
     }
   }
 
+  /** Pressing a tree or the open ground does the same as dropping the card there. */
   function chooseSpot(place: number) {
-    if (draft) {
+    if (!draft || full.includes(place)) {
+      return;
+    }
+    const treeId = welcoming.get(place);
+    if (!treeId) {
       setDraft({ ...draft, spot: place });
+    } else if (draft.option) {
+      setDraft({ ...draft, treeId });
+    } else {
+      lay({ ...draft, near: treeId, treeId, spot: null });
     }
   }
 
@@ -389,7 +393,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   return (
     <Gliding onLeave={(cardId, from) => world.current?.leave(cardId, from)} still={still}>
     <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3} data-suspense={suspense} data-watching={watching !== null} style={{ "--cover-top": insets.top > 0 ? `${insets.top}px` : undefined, "--cover-bottom": insets.bottom > 0 ? `${insets.bottom}px` : undefined } as React.CSSProperties}>
-      <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle"}</h1>
+      <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle 3D"}</h1>
       <Fading>
         {!showingCards ? null : cardsOf === MIDDLE ? (
           <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} onTake={choose} view={view} />
@@ -422,7 +426,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
       {draft && !watching ? (
         <PlayStage
-          aside={seeksTree}
+          aside={seeksTree ? "tree" : !showingCards && draft.option === null && draft.near === null && welcoming.size > 0 ? "half" : null}
           busy={busy}
           cardId={draft.cardId}
           chosen={draft.option}
