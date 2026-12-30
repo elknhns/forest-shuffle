@@ -18,6 +18,31 @@ export const jointsOf: Partial<Record<SpeciesId, Joints>> = {
   "tree-frog": { hip: [-0.2, 0.15], back: [-0.08, 0.23], shoulder: [0.12, 0.23], head: [0.3, 0.3], ears: EARLESS, split: 0.12, hindFoot: [0.07, 0.18], frontFoot: [0.07, 0.18], sac: [0.3, 0.166, 0.13] }
 };
 
+/** Where the neck and the head of an animal bend when it raises its muzzle to call, in the measurements of its finished model. */
+export const throatOf: Partial<Record<SpeciesId, { neck: Spot; head: Spot; muzzle: Spot }>> = {
+  wolf: { neck: [0.45, 0.97], head: [0.8, 1.22], muzzle: [1.11, 1.17] }
+};
+
+export const throatShader = /* glsl */ `
+uniform vec4 uThroat; // where neck and head bend
+uniform vec3 uMuzzle; // its tip, and how far it is raised
+/** The neck rises, and the head lies back on it until the muzzle points to the sky. */
+void howl(inout vec3 point, inout vec3 normal) {
+  vec2 neck = uThroat.zw - uThroat.xy;
+  vec2 muzzle = uMuzzle.xy - uThroat.zw;
+  float along = dot(point.xy - uThroat.xy, neck) / dot(neck, neck);
+  // The ears belong to the head, although they stand behind its joint.
+  float head = max(smoothstep(-0.35, 0.2, dot(point.xy - uThroat.zw, muzzle) / dot(muzzle, muzzle)) * step(0.35, along), smoothstep(1.1, 1.3, along));
+  float up = smoothstep(-0.15, 0.75, along);
+  float back = head * 1.05 * uMuzzle.z;
+  point.xy = uThroat.zw + turned(point.xy - uThroat.zw, back);
+  normal.xy = turned(normal.xy, back);
+  float raised = up * 0.42 * uMuzzle.z;
+  point.xy = uThroat.xy + turned(point.xy - uThroat.xy, raised);
+  normal.xy = turned(normal.xy, raised);
+}
+`;
+
 export const limbUniforms = /* glsl */ `
 uniform float uLimber; // 1 for animals with joints
 uniform vec4 uGait;    // pressed down, stretched, angle of the hind legs and of the front legs

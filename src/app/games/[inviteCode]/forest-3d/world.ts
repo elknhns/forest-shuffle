@@ -44,6 +44,7 @@ import { WIDEST } from "./outline";
 import { createAutoLevel, createPacer } from "./pacer";
 import { createCover, createSeason, snowDepth, type Season } from "./snow";
 import { createSpotMarks } from "./spot-marks";
+import { createSunbeams } from "./sunbeams";
 import { createSunlight } from "./sunlight";
 import { blownAway } from "./wind";
 
@@ -144,6 +145,8 @@ export type ForestWorld = {
   spotAt(clientX: number, clientY: number): number | null;
   /** Where an animal is, as somebody hears it who stands at the camera: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
   hear(islandId: string, dwellerId: string): { pan: number; near: number } | null;
+  /** An animal is about to be heard: it starts in `startsIn` seconds and calls for `lasts`. Whoever can, raises its head for it. */
+  call(islandId: string, dwellerId: string, startsIn: number, lasts: number): void;
   /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
   watch(watched: Watched, ms: number): Promise<void>;
   /** Stays where the last scene was, because the same player goes on; the viewer may look around meanwhile. */
@@ -160,6 +163,8 @@ export type ForestWorld = {
   bloom(islandIds: string[] | null): void;
   /** Changes how the world is drawn, without building anything again. */
   graphics(settings: Omit<Graphics, "movesIn3d">): void;
+  /** Lets the sun break through the clouds above one island; null for none. Winners have it for themselves. */
+  shine(islandId: string | null): void;
   /** Leaves the animal or tree that the player pressed, and takes the camera back to where it was. */
   letGo(): void;
   /** Rises above the ground, where only the models fade, and rests there for as long as the cards lie on it. The player cannot move the camera meanwhile. */
@@ -214,6 +219,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const device = coarse ? "coarse" : "fine";
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const mist = createMist(scene);
+  const beams = createSunbeams(scene, litAt);
+  let playing: string | null = null;
   /** Snow on the rocks in the canyon, on the island in the middle, and how much of the dusk is gone. */
   const [rocks, centreSnow, gloom] = [createCover(), createCover(), createCover()];
   let paintedGloom: number | null = null;
@@ -238,6 +245,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const planting = createPlanting();
   let staged: Watched | null = null;
   let stagedAt: number | null = null;
+  /** The last storm hides everything, and the camera is already where the points are counted. */
+  let covered = false;
   /** The scene of `staged` is over, and the next one is awaited. */
   let lingering = false;
   /** The card that everybody holds their breath for, and how much. */
@@ -448,9 +457,11 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     return id === MIDDLE && middle ? { position: middle.group.position, radius: MIDDLE_RADIUS } : null;
   }
 
+  const sunWay = () => LOW_SUN.clone().applyAxisAngle(new Vector3(0, 1, 0), heading());
+
   /** Lets the sun follow what is visited or watched. */
   function lightUp() {
-    const towards = LOW_SUN.clone().applyAxisAngle(new Vector3(0, 1, 0), heading());
+    const towards = sunWay();
     air.aim(towards);
     sunlight.follow(watchedId(), towards);
   }
@@ -541,10 +552,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     const fading = fade(now);
     const sliding = middle?.update(now, still) ?? false;
     weather(now);
+    beams.shine(blooming ?? (playing === null ? [] : [playing]));
+    if (beams.update(now, sunWay(), { presence, still }) && !still) {
+      requestRender();
+    }
+    air.part(beams.gap(), camera.position, presence);
     stagedAt ??= now;
-    // The storm takes the last cards with it, as soon as nobody can see it.
-    if (staged?.event.type === "winter" && now - stagedAt >= STORM.whiteBy) {
+    // The storm takes the last cards with it, as soon as nobody can see it, and the camera rises behind it.
+    if (staged?.event.type === "winter" && !covered && now - stagedAt >= STORM.whiteBy) {
+      covered = true;
       flying.clear();
+      hold();
     }
     flying.update(now, camera);
     if (presence === 0) {
@@ -572,7 +590,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       // Where the camera goes is alive before it arrives, and where it comes from stays so until then.
       moored.near = id === focusId || id === watched || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY || (travelling && moored.near);
       island.update(now, eye, { isNear: moored.near, isSeen: isSeen(id), ahead: ahead && { at: island.group.worldToLocal(ahead.clone()), done: rig.done() } }, picture);
-      island.showTag(camera, !showcase && presence === 1 && (!staged || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
+      island.showTag(camera, !showcase && presence === 1 && (!staged || covered || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (sunlight.update(now, { isSeen, pace: levels[level].shadowMs, travelling, still, presence })) {
       renderer.shadowMap.needsUpdate = true;
@@ -610,7 +628,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   /** While a card may be the last winter, not even a name distracts from it. After the last one nothing comes back. */
   function holdsBreath(now: number): boolean {
-    if (!staged || lingering) {
+    if (!staged || lingering || covered) {
       return false;
     }
     const age = now - (stagedAt ?? now);
@@ -736,7 +754,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   function hold() {
     clearView();
     if (staged) {
-      if (!lingering) {
+      if (covered) {
+        rig.lock(viewOfAll());
+        rig.jump(viewOfAll());
+      } else if (staged.event.type === "winter") {
+        // The card is still there to be seen, until the snow has covered it.
+        rig.lock(rig.goal());
+      } else if (!lingering) {
         rig.lock(goalOf(staged));
       }
     } else if (survey) {
@@ -1202,7 +1226,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (staged) {
       letGo();
       staged = null;
-      lingering = false;
+      lingering = covered = false;
       clearStage();
       clearView();
       if (survey) {
@@ -1253,13 +1277,16 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       const at = camera.worldToLocal(animal.getWorldPosition(new Vector3()));
       return { pan: at.x / Math.max(1, Math.hypot(at.x, at.z) * 0.6), near: 1 - Math.min(1, Math.max(0, (at.length() - 7) / 45)) };
     },
+    call(islandId, dwellerId, startsIn, lasts) {
+      berths.get(islandId)?.island.call(dwellerId, startsIn, lasts);
+    },
     graphics: applySettings,
     watch(next, ms) {
       if (!above) {
         letGo();
         staged = next;
         stagedAt = null;
-        lingering = false;
+        lingering = covered = false;
         // The last winter card lies there until the storm has covered it.
         if (next.event.type !== "winter") {
           flying.clear();
@@ -1311,6 +1338,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       stage = Math.min(next, snowDepth.length - 1);
       letItSnow(calm);
     },
+    shine(islandId) {
+      playing = islandId;
+      requestRender();
+    },
     bloom(islandIds) {
       blooming = islandIds;
       letItSnow(false);
@@ -1343,6 +1374,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       controls.dispose();
       berths.forEach(({ island }) => island.dispose());
       mist.dispose();
+      beams.dispose();
       air.dispose();
       middle?.dispose();
       marks.dispose();

@@ -80,7 +80,11 @@ export function useForestSound({ world, view, visitedId, watching, turnedWinter,
     const near = players.flatMap((player, seat) => (focus === MIDDLE || player.id === focus ? layoutForest(player.forest).map((tree) => ({ tree, island: islandOf(seat) })) : []));
     const singers = near.flatMap(({ tree, island }) => tree.dwellers.map(({ key, face }) => ({ id: key, species: face.species, island })));
     islands.current = new Map(singers.map(({ id, island }) => [id, island]));
-    leave.current = settle?.(singers, (id) => world.current?.hear(islands.current.get(id) ?? "", id) ?? null);
+    leave.current = settle?.(
+      singers,
+      (id) => world.current?.hear(islands.current.get(id) ?? "", id) ?? null,
+      (id, startsIn, lasts) => world.current?.call(islands.current.get(id) ?? "", id, startsIn, lasts)
+    );
     const now: Heard = { focus, trees: new Set(near.map(({ tree }) => tree.id)), dwellers: new Set(singers.map(({ id }) => id)) };
     const before = heard.current;
     heard.current = now;

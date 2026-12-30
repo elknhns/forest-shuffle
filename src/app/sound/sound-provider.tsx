@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Singer } from "./chorus";
-import { createForestSound, type Bearing, type ForestSound } from "./forest-sound";
+import { createForestSound, type Bearing, type ForestSound, type OnCall } from "./forest-sound";
 import { readSound, saveSound, type SoundSettings } from "./settings";
 
 type Hear = (id: string) => Bearing | null;
@@ -14,8 +14,8 @@ type Sounds = {
   /** Whether anything can be heard now. Browsers keep a page silent until it was touched. */
   isHeard: boolean;
   forest: ForestSound;
-  /** Whoever lives in the forest on the screen, and where. The function gives the place back to the birds far away. */
-  settle: (singers: Singer[], hear: Hear) => () => void;
+  /** Whoever lives in the forest on the screen, and where; `onCall` is told before one of them calls. The function gives the place back to the birds far away. */
+  settle: (singers: Singer[], hear: Hear, onCall?: OnCall) => () => void;
 };
 const SoundContext = createContext<Sounds | null>(null);
 
@@ -30,8 +30,9 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<SoundSettings | null>(null);
   const [isHeard, setIsHeard] = useState(false);
   const hear = useRef<Hear>(() => null);
+  const watch = useRef<OnCall | undefined>(undefined);
   const [forest] = useState(() => {
-    const made = createForestSound({ on: false, volume: 0, music: false }, (id) => hear.current(id) ?? FAR[id] ?? { pan: 0, near: 0.6 }, setIsHeard);
+    const made = createForestSound({ on: false, volume: 0, music: false }, (id) => hear.current(id) ?? FAR[id] ?? { pan: 0, near: 0.6 }, setIsHeard, (...call) => watch.current?.(...call));
     made.gather(farAway);
     return made;
   });
@@ -59,12 +60,14 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     forest.settings(next);
     forest.start();
   }, [forest]);
-  const settle = useCallback((singers: Singer[], next: Hear) => {
+  const settle = useCallback((singers: Singer[], next: Hear, onCall?: OnCall) => {
     hear.current = next;
+    watch.current = onCall;
     forest.gather(singers);
     return () => {
       if (hear.current === next) {
         hear.current = () => null;
+        watch.current = undefined;
         forest.gather(farAway);
       }
     };

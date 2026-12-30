@@ -122,7 +122,7 @@ export function moundAt(index: number, since: number | null, coming: number, pla
   return { x: out + Math.cos(angle) * far, y: 0.08 + (0.7 + c * 0.7) * flown * (1 - flown) - 0.1 * flown, z: aside + Math.sin(angle) * far, turn: angle + flown * 5, tilt: flown * 4, size: Math.max(0.0001, digs * (0.05 + c * 0.07)) };
 }
 
-const antMotion: Motion = { kind: "walk", speed: ANTS.speed, legs: { hip: 0.14, many: true } };
+const antMotion: Motion = { kind: "walk", speed: ANTS.speed, step: 0.05, legs: { hip: 0.14, many: true } };
 type Kind = {
   count: number;
   motion: Motion;

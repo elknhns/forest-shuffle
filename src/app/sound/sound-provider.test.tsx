@@ -8,10 +8,11 @@ import type { ForestSound } from "./forest-sound";
 import { readSound } from "./settings";
 import { SoundProvider, useSound } from "./sound-provider";
 
-const made = vi.hoisted(() => ({ forest: null as unknown as Record<string, ReturnType<typeof vi.fn>>, onHeard: (_: boolean) => undefined as void }));
+const made = vi.hoisted(() => ({ forest: null as unknown as Record<string, ReturnType<typeof vi.fn>>, onHeard: (_: boolean) => undefined as void, onCall: (..._: [string, number, number]) => undefined as void }));
 vi.mock("./forest-sound", () => ({
-  createForestSound: (_: unknown, __: unknown, onHeard: (isHeard: boolean) => void): ForestSound => {
+  createForestSound: (_: unknown, __: unknown, onHeard: (isHeard: boolean) => void, onCall: (id: string, startsIn: number, lasts: number) => void): ForestSound => {
     made.onHeard = onHeard;
+    made.onCall = onCall;
     return made.forest as unknown as ForestSound;
   }
 }));
@@ -53,8 +54,12 @@ describe("sound on every page", () => {
       return null;
     };
     render(<SoundProvider><Probe /></SoundProvider>);
-    const first = sounds!.settle([{ id: "wolf", species: "wolf" }], () => null);
+    const onCall = vi.fn();
+    const first = sounds!.settle([{ id: "wolf", species: "wolf" }], () => null, onCall);
     expect(gathered()).toEqual(["wolf"]);
+    // The forest on the screen is told who calls.
+    made.onCall("wolf", 0.5, 3.6);
+    expect(onCall).toHaveBeenCalledWith("wolf", 0.5, 3.6);
     const second = sounds!.settle([{ id: "owl", species: "tawny-owl" }], () => null);
     first();
     expect(gathered()).toEqual(["owl"]);

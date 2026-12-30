@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { species, treeSpecies, type SpeciesId } from "../../../../game/engine/cards";
 import { flying, TREE_SPACING } from "../../../../game/engine/forest-layout";
 import { DEPTH } from "./burrow";
-import { arrivalAt, arrivalTime, motions, poseAt, type Place, type Pose } from "./motion";
+import { arrivalAt, arrivalTime, HOWL, howlAt, motions, poseAt, type Place, type Pose } from "./motion";
 
 const ids = Object.keys(species) as SpeciesId[];
 const STEP = 1 / 30;
@@ -175,6 +175,35 @@ describe("how something new arrives", () => {
     expect(moved(last.pose, settled.pose)).toBeLessThan(0.05);
     expect(turned(last.pose, settled.pose)).toBeLessThan(0.05);
     expect(last.high).toBeCloseTo(1, 1);
+  });
+
+  it("sets every foot down on the ground it covers: long legs take few steps, and short ones many", () => {
+    /** How often each leg swings on a way of one unit. */
+    const swings = (id: SpeciesId) => {
+      const poses = film(id);
+      let [way, angle] = [0, 0];
+      poses.slice(1).forEach((pose, index) => {
+        const [before, step] = [poses[index], moved(pose, poses[index])];
+        if (step > 1e-6 && before.stride > 0) {
+          way += step;
+          angle += Math.max(0, pose.strideAt - before.strideAt);
+        }
+      });
+      return angle / (Math.PI * 2) / way;
+    };
+    const bySize = (["red-deer", "wild-boar", "raccoon", "hedgehog"] as const).map(swings);
+    expect(bySize).toEqual([...bySize].sort((a, b) => a - b));
+    for (const id of ["red-deer", "wolf", "hedgehog", "fire-salamander"] as const) {
+      const motion = motions[id];
+      expect(swings(id) * (motion.kind === "walk" ? motion.step : 0)).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("lifts the head before a howl begins, and sinks it when it ends", () => {
+    expect(howlAt(-HOWL.rises, 3.6)).toBe(0);
+    expect(howlAt(0, 3.6)).toBe(1);
+    expect(howlAt(2, 3.6)).toBe(1);
+    expect(howlAt(3.6 + HOWL.sinks, 3.6)).toBe(0);
   });
 
   it("walks animals in and flies birds in", () => {

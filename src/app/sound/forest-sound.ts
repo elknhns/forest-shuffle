@@ -6,6 +6,8 @@ import { voices } from "./voices";
 
 /** Where something is heard: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
 export type Bearing = { pan: number; near: number };
+/** An animal starts to call in so many seconds, and needs so many for it. */
+export type OnCall = (id: string, startsIn: number, lasts: number) => void;
 export type Cue = "leaves" | "card" | "winter" | "turn" | "gust" | "freeze";
 export type ForestSound = {
   settings(next: SoundSettings): void;
@@ -43,13 +45,15 @@ const inD = (semitones: number) => D3 * 2 ** (semitones / 12);
 const melody = [0, 4, 7, 9, 12, 16, 19].map(inD);
 /** "Your turn" goes up from A to D. */
 const call = [19, 24].map(inD);
-/** Winter itself, always at the same height: D, A, F sharp and A. */
+/** Winter itself: D, A, F sharp and A, and with the second card the same an octave higher. */
 const ice = [36, 31, 40, 43].map(inD);
 /** Crystals on the glass, higher and higher: A, D, F sharp and D. */
 const crystals = [31, 36, 40, 43, 48].map(inD);
 /** Every winter card lifts the music and the call by an octave. The third one ends the game. */
 const HIGHEST = 2;
 export const octaveOf = (winter: number) => 2 ** Math.min(HIGHEST, winter);
+/** The first winter card sounds as it is written. */
+export const iceOctaveOf = (winter: number) => octaveOf(winter) / octaveOf(Math.min(1, winter));
 /** High notes sound louder and sharper than low ones. */
 const softer = (octave: number) => octave ** -0.35;
 
@@ -114,7 +118,7 @@ export function sing({ context, animals }: Mixer, species: SpeciesId, at: number
   end.onended = () => [end, place, air, side].forEach((node) => node.disconnect());
 }
 
-/** `octave` is how many times higher than in autumn the call rings. */
+/** `octave` is how many times higher than it is written something rings. */
 export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1, random: () => number = Math.random) {
   const stage: Stage = { context, out: game, at, random };
   switch (cue) {
@@ -132,8 +136,8 @@ export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1,
       tone({ ...stage, at: at + 0.12 }, { pitch: [[0, 240], [0.05, 180]], level: [[0, 0], [0.004, 0.06], [0.06, 0]] });
       return;
     case "winter":
-      breath(stage, { band: [[0, 380], [1.6, 900], [3.2, 620], [5, 340]], narrow: 2.6, level: [[0, 0], [1.5, 0.3], [3, 0.2], [5, 0]] });
-      ice.forEach((pitch, index) => pluck({ ...stage, at: at + 0.35 + index * 0.42 }, pitch, 0.045, 3.4));
+      breath(stage, { band: ([[0, 380], [1.6, 900], [3.2, 620], [5, 340]] as Curve).map(([when, pitch]): [number, number] => [when, pitch * octave ** 0.6]), narrow: 2.6, level: [[0, 0], [1.5, 0.3], [3, 0.2], [5, 0]] });
+      ice.forEach((pitch, index) => pluck({ ...stage, at: at + 0.35 + index * 0.42 }, pitch * octave, 0.045 * softer(octave), 3.4));
       return;
     case "gust":
       // One long breath of wind over the ground, with a second push, and everything that is dry flutters along.
@@ -238,8 +242,8 @@ export function createWind({ context, wind }: Mixer) {
   };
 }
 
-/** `hear` tells where an animal is at the moment, seen from the player; `onHeard` whether the browser lets anything be heard. */
-export function createForestSound(first: SoundSettings, hear: (id: string) => Bearing, onHeard: (isHeard: boolean) => void = () => undefined): ForestSound {
+/** `hear` tells where an animal is at the moment, seen from the player; `onHeard` whether the browser lets anything be heard; `onCall` who is about to call. */
+export function createForestSound(first: SoundSettings, hear: (id: string) => Bearing, onHeard: (isHeard: boolean) => void = () => undefined, onCall: OnCall = () => undefined): ForestSound {
   let settings = first;
   let mixer: (Mixer & { context: AudioContext }) | null = null;
   let wind: ReturnType<typeof createWind> | null = null;
@@ -258,7 +262,9 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
     const until = mixer.context.currentTime + AHEAD;
     wind?.blow(until, winter);
     for (const { singer, at } of chorus.advance(until)) {
-      sing(mixer, singer.species, Math.max(at, mixer.context.currentTime + 0.02), hear(singer.id));
+      const from = Math.max(at, mixer.context.currentTime + 0.02);
+      sing(mixer, singer.species, from, hear(singer.id));
+      onCall(singer.id, from - mixer.context.currentTime, voices[singer.species]!.lasts);
     }
     if (settings.music && nextNote < until) {
       play(mixer);
@@ -314,12 +320,16 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
       }
     },
     season(next) {
+      if (mixer && next > winter) {
+        // The music does not wait long to tell that it is higher now.
+        nextNote = Math.min(nextNote, mixer.context.currentTime + 4);
+      }
       winter = next;
       chorus.quieten(1 + winter * 0.7);
     },
     cue(cue, delay = 0) {
       if (mixer?.context.state === "running") {
-        ring(mixer, cue, mixer.context.currentTime + 0.02 + delay, octaveOf(winter));
+        ring(mixer, cue, mixer.context.currentTime + 0.02 + delay, cue === "winter" ? iceOctaveOf(winter) : octaveOf(winter));
       }
     },
     suspense(on, isRelief = false) {
@@ -335,6 +345,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
       if (mixer?.context.state === "running" && voices[species]) {
         const at = mixer.context.currentTime + 0.02 + delay;
         sing(mixer, species, at, { ...hear(id), near: 1 });
+        onCall(id, at - mixer.context.currentTime, voices[species]!.lasts);
         chorus.heard(id, at);
       }
     },

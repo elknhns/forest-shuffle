@@ -263,55 +263,111 @@ const randomDirection = (random: () => number) => {
 export type Broadleaf = {
   seed: number;
   trunk: { height: number; /** How far it leaves the straight line. */ bend: number; thickness: number; bark: Bark; /** How deep its furrows are, up to 1. */ grain: number };
-  crown: { middle: number; width: number; height: number; clumps: number; clumpSize: number };
+  /** How far it reaches to each side of its middle, how many limbs carry it, and how uneven it is. */
+  crown: { middle: number; width: number; height: number; limbs: number; uneven: number };
   leaves: { shape: LeafShape; afar: LeafShape; veins: Veins; size: number; count: number; dark: string; light: string; accent: string; accentShare: number };
   /** Upright white flower candles on the outside of the crown. */
   candles?: number;
 };
 
+/** The leaves of a crown hang on so many twigs. */
+const LEAVES_ON_TWIG = 20;
+/** No leaf hangs lower than this, and above the bare branches not even as low. */
+const [LOWEST, LOWEST_AT_BRANCH] = [2.4, 2.8];
+
+/**
+ * The outside of a crown: one round shape with bulges and hollows of every size, as if many twigs had grown to the light at their own pace.
+ * Nowhere does it consist of separate balls.
+ */
+function crownShape({ middle, width, height, uneven }: Broadleaf["crown"], seed: number) {
+  const swell = (way: Vector3, fine: number, salt: number) => noise(way.x * fine + salt, way.y * fine + salt, way.z * fine + salt) - 0.5;
+  /** How far a bulge stands out here, about from -1 to 1. */
+  const bulge = (way: Vector3) => (swell(way, 1.6, 20 + seed) * 1.5 + swell(way, 3.4, 40 + seed) + swell(way, 7.5, 70 + seed) * 0.45) * 1.5;
+  const surface = (way: Vector3, depth: number) => {
+    const at = new Vector3(way.x * width, way.y * height, way.z * width).multiplyScalar(depth * (1 + bulge(way) * uneven)).add(new Vector3(0, middle, 0));
+    const floor = (isAtBranch(at, 1.2, 0) ? LOWEST_AT_BRANCH : LOWEST) + (swell(way, 3.4, 90 + seed) + 0.5) * 0.5;
+    // Its underside is nearly flat, because down there it is too dark for leaves.
+    at.y = at.y < floor ? floor + (at.y - floor) * 0.12 : at.y;
+    return at;
+  };
+  /** Where the outside looks to: mostly that of the whole crown, and a little that of the bulge. */
+  const outward = (way: Vector3) => {
+    const whole = new Vector3(way.x / width, way.y / height, way.z / width).normalize();
+    const aside = new Vector3().crossVectors(whole, Math.abs(whole.y) < 0.9 ? UP : new Vector3(1, 0, 0)).normalize();
+    const upward = new Vector3().crossVectors(aside, whole);
+    const slope = (to: Vector3) => (bulge(way.clone().addScaledVector(to, 0.12).normalize()) - bulge(way)) / 0.12;
+    return whole.addScaledVector(aside, -slope(aside) * uneven * 0.55).addScaledVector(upward, -slope(upward) * uneven * 0.55).normalize();
+  };
+  return { bulge, surface, outward };
+}
+
+/** What is behind the leaves: dark, and just as uneven as the crown. */
+function crownCore(shape: ReturnType<typeof crownShape>, color: Color, detail: Detail): BufferGeometry {
+  const core = new IcosahedronGeometry(1, detail === "near" ? 7 : 4);
+  core.deleteAttribute("uv");
+  const [place, normal] = [core.getAttribute("position"), core.getAttribute("normal")];
+  for (let corner = 0; corner < place.count; corner += 1) {
+    const way = new Vector3().fromBufferAttribute(place, corner).normalize();
+    const at = shape.surface(way, 0.74);
+    place.setXYZ(corner, at.x, at.y + (way.y < 0 ? 0.22 : 0), at.z);
+    normal.setXYZ(corner, ...shape.outward(way).toArray());
+  }
+  core.setAttribute("color", new Float32BufferAttribute(Array.from({ length: place.count }, () => color.toArray()).flat(), 3));
+  return core;
+}
+
 export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf, detail: Detail): BufferGeometry {
   const near = detail === "near";
   const random = randomizer(seed);
   const trunkPoints = crooked(trunk.height, trunk.bend, seed);
-  const crownCenter = new Vector3(0, crown.middle, 0);
   const pieces = trunkAndPerch(trunkPoints, trunk.thickness, trunk.bark, trunk.grain, detail, 0.2);
   const [dark, light, accent] = [new Color(leaves.dark), new Color(leaves.light), new Color(leaves.accent)];
   const leafage = crownLeaves(detail, leaves.shape, leaves.afar, 1.42, leaves.veins);
+  const shape = crownShape(crown, seed);
+  pieces.push(crownCore(shape, dark.clone().multiplyScalar(0.62), detail));
 
-  for (let index = 0; index < crown.clumps; index += 1) {
-    // Spread the clumps over the crown like seeds on a sunflower, leaving the underside open.
-    const level = 1 - ((index + 0.5) / crown.clumps) * 1.6;
-    const angle = index * 2.39996 + seed + (random() - 0.5) * 0.5;
-    const flat = Math.sqrt(1 - Math.min(1, level * level)) * (0.9 + random() * 0.2);
-    const size = crown.clumpSize * (0.82 + random() * 0.36);
-    const center = new Vector3(Math.cos(angle) * flat * crown.width, crown.middle + level * crown.height, Math.sin(angle) * flat * crown.width);
-    center.y = Math.max(center.y, (isAtBranch(center, 1.3, 0) ? 2.85 : 2.45) + size * 0.7);
+  /** Spread over the crown like seeds on a sunflower, leaving the underside open. */
+  const wayOf = (index: number, count: number, loose: number) => {
+    const level = 1 - ((index + 0.5) / count) * 1.62;
+    const angle = index * 2.39996 + seed + (random() - 0.5) * loose;
+    const flat = Math.sqrt(1 - Math.min(1, level * level));
+    return new Vector3(Math.cos(angle) * flat, level, Math.sin(angle) * flat);
+  };
 
-    const startY = Math.min(trunk.height * 0.93, Math.max(1.75, center.y - 0.5 - flat * 0.9));
-    const start = trunkAt(trunkPoints, startY);
-    const bend = start.clone().lerp(center, 0.5).add(new Vector3(0, -0.12 + random() * 0.2, 0));
-    pieces.push(wooden(limb([start, bend, center], (along) => trunk.thickness * 0.36 * (1 - along * 0.75), near ? 12 : 4, near ? 8 : 4, trunk.bark), trunk.grain));
-    pieces.push(shadeCore(center, new Vector3(size * 0.7, size * 0.52, size * 0.7), dark.clone().multiplyScalar(0.72), detail));
+  for (let index = 0; index < crown.limbs; index += 1) {
+    const way = wayOf(index, crown.limbs, 0.5);
+    const end = shape.surface(way, 0.8);
+    const start = trunkAt(trunkPoints, Math.min(trunk.height * 0.93, Math.max(1.75, end.y - 0.5 - Math.hypot(way.x, way.z) * 0.9)));
+    const bend = start.clone().lerp(end, 0.5).add(new Vector3(0, -0.12 + random() * 0.2, 0));
+    pieces.push(wooden(limb([start, bend, end], (along) => trunk.thickness * 0.36 * (1 - along * 0.8), near ? 12 : 4, near ? 8 : 4, trunk.bark), trunk.grain));
+  }
 
-    const count = Math.round((leaves.count / crown.clumps) * (size / crown.clumpSize) ** 2);
-    for (let leaf = 0; leaf < count; leaf += 1) {
-      const direction = randomDirection(random);
-      const depth = 0.68 + 0.36 * Math.sqrt(random());
-      const at = center.clone().add(direction.clone().multiply(new Vector3(size, size * 0.76, size)).multiplyScalar(depth));
-      const [tint, fancy, spin, scale] = [random(), random(), randomDirection(random), 0.75 + random() * 0.5];
+  const twigs = Math.round(leaves.count / LEAVES_ON_TWIG);
+  for (let index = 0; index < twigs; index += 1) {
+    const way = wayOf(index, twigs, 0.9);
+    // Most twigs reach the light, some end further inside.
+    const depth = 0.98 - 0.24 * random() ** 1.7;
+    const [root, outward, bulge] = [shape.surface(way, depth), shape.outward(way), shape.bulge(way)];
+    const along = outward.clone().multiplyScalar(0.55).addScaledVector(randomDirection(random), 0.62).addScaledVector(UP, -0.1).normalize();
+    const across = new Vector3().crossVectors(along, UP).normalize();
+    const reach = leaves.size * (1.5 + random() * 0.9);
+    const shaded = random();
+    for (let leaf = 0; leaf < LEAVES_ON_TWIG; leaf += 1) {
+      const [far, tint, fancy, spin, scale] = [random(), random(), random(), randomDirection(random), 0.75 + random() * 0.5];
+      const side = leaf % 4 < 2 ? -1 : 1;
+      // Left and right of its twig, a little above each other, so that a twig is a loose fan and no ball.
+      const at = root.clone().addScaledVector(along, (far - 0.45) * reach * 1.5).addScaledVector(across, side * (0.15 + random() * 0.85) * reach * (1 - far * 0.45)).addScaledVector(spin, leaves.size * 0.45);
       if (inPerchSpace(at)) {
         continue;
       }
-      const fromCrown = at.clone().sub(crownCenter).normalize();
-      const outward = direction.clone().multiplyScalar(0.75).addScaledVector(fromCrown, 0.5).addScaledVector(UP, 0.25).normalize();
-      const facing = outward.clone().addScaledVector(spin, 0.65).normalize();
-      const hang = spin.clone().addScaledVector(direction, 0.4).addScaledVector(UP, -0.7);
-      const sunlit = smoothstep(-0.9, 0.7, direction.y * 0.7 + fromCrown.y * 0.4) * smoothstep(0.66, 1, depth);
-      const color = dark.clone().lerp(light, sunlit * 0.7 + tint * 0.3);
+      const facing = outward.clone().addScaledVector(UP, 0.35).addScaledVector(spin, 0.6).normalize();
+      const hang = along.clone().multiplyScalar(0.55).addScaledVector(across, side * 0.6).addScaledVector(spin, 0.45).addScaledVector(UP, -0.5);
+      const sunlit = smoothstep(-0.75, 0.8, outward.y + bulge * 0.45) * smoothstep(0.7, 0.96, depth + (far - 0.5) * 0.1);
+      const color = dark.clone().lerp(light, sunlit * 0.62 + tint * 0.22 + shaded * 0.16);
       if (fancy < leaves.accentShare) {
         color.lerp(accent, 0.6);
       }
-      leafage.add(leaf % 2 === 0, at, hang, facing, outward, leaves.size * scale, color.multiplyScalar(0.72 + sunlit * 0.32));
+      leafage.add(leaf % 2 === 0, at, hang, facing, outward.clone().addScaledVector(spin, 0.18).addScaledVector(UP, 0.15).normalize(), leaves.size * scale, color.multiplyScalar(0.66 + sunlit * 0.38));
     }
   }
 
@@ -321,8 +377,7 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
     const level = 0.95 - (index / candles) * 1.05;
     const angle = index * 2.39996 + 0.4;
     const flat = Math.sqrt(1 - level * level);
-    const reach = crown.clumpSize * 0.7;
-    const base = new Vector3(Math.cos(angle) * flat * (crown.width + reach), crown.middle + level * (crown.height + reach * 0.8), Math.sin(angle) * flat * (crown.width + reach));
+    const base = shape.surface(new Vector3(Math.cos(angle) * flat, level, Math.sin(angle) * flat), 0.94);
     if (inPerchSpace(base)) {
       continue;
     }

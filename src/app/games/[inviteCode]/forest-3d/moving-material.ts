@@ -3,7 +3,7 @@ import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, typ
 import type { SpeciesId } from "../../../../game/engine/cards";
 import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
 import { leafShader } from "./leaf-texture";
-import { jointsOf, limbUniforms } from "./limbs";
+import { jointsOf, limbUniforms, throatOf, throatShader } from "./limbs";
 import type { Motion, Pose } from "./motion";
 import { photoShader, photosOf } from "./photos";
 import { snowPaint, snowUniforms, type Snow } from "./snow";
@@ -20,6 +20,7 @@ uniform float uTime;
 uniform vec4 uWind;   // how far the top bends, height of the plant, phase, trembling of the leaves
 uniform vec2 uWindTo; // where the wind blows, seen from a model that may be turned
 uniform vec4 uLegs;   // height of the hip, how far the legs swing, phase, more than four legs
+uniform vec4 uSplay;  // for legs at the sides: from where to where, how the body leans in the model, and where the tail starts
 uniform vec4 uWings;  // hinge, how far the wings swing, phase, how far up they are held
 uniform vec3 uBody;   // liveliness, phase, how far it winds like a salamander
 uniform float uFold;  // how far the spread wings of a bird are folded
@@ -49,7 +50,7 @@ vec2 seated(vec2 point) {
   vec2 neck = turned(uNeck, -uChest.w * (1.0 - uFold));
   return uChest.xy + mix(turned(from, uChest.w * uFold), from - level + neck, head);
 }
-${limbUniforms}`;
+${limbUniforms}${throatShader}`;
 /** Light falls on folded wings from another side. */
 const turning = /* glsl */ `
 #include <beginnormal_vertex>
@@ -63,6 +64,10 @@ if (uFold > 0.0) {
 if (uLimber > 0.0) {
   vec3 at = position;
   limber(at, objectNormal);
+}
+if (uMuzzle.z > 0.0) {
+  vec3 at = position;
+  howl(at, objectNormal);
 }
 `;
 const bending = /* glsl */ `
@@ -96,12 +101,27 @@ const bending = /* glsl */ `
   gait += aGait;
   #endif
   if (gait.x > 0.0) {
-    float below = max(0.0, uLegs.x - here.y);
-    float pair = uLegs.w > 0.5 ? here.x * 14.0 : (here.x > 0.0 ? 0.0 : 3.14159);
-    float step = gait.y + pair + (here.z > 0.0 ? 0.0 : 3.14159);
-    transformed.x += sin(step) * below * 0.45 * gait.x;
-    transformed.y += max(0.0, cos(step)) * min(below * 2.0, uLegs.x) * 0.16 * gait.x;
-    transformed.z += sin(here.x * 5.0 - gait.y) * uBody.z * gait.x;
+    float other = here.z - here.x * uSplay.z > 0.0 ? 0.0 : 3.14159;
+    if (uSplay.y > 0.0) {
+      // Legs at the sides row over the ground, the front one together with the hind one across, and lift their feet on the way forward.
+      float step = gait.y + other + (here.x > 0.0 ? 0.0 : 3.14159);
+      float leg = smoothstep(uSplay.x, uSplay.y, abs(here.z - here.x * uSplay.z)) * smoothstep(uLegs.x, uLegs.x * 0.5, here.y) * (here.x > uSplay.w ? 1.0 : 0.0);
+      transformed.x += sin(step) * leg * 0.12 * gait.x;
+      transformed.y += max(0.0, cos(step)) * leg * 0.07 * gait.x;
+      // The body bends a little from side to side, in a wave that runs from the head to the tip of the tail.
+      transformed.z += sin(here.x * 3.0 + gait.y) * uBody.z * mix(0.45, 1.3, smoothstep(0.2, -1.0, here.x)) * gait.x;
+    } else {
+      float below = max(0.0, uLegs.x - here.y);
+      // One foot after the other: the hind leg first, and then the front leg of the same side.
+      float pair = uLegs.w > 0.5 ? here.x * 14.0 : (here.x > 0.0 ? 0.0 : 1.5708);
+      float step = gait.y + pair + other;
+      transformed.x += sin(step) * below * 0.45 * gait.x;
+      transformed.y += max(0.0, cos(step)) * min(below * 2.0, uLegs.x) * 0.16 * gait.x;
+      if (uLegs.w < 0.5) {
+        // The head nods with every step.
+        transformed.y += sin(gait.y * 2.0) * 0.035 * uLegs.x * smoothstep(0.2, 0.8, here.x) * smoothstep(uLegs.x * 0.8, uLegs.x * 1.4, here.y) * gait.x;
+      }
+    }
   }
   if (uWings.y > 0.0) {
     float reach = max(0.0, abs(here.z) - uWings.x);
@@ -145,6 +165,10 @@ const bending = /* glsl */ `
     vec3 unused = vec3(0.0);
     limber(transformed, unused);
   }
+  if (uMuzzle.z > 0.0) {
+    vec3 unused = vec3(0.0);
+    howl(transformed, unused);
+  }
 }
 `;
 /** Shadows are drawn less often than the picture, so an animal that sinks would dive into its own old shadow. Looking for shade just above it leaves only that of others. */
@@ -155,6 +179,22 @@ worldPosition.y += 0.5 * uLimber;
 #include <shadowmap_vertex>
 `;
 
+/**
+ * Light that goes into a thing and comes out somewhere else. A leaf is thin: with the light behind it, it glows in its own fresh colour,
+ * and its far side is never quite dark. Fur and skin only let the light through at their edges.
+ */
+const throughShader = /* glsl */ `
+vec3 lightThrough(vec3 color, vec3 toLight, vec3 toEye, vec3 facing, float leaves) {
+  // The light is bent on its way out, so the glow follows the shape and is widest where the leaf looks away from it.
+  float through = pow(max(0.0, dot(toEye, -normalize(toLight + facing * 0.45))), 2.5);
+  float around = max(0.0, 0.35 - dot(facing, toLight)) * 0.3;
+  float rim = pow(1.0 - abs(dot(toEye, facing)), 2.0);
+  // What is lit from behind loses its blue first, and thin leaves turn golden green.
+  vec3 leaf = color * mix(vec3(1.25, 1.12, 0.42), vec3(1.6, 1.25, 0.3), through) * (through * (0.75 + rim) + around) * 0.52;
+  vec3 fur = color * vec3(1.35, 0.8, 0.5) * rim * max(0.0, dot(toEye, -toLight)) * 0.16;
+  return mix(fur, leaf, leaves);
+}
+`;
 const springUniforms = /* glsl */ `
 uniform float uSpring;
 uniform float uAwake;   // how much of an animal that has just come is still light
@@ -166,6 +206,7 @@ varying vec2 vLeaf;
 uniform mat3 normalMatrix;
 ${photoShader("bark")}
 ${leafShader}
+${throughShader}
 `;
 /** In spring whatever was yellow, red or brown is fresh green; bark and needles stay as they are. */
 const springPaint = /* glsl */ `
@@ -177,15 +218,19 @@ if (uSpring > 0.0) {
 `;
 /** Only a little snow sticks to a trunk; on its spreading roots it would lie in stripes. */
 const treeSnow = snowPaint.replace("* uSnow", "* uSnow * (uLeafy.x > 0.0 && uLeafy.x < 1.0 ? mix(0.15, 1.0, smoothstep(uLeafy.x - 0.12, uLeafy.x, vLift)) : 1.0)");
-/** Leaves let some of the sun through: they glow against the light, and never get quite dark on their far side. */
 const glowing = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
 {
-  vec3 toSun = directionalLights[0].direction;
-  vec3 toEye = normalize(vViewPosition);
-  float against = pow(max(0.0, dot(toEye, -toSun)), 2.0) * (0.35 + pow(1.0 - abs(dot(toEye, normal)), 1.5));
-  float behind = max(0.0, 0.25 - dot(normal, toSun)) * 0.35;
-  outgoingLight += diffuseColor.rgb * vec3(1.25, 1.1, 0.45) * directionalLights[0].color * smoothstep(uLeafy.x, uLeafy.y, vLift) * (against + behind) * 0.36;
+  float leaves = smoothstep(uLeafy.x, uLeafy.y, vLift);
+  // Wood is too thick for any light.
+  if (leaves > 0.0 || uLeafy.x > 1.0) {
+    vec3 toEye = normalize(vViewPosition);
+    outgoingLight += directionalLights[0].color * lightThrough(diffuseColor.rgb, directionalLights[0].direction, toEye, normal, leaves);
+    #if NUM_SPOT_LIGHTS > 0
+    vec3 toBeam = normalize(spotLights[0].position + vViewPosition);
+    outgoingLight += spotLights[0].color * smoothstep(spotLights[0].coneCos, spotLights[0].penumbraCos, dot(toBeam, spotLights[0].direction)) * lightThrough(diffuseColor.rgb, toBeam, toEye, normal, leaves);
+    #endif
+  }
 }
 #endif
 if (uAwake > 0.0) {
@@ -256,6 +301,8 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   const winged = motion.kind === "perch" || motion.kind === "hover" ? motion : null;
   const walking = motion.kind === "walk" ? motion : null;
   const joints = species && jointsOf[species];
+  const throat = species && throatOf[species];
+  const splay = walking?.legs.splay;
   const uniforms = {
     uLimber: { value: joints ? 1 : 0 },
     uGait: { value: [0, 0, 0, 0] },
@@ -266,6 +313,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uFeet: { value: joints ? [...joints.hindFoot, ...joints.frontFoot] : [0, 0, 0, 0] },
     uSplit: { value: joints?.split ?? 0 },
     uSac: { value: joints?.sac ? [...joints.sac, 0] : [0, 0, 0, 0] },
+    uThroat: { value: throat ? [...throat.neck, ...throat.head] : [0, 0, 0, 0] },
+    uMuzzle: { value: throat ? [...throat.muzzle, 0] : [0, 0, 0] },
+    uSplay: { value: splay ? [splay.from, splay.to, splay.lean, splay.tail] : [0, 0, 0, 0] },
     uTime: clock,
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
     uWindTo: { value: [...WIND] },
@@ -308,6 +358,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       uniforms.uGait.value = [limbs.press, limbs.stretch, limbs.hind, limbs.front];
       uniforms.uMien.value = [limbs.nod, limbs.look, limbs.ears, limbs.rear];
       uniforms.uSac.value[3] = limbs.croak;
+      uniforms.uMuzzle.value[2] = throat ? limbs.howl : 0;
       uniforms.uFold.value = body && spread ? fold : 0;
       // Large numbers lose their precision on phones, so only the angle within one turn is passed on.
       uniforms.uLegs.value[1] = stride;

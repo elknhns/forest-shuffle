@@ -133,11 +133,11 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
     <GameCode.Provider value={table.inviteCode}>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} visitedId={visited} winter={view?.winterCards} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} turnId={turn === null ? null : playerId} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
-        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing"} still={still} view={view} world={world} />
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
       ) : view ? (
         <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
       ) : (
