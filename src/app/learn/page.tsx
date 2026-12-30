@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import React from "react";
 
 import { getCurrentUser } from "../../auth/server";
@@ -17,6 +18,10 @@ export default async function LearnPage() {
       <main className={`page ${styles.page}`}>
         <h1 className="display">How to play</h1>
         <p className={styles.lead}>Plant trees, invite animals and plants to live around them, and have the most valuable forest when winter comes.</p>
+        <div className={styles.try}>
+          <Link className="button" data-main="" href="/learn/play">Play the tutorial</Link>
+          <p className="hint">A short game that shows you every move. About 3 minutes, no account needed.</p>
+        </div>
 
         <section>
           <h2 className="display">Every card is a tree or two neighbours</h2>

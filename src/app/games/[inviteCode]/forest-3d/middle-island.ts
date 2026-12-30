@@ -115,14 +115,14 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   const heightOf = (count: number) => Math.max(0.02, (count / FULL_DECK) * DECK_HEIGHT);
   return {
     group,
-    /** `deckCount` is null before the game; with `open`, golden rims show what may be taken. */
-    show(clearing: string[], deckCount: number | null, open: boolean) {
+    /** `deckCount` is null before the game; golden rims show what may be taken: all, nothing, or only "deck" or one card. */
+    show(clearing: string[], deckCount: number | null, open: boolean | string) {
       const height = heightOf(deckCount ?? FULL_DECK);
       pile.scale.y = height;
       pile.position.y = height / 2;
       deckHeight = height;
       deck.visible = deckCount !== 0;
-      deckRim.visible = open;
+      deckRim.visible = open === true || open === "deck";
       sign.write(deckCount);
       counted = deckCount !== null;
       for (const [cardId, { card, dispose }] of laid) {
@@ -137,7 +137,7 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
         const known = laid.get(cardId);
         const card = known ?? lay(cardId);
         laid.set(cardId, card);
-        card.rim.visible = open;
+        card.rim.visible = open === true || open === cardId;
         card.goal.copy(place).setY(LYING);
         if (!known) {
           card.card.position.copy(card.goal);

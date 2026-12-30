@@ -7,6 +7,7 @@ import type { SignedInUser } from "../../../auth/service";
 import type { CardFace } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
+import { askedCard } from "../../../game/tutorial";
 import type { TableSummary } from "../../../game/table-store";
 import { Mist } from "../../components/mist";
 import { GameCode } from "./biome-context";
@@ -21,7 +22,7 @@ import { SettingsButton, SettingsPanel } from "./settings-panel";
 import { ForestScene } from "./load-forest-scene";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
-import { useGame } from "./use-game";
+import { useGame, type Game } from "./use-game";
 import { useForestSound } from "./use-forest-sound";
 import { useGraphics } from "./use-graphics";
 import { Frost } from "./frost";
@@ -44,9 +45,21 @@ type RoomProps = {
   header: React.ReactNode;
 };
 
+export function Room({ view: firstView, ...room }: RoomProps) {
+  const { view, ...game } = useGame(room.table.inviteCode, firstView);
+  return <World game={game} present={view} {...room} />;
+}
+
+type WorldProps = Omit<RoomProps, "view"> & {
+  /** The latest view of the game, and how to play in it. */
+  present: GameView | null;
+  game: Game;
+  /** A game that only teaches: a coach leads through it, and nothing of it is remembered. */
+  teaches?: boolean;
+};
+
 /** One 3D world for as long as somebody is in the room. Waiting and playing both happen on top of it. */
-export function Room({ table, user, view: firstView, header }: RoomProps) {
-  const { view: present, ...game } = useGame(table.inviteCode, firstView);
+export function World({ table, user, present, game, header, teaches = false }: WorldProps) {
   const world = useRef<ForestWorld | null>(null);
   const scene = useRef<SceneHandlers>({});
   /** After "late" the picture may still come; after "missing" it will not. */
@@ -75,11 +88,13 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const goHome = () => world.current?.endWatch();
   const [counted, setCounted] = useState<boolean | null>(null);
   const [showingBoards, setShowingBoards] = useState(false);
-  useEffect(() => setCounted(wasCounted(table.inviteCode)), [table.inviteCode]);
+  useEffect(() => setCounted(!teaches && wasCounted(table.inviteCode)), [table.inviteCode, teaches]);
   const finishCount = useCallback(() => {
-    rememberCount(table.inviteCode);
+    if (!teaches) {
+      rememberCount(table.inviteCode);
+    }
     setCounted(true);
-  }, [table.inviteCode]);
+  }, [table.inviteCode, teaches]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
   const { shown: view, watching, playing, busy, mood, leave } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, linger: stay, done: goHome });
   const visit = useCallback((id: string) => {
@@ -122,7 +137,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
   const sounds = useSound();
   useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, suspense: mood.suspense, ownTurn: splash?.name === null ? splash.turn : null, still });
-  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) } : undefined), [view, visited, watching]);
+  const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) && (teaches ? askedCard(view.version) : true) } : undefined), [teaches, view, visited, watching]);
 
   function openBoards() {
     setShowingBoards(true);
@@ -137,9 +152,9 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
-        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} nextGame={teaches ? "Create a room" : undefined} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} teaches={teaches} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>
@@ -160,7 +175,7 @@ export function Room({ table, user, view: firstView, header }: RoomProps) {
       {view?.status === "active" && view.winterCards >= 2 ? <Frost /> : null}
       {watching ? null : <TurnSplash splash={splash} />}
       <WinterOverlay frameRate={graphics?.frameRate} level={pace?.level} stage={watching?.type === "winter" ? watching.stage : mood.winter} still={still} />
-      <Mist parted={picture !== "growing"} title="Growing the forest"><p>Entering {table.inviteCode}</p></Mist>
+      <Mist parted={picture !== "growing"} title="Growing the forest"><p>{teaches ? "Your first trees are waiting" : `Entering ${table.inviteCode}`}</p></Mist>
     </GameCode.Provider>
   );
 }

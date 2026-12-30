@@ -4,6 +4,7 @@ import React from "react";
 import type { SignedInUser } from "../../auth/service";
 import { createRoom } from "../games/actions";
 import styles from "./home.module.css";
+import { HomeScreenButton } from "./home-screen-button";
 import { MistyForest } from "./misty-forest";
 import { SiteHeader } from "./site-header";
 import { SubmitButton } from "./submit-button";
@@ -26,6 +27,7 @@ export function HomeContent({ user, waitingGames }: { user: SignedInUser | null;
             "Alone against bots, or with up to 5 players. No account needed."
           )}
         </p>
+        <HomeScreenButton />
       </div>
     </MistyForest>
   );

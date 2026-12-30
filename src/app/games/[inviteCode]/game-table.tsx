@@ -1,7 +1,7 @@
 "use client";
 
 import { Modal } from "@mantine/core";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getCard, getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
@@ -12,9 +12,11 @@ import { ROE_DEER_POINTS } from "../../../game/engine/scoring";
 import { drawCount, HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
 import type { GameView } from "../../../game/engine/view";
+import { askedOptions, isLearners, lastMove, nextMove, type Move, type Phase } from "../../../game/tutorial";
 import { CardArt, cardName } from "./card-art";
 import { CardsView, type Target } from "./cards-view";
 import { Clearing } from "./clearing";
+import { Coach } from "./coach";
 import { MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
 import styles from "./game-table.module.css";
@@ -61,6 +63,8 @@ type GameTableProps = {
   onCover: (insets: Insets) => void;
   /** From the final boards back to the results; there is no hand any more. */
   onResults: () => void;
+  /** Somebody learns the game: a coach says what to do, and only that can be done. */
+  teaches?: boolean;
   settings: { open: boolean; onToggle: (open: boolean) => void; struggling: boolean; movesIn3d: boolean; /** Stays in the cards view for good, for a device that is slow. */ onLighten: () => void };
 };
 
@@ -88,7 +92,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, settings }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, teaches = false, settings }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -120,7 +124,18 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   const myTurn = !finished && !starting && view.currentPlayerId === view.viewerId;
   const pending = myTurn ? view.pending : null;
   const busy = sending || watching !== null;
-  const canDraw = mayDraw(view) && !busy;
+  /** What a tutorial wants now, and while something is watched, what led to it. */
+  const asked = teaches ? nextMove(view.version) : null;
+  const [told, setTold] = useState<Move | null>(null);
+  // Between two scenes the last hint stays.
+  const lesson = !teaches ? null : watching ? lastMove(watching.version) : playing ? told : asked;
+  if (lesson !== told) {
+    setTold(lesson);
+  }
+  const toLearn = isLearners(asked) ? asked : null;
+  const drawsNow = mayDraw(view) && (!teaches || toLearn?.take != null);
+  const canDraw = drawsNow && !busy;
+  const optionsOf = useCallback((cardId: string) => (teaches ? askedOptions(playOptions(view, cardId), cardId, asked) : playOptions(view, cardId)), [asked, teaches, view]);
   const canPlay = myTurn && (pending === null || pending.type === "play");
   const choosingCave = pending?.type === "raccoon";
   const drewOne = pending?.type === "draw-second";
@@ -167,14 +182,14 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   /** Where a tree may go right now: for the card in the air, or for the one being prepared. */
   const plantable = useMemo(() => {
     const cardId = planting?.cardId ?? (draft && (draft.option ? draft.option.spots : !draft.near) ? draft.cardId : null);
-    return cardId === null ? null : (playOptions(view, cardId).find(({ spots, blocked }) => spots && !blocked)?.spots ?? null);
-  }, [planting?.cardId, draft, view]);
+    return cardId === null ? null : (optionsOf(cardId).find(({ spots, blocked }) => spots && !blocked)?.spots ?? null);
+  }, [planting?.cardId, draft, optionsOf]);
   /** The trees beside which that card may go, by the spot on which they stand. */
   const welcoming = useMemo(() => {
     const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
-    const open = seeker ? playOptions(view, seeker).filter(({ as, blocked }) => !blocked && (seekerAs === null || as === seekerAs)) : [];
+    const open = seeker ? optionsOf(seeker).filter(({ as, blocked }) => !blocked && (seekerAs === null || as === seekerAs)) : [];
     return new Map(spotsOf(forest).flatMap((place, index) => (open.some(({ treeIds }) => treeIds?.includes(forest[index].id)) ? [[place, forest[index].id] as const] : [])));
-  }, [seeker, seekerAs, ownId, view]);
+  }, [optionsOf, seeker, seekerAs, ownId, view]);
   /** The trees that have no place for it. They can be pointed at, and say so. A card that becomes a tree looks for open ground instead. */
   const full = useMemo(() => {
     const forest = view.players.find(({ id }) => id === ownId)?.forest ?? [];
@@ -226,7 +241,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
   /** Pressing the same card again puts it back. */
   function choose(card: "deck" | string) {
-    if (canDraw) {
+    if (canDraw && (!toLearn || card === toLearn.take)) {
       setPicked(card === toTake ? null : { turn: view.turn, from: card });
     }
   }
@@ -245,7 +260,20 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
     scene.current.onSpot = chooseSpot;
   });
 
+  /** In a tutorial, the parts of a card that this step is about; anywhere, those that an effect allows. */
+  function allowedParts(cardId: string): string[] | undefined {
+    if (teaches && bill) {
+      return toLearn?.play?.payment.includes(cardId) ? undefined : [];
+    }
+    return teaches || onlySome ? optionsOf(cardId).flatMap(({ as, blocked }) => (blocked ? [] : [as])) : undefined;
+  }
+  /** Whoever learns the game cannot take a card that the step is not about. */
+  const isRefused = (cardId: string) => teaches && allowedParts(cardId)?.length === 0;
+
   function selectHandCard(cardId: string) {
+    if (isRefused(cardId)) {
+      return;
+    }
     if (choosingCave) {
       setCaveCards(toggle(caveCards, cardId));
     } else if (bill) {
@@ -258,7 +286,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   /** Lays a card in the middle of the screen. Where there is only one way to play its face, that one is chosen. */
   function lay(laid: Draft) {
     const faces = fitting(laid).filter(({ as }) => as !== "sapling");
-    const only = getCard(laid.cardId).kind === "tree" ? playOptions(view, laid.cardId)[0] : laid.near && faces.length === 1 ? faces[0] : null;
+    const only = getCard(laid.cardId).kind === "tree" ? optionsOf(laid.cardId)[0] : !teaches && laid.near && faces.length === 1 ? faces[0] : null;
     setDraft(only ? choosing(laid, only) : laid);
     onVisit(ownId);
   }
@@ -287,6 +315,9 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
   function dragHandCard(cardId: string, at: DragPoint, phase: DragPhase) {
     const { x, y, home } = at;
+    if (!pulled && isRefused(cardId)) {
+      return;
+    }
     if (pulled ? pulled.paying : bill) {
       setPulled(phase === "move" ? { cardId, x, y, spot: null, paying: true } : null);
       if (phase === "drop" && dragged && isOverPayment(x, y)) {
@@ -312,7 +343,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
   /** What can be done with a card. One that was dropped on a tree belongs beside that tree, unless it is flipped. */
   function fitting({ cardId, near }: Pick<Draft, "cardId" | "near">): PlayOption[] {
-    return playOptions(view, cardId).filter(({ blocked, treeIds }) => !blocked && (treeIds === null || near === null || treeIds.includes(near)));
+    return optionsOf(cardId).filter(({ blocked, treeIds }) => !blocked && (treeIds === null || near === null || treeIds.includes(near)));
   }
 
   /** Turns the card over, and back to its face. */
@@ -335,7 +366,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
       treeId: option.treeIds?.find((treeId) => treeId === prepared.treeId) ?? (another ? null : (only ?? null)),
       // A place that was chosen once is kept, also while the card shows a half that needs none.
       spot: option.spots ? (option.spots.find((place) => place === prepared.spot) ?? nearestTo(prepared.near, option.spots)) : prepared.spot,
-      payment: option.cost > 0 && !option.blocked ? suggestPayment(others, option.cost, option.face?.symbol ?? null) : []
+      payment: option.cost > 0 && !option.blocked && !teaches ? suggestPayment(others, option.cost, option.face?.symbol ?? null) : []
     };
   }
 
@@ -379,7 +410,6 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
   /** An effect such as the one of a Silver Fir allows only some kinds of cards. */
   const onlySome = canPlay && pending?.type === "play" && pending.reason === "free" && pending.tag !== null;
-  const allowedParts = (cardId: string) => playOptions(view, cardId).flatMap(({ as, blocked }) => (blocked ? [] : [as]));
 
   function roleOf(cardId: string): HandRole {
     if (draft?.cardId === cardId) {
@@ -390,22 +420,23 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
   /** Above a tree, the halves of the card in the air that have a place there. */
   const heldOver = planting && planting.spot !== null && (welcoming.has(planting.spot) || full.includes(planting.spot)) ? { treeId: welcoming.get(planting.spot) } : null;
-  const playable = planting && heldOver ? playOptions(view, planting.cardId).flatMap(({ as, blocked, treeIds }) => (!blocked && heldOver.treeId && treeIds?.includes(heldOver.treeId) ? [as] : [])) : undefined;
+  const playable = planting && heldOver ? optionsOf(planting.cardId).flatMap(({ as, blocked, treeIds }) => (!blocked && heldOver.treeId && treeIds?.includes(heldOver.treeId) ? [as] : [])) : undefined;
 
   const seat = view.players.findIndex(({ id }) => id === cardsOf);
   const visited = view.players[seat] ?? view.players[0];
-  const hint = watching || draft || starting ? null : promptFor(view, myTurn, inMiddle && canDraw ? { toTake, toDraw, takesBoth } : null);
+  const hint = teaches || watching || draft || starting ? null : promptFor(view, myTurn, inMiddle && canDraw ? { toTake, toDraw, takesBoth } : null);
   const ready = draft !== null && isReady(draft);
   /** The card moves out of the way while one of several trees has to be pressed. */
   const seeksTree = Boolean(draft?.option?.treeIds) && draft?.treeId === null;
-  const ways = draft ? playOptions(view, draft.cardId) : [];
+  const ways = draft ? optionsOf(draft.cardId) : [];
   const sapling = ways.find(({ as }) => as === "sapling");
   const own = view.players.find(({ id }) => id === ownId);
   const deer = draft && draft.option?.face?.species === "roe-deer" ? draft.option.face.symbol : null;
   /** The symbols for which the card in the middle would score, also while its half is not chosen yet. */
   const wanted = (draft?.option ? [draft.option] : ways).flatMap(({ face }) => (face?.species === "roe-deer" ? [face.symbol] : []));
   const symbols = deer && own ? countSymbol(own.forest, deer) + 1 : 0;
-  const oneFits = !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
+  const phase: Phase = draft ? (ready ? "ready" : bill ? "pay" : !draft.option ? "half" : "start") : inMiddle ? (toTake ? "picked" : "middle") : "start";
+  const oneFits = !teaches && !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
   return (
@@ -414,7 +445,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
       <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle 3D"}</h1>
       <Fading>
         {!showingCards ? null : cardsOf === MIDDLE ? (
-          <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} onTake={choose} view={view} />
+          <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} only={toLearn?.take} onTake={choose} view={view} />
         ) : (
           <CardsView
             arriving={watching?.type === "plant" ? watching : null}
@@ -429,7 +460,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
           />
         )}
       </Fading>
-      {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded onTake={choose} view={view} /> : null}
+      {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded only={toLearn?.take} onTake={choose} view={view} /> : null}
 
       <TopBar
         settings={<SettingsButton onClick={() => { settings.onToggle(!settings.open); setShowingLog(false); }} open={settings.open} />}
@@ -469,6 +500,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
 
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
+          {lesson && !finished ? <Coach move={lesson} phase={phase} watching={playing || watching !== null} /> : null}
           {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
           {settings.struggling && !offered && hasPicture && !prefersCards ? (
             <div className={styles.offer} role="status">
@@ -502,8 +534,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
             </>
           ) : null}
           {!draft && inMiddle ? <button className={`button ${styles.small}`} onClick={() => { setPicked(null); onVisit(ownId); }} type="button">Back</button> : null}
-          {!draft && inMiddle && mayDraw(view) ? <button className={`button ${styles.small}`} data-main="" disabled={!canDraw || !toTake} onClick={() => toTake && void takeCard(toTake)} type="button">{takesBoth ? "Take 2 cards" : "Take card"}</button> : null}
-          {!draft && !inMiddle && mayDraw(view) ? (
+          {!draft && inMiddle && drawsNow ? <button className={`button ${styles.small}`} data-main="" disabled={!canDraw || !toTake} onClick={() => toTake && void takeCard(toTake)} type="button">{takesBoth ? "Take 2 cards" : "Take card"}</button> : null}
+          {!draft && !inMiddle && drawsNow ? (
             <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : toDraw === 1 ? "Draw 1 card" : "Draw cards"}</button>
           ) : null}
           {!draft && pending?.type === "play" ? (
@@ -518,7 +550,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
             <p className={styles.turn}>{swapping ? "Choose your cards" : myTurn ? "Your turn" : `Waiting for ${starting ? view.choosing.map((id) => playerName(view, id)).join(", ") : playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? null : <Hand allowed={onlySome ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand allowed={onlySome || (teaches && canPlay && !watching) ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
           {finished || myTurn || starting ? null : <button className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</button>}
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => { onLeave?.(); setWantsCards(offersCards); }} type="button">{offersCards ? "Cards view" : "3D view"}</button> : null}

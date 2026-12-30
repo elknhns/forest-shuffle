@@ -13,6 +13,8 @@ vi.mock("./games/[inviteCode]/forest-3d/world", () => ({
   }
 }));
 
+vi.stubGlobal("matchMedia", () => ({ matches: false }));
+
 afterEach(cleanup);
 
 describe("home page", () => {

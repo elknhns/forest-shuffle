@@ -14,8 +14,8 @@ type HandProps = {
   /** Cards that lie on the table for now, but still belong to the player. */
   laidOut: string[];
   roleOf: (cardId: string) => HandRole;
-  /** While an effect allows only some cards, the parts of this one that it allows. */
-  allowed?: (cardId: string) => string[];
+  /** While only some cards are allowed, the parts of this one that are; undefined for all of it. */
+  allowed?: (cardId: string) => string[] | undefined;
   enabled: boolean;
   onSelect: (cardId: string) => void;
   /** The card that is in the air at the moment. */
@@ -52,6 +52,13 @@ export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulle
       section.current?.lastElementChild?.scrollIntoView({ block: "nearest", inline: "end" });
     }
   }, [cards]);
+
+  // The same goes for a card that is one of the few to choose from.
+  const useful = allowed ? held.filter((cardId) => allowed(cardId)?.length !== 0) : [];
+  const wanted = useful.length < held.length ? useful[0] : undefined;
+  useEffect(() => {
+    section.current?.querySelector(`[data-card="${wanted}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [wanted]);
 
   function pointOf({ clientX: x, clientY: y }: { clientX: number; clientY: number }): DragPoint {
     const { left, right, top, bottom } = section.current!.getBoundingClientRect();

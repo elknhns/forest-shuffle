@@ -19,7 +19,7 @@ type ForestSceneProps = {
   visitedId: string;
   /** From whose island the cards in the middle are read. */
   homeId?: string | null;
-  table?: { clearing: string[]; deckCount: number | null; open: boolean };
+  table?: { clearing: string[]; deckCount: number | null; open: boolean | string };
   /** Whoever is to play stands in the sunlight; null for nobody. */
   turnId?: string | null;
   /** How many winter cards were turned over. */
