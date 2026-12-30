@@ -1163,9 +1163,9 @@ describe("winter in the world", () => {
     world.winter(1);
     expect(flakes()).toBe(1800);
     world.winter(2);
-    expect(flakes()).toBe(3600);
+    expect(flakes()).toBe(2200);
     world.graphics({ quality: "low", frameRate: 60, showRate: false });
-    expect(flakes()).toBe(900);
+    expect(flakes()).toBe(650);
     world.dispose();
     open(true);
     world.winter(2);
