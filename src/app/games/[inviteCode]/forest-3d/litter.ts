@@ -4,7 +4,9 @@ import type { TreeSpecies } from "../../../../game/engine/cards";
 import type { PlacedTree } from "../../../../game/engine/forest-layout";
 import { hash } from "./hash";
 import { leafColors } from "./leaf-colors";
+import { leafShader } from "./leaf-texture";
 import { clock } from "./moving-material";
+import { photosOf } from "./photos";
 import { snowOn, type Snow } from "./snow";
 
 /** What a tree lets fall in autumn: `from` is the height of its lowest leaves, `reach` how far its crown goes. */
@@ -160,10 +162,12 @@ attribute vec4 aPlace;  // where it lies, and how far its way down swings
 attribute vec4 aFall;   // height it falls from, seconds per round, phase, how late it goes when winter comes
 attribute vec4 aShape;  // width, length, turn, tilt
 attribute vec4 aThrow;  // for a thrown leaf: how far it gets, and after how many seconds it lands
+varying vec3 vLeaf;     // the place on the leaf, and 1 on everything but cones
 attribute float aSince; // when its tree came up; -1 long ago, -2 not yet
 `;
 const falling = /* glsl */ `
 #include <begin_vertex>
+vLeaf = vec3(position.x, position.z + 0.5, step(0.01, aPlace.w));
 {
   // A tree may be about to come up, so a little less than nothing is no full turn of the clock.
   float age = aSince < -1.5 ? -1.0 : aSince < 0.0 ? 1000.0 : mod(uTime - aSince + 5.0, ${CLOCK.toFixed(1)}) - 5.0;
@@ -211,13 +215,21 @@ const falling = /* glsl */ `
 }
 `;
 
+const veined = /* glsl */ `
+#include <normal_fragment_maps>
+if (vLeaf.z > 0.5) {
+  paintLeaf(diffuseColor.rgb, normal, vLeaf.xy, 1.0, -vViewPosition, uPhotos);
+}
+`;
+
 /** The leaves, needles and cones on one island, in two draw calls. `amount` is 1 in autumn and 0 once snow lies on everything. */
 export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: boolean) {
   const present = { value: 1 };
   const material = new MeshStandardMaterial({ roughness: 1 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uTime: clock, uLitter: amount, uShown: present });
+    Object.assign(shader.uniforms, photosOf(), { uTime: clock, uLitter: amount, uShown: present });
     shader.vertexShader = head + shader.vertexShader.replace("#include <begin_vertex>", falling);
+    shader.fragmentShader = `uniform float uPhotos;\nvarying vec3 vLeaf;\n${leafShader}\n${shader.fragmentShader.replace("#include <normal_fragment_maps>", veined)}`;
   };
   snowOn(material, snow, "litter");
   const cone = new IcosahedronGeometry(1, 0);

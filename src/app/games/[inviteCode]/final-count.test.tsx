@@ -12,7 +12,7 @@ import type { ForestWorld } from "./forest-3d/world";
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/games/MOSS42" }));
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
 
-const world = { lookDown: vi.fn(), overview: vi.fn(), bloom: vi.fn(), highlight: vi.fn() };
+const world = { lookDown: vi.fn(), letGo: vi.fn(), overview: vi.fn(), bloom: vi.fn(), highlight: vi.fn() };
 const counted = vi.fn();
 const boards = vi.fn();
 beforeEach(() => {

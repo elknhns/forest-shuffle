@@ -1,4 +1,6 @@
 import type { SpeciesId } from "../../../../game/engine/cards";
+import { burrowAt, DEPTH } from "./burrow";
+import { between, clamp, ease, through, vary, type Keys } from "./easing";
 
 /** Where the legs begin, in the model's own measurements; insects move six legs instead of four. */
 type Legs = { hip: number; many?: boolean };
@@ -8,20 +10,22 @@ export type Motion =
   /** Rooted plants, moved by the wind. */
   /** `sprouts` grow out of the ground, each at its own place, instead of unfolding like a tree. */
   | { kind: "sway"; amount: number; sprouts?: boolean }
-  | { kind: "stay" }
+  /** Digs holes around its place and looks out of them. */
+  | { kind: "burrow" }
   | { kind: "walk"; speed: number; legs: Legs; wriggle?: number }
-  /** `upright` ones sit on their hind legs and lean forward to hop; `manners` is how much they look around, stand up and feed while they rest. */
-  | { kind: "hop"; leap: number; height: number; upright?: boolean; manners: number }
-  /** Sits on the branch most of the time. `lands` pays the ground a visit; the others only fly a round. */
+  /** `upright` ones sit on their hind legs and lean forward to hop; `manners` is how much they look around, stand up and feed while they rest, and `croaks` how often a second they call. */
+  | { kind: "hop"; leap: number; height: number; upright?: boolean; manners: number; croaks?: number }
+  /** Sits on the branch most of the time. `lands` pays the ground a visit; the others only fly a round. Now and then all of them circle above their tree. */
   | { kind: "perch"; speed: number; flaps: number; hinge: number; lands: boolean; flutter: number }
-  | { kind: "hover"; speed: number; flaps: number; hinge: number; flutter: number };
+  /** Only those that `soars` is set for leave their place for the sky above the tree. */
+  | { kind: "hover"; speed: number; flaps: number; hinge: number; flutter: number; soars?: boolean };
 
 const walk = (speed: number, hip: number, more: { many?: boolean; wriggle?: number } = {}): Motion => ({ kind: "walk", speed, legs: { hip, many: more.many }, wriggle: more.wriggle });
 const bird = (flaps: number, lands: boolean): Motion => ({ kind: "perch", speed: 1.5, flaps, hinge: 0.15, lands, flutter: 0 });
 const butterfly: Motion = { kind: "perch", speed: 0.75, flaps: 5.5, hinge: 0.03, lands: true, flutter: 0.12 };
 /** For butterflies that have no seat, or that dance around one that does. */
-export const fluttering: Motion = { kind: "hover", speed: 0.5, flaps: 4.5, hinge: 0.03, flutter: 0.06 };
-const bat: Motion = { kind: "hover", speed: 1.1, flaps: 3.2, hinge: 0.1, flutter: 0.05 };
+export const fluttering: Motion = { kind: "hover", speed: 0.5, flaps: 4.5, hinge: 0.03, flutter: 0.06, soars: true };
+const bat: Motion = { kind: "hover", speed: 1.1, flaps: 3.2, hinge: 0.1, flutter: 0.05, soars: true };
 const tree: Motion = { kind: "sway", amount: 0.13 };
 const mushroom: Motion = { kind: "sway", amount: 0.012, sprouts: true };
 
@@ -50,9 +54,9 @@ export const motions: Record<SpeciesId, Motion> = {
   "european-fat-dormouse": walk(0.25, 0.12),
   "european-hare": { kind: "hop", leap: 0.42, height: 0.2, manners: 1 },
   "red-squirrel": { kind: "hop", leap: 0.3, height: 0.13, upright: true, manners: 0.45 },
-  "common-toad": { kind: "hop", leap: 0.2, height: 0.09, manners: 0.15 },
-  "tree-frog": { kind: "hop", leap: 0.28, height: 0.2, manners: 0.15 },
-  mole: { kind: "stay" },
+  "common-toad": { kind: "hop", leap: 0.2, height: 0.09, manners: 0.15, croaks: 1.1 },
+  "tree-frog": { kind: "hop", leap: 0.28, height: 0.2, manners: 0.15, croaks: 2.4 },
+  mole: { kind: "burrow" },
   "fire-salamander": walk(0.13, 0.1, { wriggle: 0.09 }),
   "pond-turtle": walk(0.08, 0.1),
   /** The hill stays; its ants are a crowd of their own. */
@@ -74,7 +78,7 @@ export const motions: Record<SpeciesId, Motion> = {
   "barbastelle-bat": bat,
   "bechsteins-bat": bat,
   gnat: { kind: "hover", speed: 0.35, flaps: 12, hinge: 0.05, flutter: 0.05 },
-  "violet-carpenter-bee": { kind: "hover", speed: 0.7, flaps: 11, hinge: 0.09, flutter: 0.03 },
+  "violet-carpenter-bee": { kind: "hover", speed: 0.7, flaps: 11, hinge: 0.09, flutter: 0.03, soars: true },
   fireflies: { kind: "hover", speed: 0.2, flaps: 0, hinge: 1, flutter: 0.06 },
   "penny-bun": mushroom,
   "parasol-mushroom": mushroom,
@@ -103,6 +107,8 @@ export type Limbs = {
   ears: number;
   /** Its front rises from the ground. */
   rear: number;
+  /** How far the sac below its mouth is blown up, from 0 to 1. */
+  croak: number;
 };
 
 /** Seen from its place: `out` leads away from the trunk, `aside` to the side, and a turn of 0 faces outwards. */
@@ -125,7 +131,13 @@ export type Pose = {
 };
 
 /** What a dweller may do: its room beside the tree, how high its place is, and a number from 0 to 1 that makes it differ from others. */
-export type Place = { room: { out: number; aside: number }; height: number; seed: number };
+export type Place = {
+  room: { out: number; aside: number };
+  height: number;
+  seed: number;
+  /** How far away its trunk is, and how high the crown above it. */
+  tree?: { away: number; top: number };
+};
 
 const TAU = Math.PI * 2;
 /** Whoever sits on a stone hops down from it; from a branch nobody does. */
@@ -136,15 +148,7 @@ const isOnBranch = ({ height }: Place) => height > 0.5;
 const TOO_NARROW = 0.3;
 /** Rising from a seat and settling on it, and how long wings take to open or close there, in seconds. */
 const [LIFT, UNFOLD] = [0.65, 0.42];
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const ease = (value: number) => {
-  const t = clamp(value);
-  return t * t * (3 - 2 * t);
-};
-const vary = (seed: number, turn: number) => (Math.sin(seed * 91.7 + turn * 47.3) * 4375.85) % 1;
-const between = (low: number, high: number, seed: number, turn: number) => low + (high - low) * Math.abs(vary(seed, turn));
-
-const relaxed: Limbs = { press: 0, stretch: 0, hind: 0, front: 0, nod: 0, look: 0, ears: 0, rear: 0 };
+const relaxed: Limbs = { press: 0, stretch: 0, hind: 0, front: 0, nod: 0, look: 0, ears: 0, rear: 0, croak: 0 };
 const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0, fold: 1, limbs: relaxed };
 
 /** A drop-shaped round: at 0 and 1 it is home, at 0.5 it is furthest away. */
@@ -168,17 +172,6 @@ function stepAt(durations: number[], time: number) {
     step += 1;
   }
   return { step, share: clamp(left / durations[step]), cycle: Math.floor(time / total) };
-}
-
-type Keys = [at: number, value: number][];
-/** Goes from one value to the next without a jerk. */
-function through(keys: Keys, at: number) {
-  const next = keys.findIndex(([moment]) => moment >= at);
-  if (next <= 0) {
-    return next === 0 ? keys[0][1] : keys[keys.length - 1][1];
-  }
-  const [[from, low], [to, high]] = [keys[next - 1], keys[next]];
-  return low + (high - low) * ease((at - from) / (to - from));
 }
 
 /** One hop: it crouches, pushes off with its hind legs, flies stretched out, lands on its front paws and gathers itself again. */
@@ -216,6 +209,12 @@ function hopAt(motion: Motion & { kind: "hop" }, share: number, force = 1) {
 /** Whoever sits upright stays on all fours from the first hop to the last. */
 const lean = (motion: Motion & { kind: "hop" }, hopsDone: number, hopsLeft: number) => (motion.upright ? -0.75 * ease(Math.min(hopsDone, hopsLeft) / 0.7) : 0);
 
+/** Calls one after the other: the sac fills quickly and gives way more slowly, but never quite. */
+function croakAt(perSecond: number, time: number): number {
+  const at = (time * perSecond) % 1;
+  return 0.3 + 0.7 * (ease(at / 0.35) - ease((at - 0.4) / 0.6));
+}
+
 /** Seconds that a resting animal spends on one thing. */
 const MOOD = 5.5;
 /** Turning on the spot takes a little hop, in seconds. */
@@ -238,10 +237,12 @@ function idleAt(motion: Motion & { kind: "hop" }, seed: number, time: number, ca
       : choice < 0.72
         ? { look: glance * 0.9, nod: 0.08, ears: -0.18 }
         : { rear: 0.62, nod: -0.4 + 0.08 * glance, look: glance * 0.7, press: -0.15, ears: -0.2 };
+  // It calls first of all when it sits down, and then every other time.
+  const call = motion.croaks && mood % 2 === 0 ? calm * ease((since - 0.8) / 0.5) * ease((MOOD - since) / 0.7) : 0;
   // An ear flicks for no reason at all.
   const flick = Math.max(0, Math.sin(time * 1.7 + seed * 20) - 0.93) * 6 * Math.sin(time * 26) * calm * motion.manners;
   const limbs = Object.fromEntries(Object.entries(hop.limbs).map(([part, value]) => [part, value + (doing[part as keyof Limbs] ?? 0) * amount])) as Limbs;
-  return { up: hop.up, tilt: hop.tilt, turn: (facing(mood - 1) + (facing(mood) - facing(mood - 1)) * hop.along) * calm, limbs: { ...limbs, ears: limbs.ears + flick } };
+  return { up: hop.up, tilt: hop.tilt, turn: (facing(mood - 1) + (facing(mood) - facing(mood - 1)) * hop.along) * calm, limbs: { ...limbs, ears: limbs.ears + flick, nod: limbs.nod + call * 0.14, croak: call * croakAt(motion.croaks ?? 1, since) } };
 }
 
 type Outing = { step: number; share: number; cycle: number; seconds: number; out: number; aside: number; speed: number };
@@ -275,6 +276,57 @@ function hoppingAt(motion: Motion & { kind: "hop" }, place: Place, { step, share
   return { ...resting, ...spot, up: up - stoneOf(place) * ease((1 - Math.abs(progress * 2 - 1)) * hops), tilt, limbs: { ...limbs, rear: lean(motion, share * hops, (1 - share) * hops) } };
 }
 
+/** High above its own tree: how wide it circles there and on its way up, how far above the crown, and how fast, in units a second. */
+const SOAR = { wide: 2.7, above: 1.5, clear: 0.9, turns: 2, speed: 2.7, least: 1.6 };
+
+type Flier = Motion & { kind: "perch" | "hover" };
+/** Where on its way around the tree somebody is, from 0 to 1. It leaves from its place and comes back to it. */
+function aboveTree(place: Place, side: number, share: number) {
+  const { away, top } = place.tree!;
+  const angle = side * SOAR.turns * TAU * ease(share);
+  const wide = through([[0, away], [0.14, SOAR.wide], [0.3, SOAR.wide - 0.2], [0.42, SOAR.above], [0.58, SOAR.above], [0.7, SOAR.wide - 0.2], [0.86, SOAR.wide], [1, away]], share);
+  const high = ease(share / 0.36) * ease((1 - share) / 0.36);
+  return { out: wide * Math.cos(angle) - away, aside: wide * Math.sin(angle), up: 0.14 + (top + SOAR.clear - place.height) * high };
+}
+const soarTime = ({ speed }: Flier) => 29 / Math.max(SOAR.least, Math.min(SOAR.speed, speed * 1.9));
+
+/** Rises from its place, circles above the crown and settles again, `since` seconds after it left. */
+function soarAt(motion: Flier, place: Place, since: number, cycle: number): Pick<Pose, "out" | "aside" | "up" | "turn" | "tilt" | "fold"> {
+  const lasts = soarTime(motion);
+  const side = cycle % 2 ? -1 : 1;
+  const share = clamp((since - LIFT) / lasts);
+  const [before, after] = [aboveTree(place, side, Math.max(0, share - 0.004)), aboveTree(place, side, Math.min(1, share + 0.004))];
+  const [outwards, sideways, upwards] = [after.out - before.out, after.aside - before.aside, after.up - before.up];
+  const heading = Math.atan2(-sideways, outwards);
+  const left = LIFT + lasts + LIFT - since;
+  // Back at its place it still faces the trunk, and turns around.
+  const settles = ease(1 - left / LIFT);
+  const flown = aboveTree(place, side, share);
+  return {
+    ...flown,
+    up: flown.up * ease(since / LIFT) * ease(left / LIFT),
+    turn: heading + ((heading < 0 ? -TAU : TAU) - heading) * settles,
+    tilt: Math.atan2(upwards, Math.hypot(outwards, sideways)) * 0.45 * ease((since - LIFT) / 0.8) * ease((LIFT + lasts - since) / 0.8),
+    fold: 1 - ease(Math.min(since, left) / UNFOLD)
+  };
+}
+
+/** Every other time that it would leave its place, it goes up into the sky first. Returns since when, or the time that is left for everything else. */
+function skyward(motion: Flier, place: Place, usual: number, time: number): { since: number; cycle: number } | { time: number } {
+  if (!place.tree || (motion.kind === "hover" && !motion.soars)) {
+    return { time };
+  }
+  const flight = soarTime(motion) + LIFT * 2;
+  const cycle = Math.floor(time / (usual * 2 + flight));
+  const within = time - cycle * (usual * 2 + flight);
+  // Not everybody goes up at the same time.
+  const first = place.seed > 0.5 ? usual : usual * 2;
+  if (within >= first && within < first + flight) {
+    return { since: within - first, cycle };
+  }
+  return { time: cycle * usual * 2 + (within < first ? within : within - flight) };
+}
+
 /** What it is doing after `time` seconds in its place. The same input always gives the same pose. */
 export function poseAt(motion: Motion, place: Place, time: number): Pose {
   const { room, seed } = place;
@@ -282,8 +334,11 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
   switch (motion.kind) {
     case "sway":
       return resting;
-    case "stay":
-      return { ...resting, turn: glance };
+    case "burrow": {
+      const { out, aside, deep, turn, digs } = burrowAt(place, time);
+      // It comes out nose first, and trembles with its work.
+      return { ...resting, out, aside, up: -deep, turn: turn + glance * 2.5 * (1 - deep / DEPTH), tilt: 0.55 * (deep / DEPTH) + digs * 0.05 * Math.sin(time * 21) };
+    }
     case "walk":
     case "hop": {
       if (room.out < TOO_NARROW || isOnBranch(place)) {
@@ -325,7 +380,13 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       const leg = (out + aside * 1.2) / motion.speed;
       const farUp = motion.lands ? -place.height + 0.02 : 0.45;
       const durations = [between(6, 16, seed, 1), LIFT, leg, motion.lands ? between(3, 7, seed, 2) : 0.001, leg, LIFT];
-      const { step, share, cycle } = stepAt(durations, time);
+      const total = durations.reduce((sum, duration) => sum + duration, 0);
+      const sky = skyward(motion, place, total, time);
+      if ("since" in sky) {
+        const flight = soarAt(motion, place, sky.since, sky.cycle);
+        return { ...resting, ...flight, turn: flight.turn + glance * 2, airborne: true, flap: 1 - flight.fold, flapAt };
+      }
+      const { step, share, cycle } = stepAt(durations, sky.time);
       const [since, left] = [share * durations[step], (1 - share) * durations[step]];
       const side = cycle % 2 ? -1 : 1;
       // A sitting butterfly opens and closes its wings slowly. They are flat whenever one rhythm gives way to the other.
@@ -374,7 +435,14 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
       const out = Math.min(room.out, motion.speed * 4);
       const aside = Math.min(room.aside, out * 0.8);
       const half = (out + aside * 1.2) / motion.speed;
-      const { step, share, cycle } = stepAt([between(2, 5, seed, 1), 0.7, half, between(1.5, 4, seed, 2), half, 0.7], time);
+      const durations = [between(2, 5, seed, 1), 0.7, half, between(1.5, 4, seed, 2), half, 0.7];
+      const total = durations.reduce((sum, duration) => sum + duration, 0);
+      const sky = skyward(motion, place, total, time);
+      if ("since" in sky) {
+        const { out: away, aside: over, up, turn, tilt } = soarAt(motion, place, sky.since, sky.cycle);
+        return { ...resting, out: away, aside: over + bob.aside, up: up + bob.up, turn: turn + glance, tilt, ...flying };
+      }
+      const { step, share, cycle } = stepAt(durations, sky.time);
       const side = cycle % 2 ? -1 : 1;
       const [first, last] = [round(0, out, aside, side).turn, round(1, out, aside, side).turn];
       const progress = [0, 0, ease(share) / 2, 0.5, 0.5 + ease(share) / 2, 1][step];
@@ -408,7 +476,7 @@ export function arrivalTime(motion: Motion): number {
   if (motion.kind === "sway" && motion.sprouts) {
     return 2.1;
   }
-  return { sway: 1.5, stay: 1.1, walk: 2.4, hop: 2.2, perch: 2.4, hover: 2.4 }[motion.kind];
+  return { sway: 1.5, burrow: 3.2, walk: 2.4, hop: 2.2, perch: 2.4, hover: 2.4 }[motion.kind];
 }
 
 /** Plants grow, animals come from the edge of the clearing, and whatever has wings flies in. */
@@ -426,8 +494,9 @@ export function arrivalAt(motion: Motion, place: Place, time: number): Arrival {
       }
       // The stem shoots up first and then spreads.
       return { pose: resting, across: popUp(progress * 1.25 - 0.25), high: popUp(progress * 1.1), grown: 1, done };
-    case "stay":
-      return { pose: { ...resting, up: -0.7 * (1 - ease(progress)) }, across: 1, high: 1, grown: 1, done };
+    case "burrow":
+      // First there is only a heap that grows.
+      return { pose: { ...poseAt(motion, place, 0), up: -DEPTH * (1 - ease((progress - 0.7) / 0.3)), tilt: 0.55 * (1 - ease((progress - 0.7) / 0.3)) }, across: 1, high: 1, grown: 1, done };
     case "walk":
     case "hop": {
       const [walking, turning] = [clamp(progress / 0.75), ease((progress - 0.75) / 0.25)];

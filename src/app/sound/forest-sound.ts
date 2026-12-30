@@ -1,12 +1,12 @@
 import type { SpeciesId } from "../../game/engine/cards";
 import { createChorus, type Singer } from "./chorus";
-import { breath, noiseOf, pluck, tone, type Stage } from "./instruments";
+import { breath, noiseOf, pluck, tone, type Curve, type Stage } from "./instruments";
 import type { SoundSettings } from "./settings";
 import { voices } from "./voices";
 
 /** Where something is heard: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
 export type Bearing = { pan: number; near: number };
-export type Cue = "leaves" | "card" | "winter" | "turn";
+export type Cue = "leaves" | "card" | "winter" | "turn" | "gust" | "freeze";
 export type ForestSound = {
   settings(next: SoundSettings): void;
   /** Whoever lives in the forest that the player looks at. */
@@ -15,6 +15,8 @@ export type ForestSound = {
   season(winter: number): void;
   /** Something happens in the game, `delay` seconds from now. */
   cue(cue: Cue, delay?: number): void;
+  /** Everybody holds their breath, until it is called with false. `isRelief`: it was nothing, and the music comes back with a sigh. */
+  suspense(on: boolean, isRelief?: boolean): void;
   /** An animal has just arrived and lets everybody know. Others may answer. */
   greet(id: string, species: SpeciesId, delay?: number): void;
   /** Browsers only let a page be heard after the player has touched it. Calling it again does no harm. */
@@ -28,6 +30,11 @@ const TICK_MS = 250;
 /** Everything is planned so many seconds ahead, because the clock of a busy page is not exact. */
 const AHEAD = 0.6;
 const FULL = 0.9;
+/** How loud each part of the forest is, and how much of it is left while everybody holds their breath. */
+const LEVELS = { animals: 1, game: 0.8, music: 0.55, wind: 1 };
+const HUSHED = 0.16;
+/** No card keeps anybody waiting for longer than this, in seconds. */
+const LONGEST_BREATH = 7;
 
 /** Everything with a pitch belongs to D major, so the music and what rings in the game always go together. */
 const D3 = 146.83;
@@ -38,6 +45,8 @@ const melody = [0, 4, 7, 9, 12, 16, 19].map(inD);
 const call = [19, 24].map(inD);
 /** Winter itself, always at the same height: D, A, F sharp and A. */
 const ice = [36, 31, 40, 43].map(inD);
+/** Crystals on the glass, higher and higher: A, D, F sharp and D. */
+const crystals = [31, 36, 40, 43, 48].map(inD);
 /** Every winter card lifts the music and the call by an octave. The third one ends the game. */
 const HIGHEST = 2;
 export const octaveOf = (winter: number) => 2 ** Math.min(HIGHEST, winter);
@@ -81,7 +90,7 @@ export function createMixer(context: BaseAudioContext): Mixer {
     gain.connect(send).connect(hall);
     return gain;
   };
-  return { context, out, animals: bus(1, 0.42), game: bus(0.8, 0.2), music: bus(0.55, 0.7), wind: bus(1, 0) };
+  return { context, out, animals: bus(LEVELS.animals, 0.42), game: bus(LEVELS.game, 0.2), music: bus(LEVELS.music, 0.7), wind: bus(LEVELS.wind, 0) };
 }
 
 /** One call, at its place in the forest. */
@@ -126,9 +135,70 @@ export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1,
       breath(stage, { band: [[0, 380], [1.6, 900], [3.2, 620], [5, 340]], narrow: 2.6, level: [[0, 0], [1.5, 0.3], [3, 0.2], [5, 0]] });
       ice.forEach((pitch, index) => pluck({ ...stage, at: at + 0.35 + index * 0.42 }, pitch, 0.045, 3.4));
       return;
+    case "gust":
+      // One long breath of wind over the ground, with a second push, and everything that is dry flutters along.
+      breath(stage, { band: [[0, 260], [0.9, 900], [1.4, 640], [2, 1050], [3.3, 300]], narrow: 0.9, level: [[0, 0], [0.8, 0.34], [1.35, 0.2], [1.9, 0.3], [3.3, 0]] });
+      breath(stage, { band: [[0, 1700], [1, 4200], [1.5, 3000], [2.1, 4600], [3.1, 2000]], narrow: 0.6, level: [[0, 0], [0.9, 0.06], [1.4, 0.03], [2, 0.055], [3.1, 0]] });
+      for (let index = 0; index < 14; index += 1) {
+        const loud = 0.045 * (0.5 + random() * 0.5);
+        breath({ ...stage, at: at + 0.45 + index * 0.13 * (0.7 + random() * 0.6) }, { band: [[0, 1500 + random() * 1200], [0.06, 2900], [0.13, 1700]], narrow: 1.3, level: [[0, 0], [0.03, loud], [0.13, 0]] });
+      }
+      return;
+    case "freeze":
+      // Ice creeps over the glass: many tiny cracks, first close together and then fewer, and a few crystals that ring.
+      breath(stage, { band: [[0, 5200], [1.2, 7600], [2.6, 6400]], narrow: 0.8, level: [[0, 0], [0.7, 0.04], [2.6, 0]] });
+      for (let index = 0; index < 46; index += 1) {
+        const when = (index / 46) ** 1.5 * 2.5 + random() * 0.05;
+        const loud = (0.09 + random() ** 3 * 0.2) * (1 - (index / 46) * 0.6);
+        breath({ ...stage, at: at + when }, { band: [[0, 3200 + random() * 5200], [0.03, 2600 + random() * 1500]], narrow: 5, level: [[0, 0], [0.002, loud], [0.012 + random() * 0.025, 0]] });
+      }
+      crystals.forEach((pitch, index) => pluck({ ...stage, at: at + 0.25 + index * 0.38 + random() * 0.08 }, pitch, 0.034, 2.2));
+      return;
     case "turn":
       call.forEach((pitch, index) => pluck({ ...stage, at: at + index * 0.2 }, pitch * octave, 0.13 * softer(octave)));
   }
+}
+
+/**
+ * While a card may be the last winter: a low D that never quite rests, a heart that beats faster, and a thin C sharp that wants to go up to D.
+ * It swells while the card trembles and goes on until `end`, where a relief lets the C sharp arrive.
+ */
+export function holdBreath({ context, game, ...mixer }: Mixer, at: number, random: () => number = Math.random) {
+  const hush = (share: number, from: number, pace: number) => (["animals", "music", "wind"] as const).forEach((part) => mixer[part].gain.setTargetAtTime(LEVELS[part] * share, from, pace));
+  hush(HUSHED, at, 0.2);
+  const gate = context.createGain();
+  gate.connect(game);
+  const stage: Stage = { context, out: gate, at, random };
+  const swell = (loud: number): Curve => [[0, 0], [0.5, loud * 0.5], [1.5, loud], [LONGEST_BREATH, loud]];
+  const held = (pitch: number): Curve => [[0, pitch], [LONGEST_BREATH, pitch]];
+  // Two tones that are not quite the same swell and sink against each other. The buzz lets a small loudspeaker have a part of it.
+  tone(stage, { pitch: held(inD(-12)), level: swell(0.11), type: "triangle", dull: 520 });
+  tone(stage, { pitch: held(inD(-12) * 1.012), level: swell(0.08), type: "sawtooth", dull: 340 });
+  tone(stage, { pitch: held(inD(-5)), level: swell(0.04), type: "triangle", dull: 620 });
+  tone(stage, { pitch: held(inD(23)), level: [[0, 0], [0.4, 0], [1.5, 0.017], [LONGEST_BREATH, 0.017]], waver: [6.2, 0.007] });
+  breath(stage, { band: [[0, 320], [1.5, 1100], [LONGEST_BREATH, 1100]], narrow: 1.8, level: swell(0.05) });
+  let beat = 0.08;
+  for (let index = 0; beat < LONGEST_BREATH - 1; index += 1) {
+    for (const [later, loud] of [[0, 0.15], [0.15, 0.085]]) {
+      tone({ ...stage, at: at + beat + later }, { pitch: [[0, 118], [0.07, 62], [0.2, 48]], level: [[0, 0], [0.012, loud], [0.2, 0]] });
+    }
+    beat += Math.max(0.42, 0.68 - index * 0.09);
+  }
+  return {
+    end(from: number, isRelief: boolean) {
+      hush(1, from, isRelief ? 0.35 : 0.6);
+      gate.gain.setTargetAtTime(0, from, isRelief ? 0.09 : 0.3);
+      if (isRelief) {
+        [12, 24].map(inD).forEach((pitch, index) => pluck({ context, out: game, at: from + index * 0.11, random }, pitch, 0.06, 3));
+      }
+      const silence = context.createConstantSource();
+      silence.offset.value = 0;
+      silence.connect(gate);
+      silence.start(from);
+      silence.stop(from + 2);
+      silence.onended = () => [silence, gate].forEach((node) => node.disconnect());
+    }
+  };
 }
 
 /** Wind in the leaves, and in winter around bare trunks. */
@@ -177,6 +247,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
   let winter = 0;
   let hidden = false;
   let nextNote = 0;
+  let held: ReturnType<typeof holdBreath> | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   const chorus = createChorus();
 
@@ -251,6 +322,15 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
         ring(mixer, cue, mixer.context.currentTime + 0.02 + delay, octaveOf(winter));
       }
     },
+    suspense(on, isRelief = false) {
+      if (mixer && held) {
+        held.end(mixer.context.currentTime + 0.02, isRelief);
+        held = null;
+      }
+      if (on && mixer?.context.state === "running") {
+        held = holdBreath(mixer, mixer.context.currentTime + 0.02);
+      }
+    },
     greet(id, species, delay = 0) {
       if (mixer?.context.state === "running" && voices[species]) {
         const at = mixer.context.currentTime + 0.02 + delay;
@@ -288,7 +368,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
         onHeard(false);
       }
       void mixer?.context.close().catch(() => undefined);
-      mixer = null;
+      [mixer, held] = [null, null];
     }
   };
 }

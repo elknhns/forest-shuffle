@@ -116,6 +116,38 @@ describe("the camera", () => {
     expect(camera.position.z).toBeCloseTo(70);
   });
 
+  it("goes along with an animal, lets the player look around it, and returns to where it was", () => {
+    pan(3, 1);
+    controls.minDistance = 4;
+    const [before, target] = [camera.position.clone(), controls.target.clone()];
+    rig.visit({ position: new Vector3(5, 2, 3), target: new Vector3(5, 1, 0) });
+    run(400);
+    rig.accompany(new Vector3(1, 0, 0));
+    run(3000);
+    expect(camera.position.distanceTo(new Vector3(6, 2, 3))).toBeLessThan(0.001);
+    pan(0, 0.5);
+    rig.accompany(new Vector3(0, 2, 0));
+    expect(camera.position.distanceTo(new Vector3(6, 4, 3.5))).toBeLessThan(0.001);
+    // A forest that grows meanwhile does not take the camera away.
+    rig.follow(view(0, 20, 60));
+    run(2000);
+    expect(camera.position.x).toBeCloseTo(6);
+    rig.leave();
+    run(3000);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.001);
+    expect(controls.target.distanceTo(target)).toBeLessThan(0.001);
+    expect(controls.minDistance).toBe(4);
+  });
+
+  it("returns from an animal to the whole forest as large as it is by then", () => {
+    rig.visit({ position: new Vector3(5, 2, 3), target: new Vector3(5, 1, 0) });
+    run(3000);
+    rig.follow(view(0, 20, 60));
+    rig.leave();
+    run(3000);
+    expect(camera.position.z).toBeCloseTo(60);
+  });
+
   it("cannot be moved out of the world", () => {
     rig.setReach(50);
     pan(500, 0);

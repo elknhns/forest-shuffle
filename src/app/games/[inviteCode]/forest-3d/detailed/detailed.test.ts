@@ -49,13 +49,17 @@ describe("detailed models", () => {
     expect(strange.length).toBe(0);
   });
 
-  it.each(["linden", "oak", "beech", "sycamore", "horse-chestnut", "birch", "silver-fir", "douglas-fir"] as const)("knows where the bark of %s is, and that its leaves have none", async (name) => {
+  it.each(["linden", "oak", "beech", "sycamore", "horse-chestnut", "birch", "silver-fir", "douglas-fir"] as const)("knows where the bark of %s is, and gives its leaves veins", async (name) => {
     for (const detail of ["near", "far"] as const) {
       const geometry = await stored(name, detail);
       const [grain, position] = [geometry.getAttribute("aGrain"), geometry.getAttribute("position")];
-      // The trunk comes first, the leaves come last.
+      // The trunk comes first.
       expect(grain.getX(0)).toBeGreaterThan(0.4);
-      expect(grain.getX(grain.count - 1)).toBe(0);
+      const leaves = Array.from({ length: grain.count }, (_, vertex) => vertex).filter((vertex) => grain.getX(vertex) < 0);
+      expect(leaves.length).toBeGreaterThan(grain.count / 2);
+      // All of them lie on the part of the texture that is drawn.
+      const place = geometry.getAttribute("aLeaf");
+      expect(leaves.filter((vertex) => Math.abs(place.getX(vertex)) > 0.66 || place.getY(vertex) < -0.1 || place.getY(vertex) > 1.14)).toEqual([]);
       const bare = Array.from({ length: grain.count }, (_, vertex) => vertex).filter((vertex) => grain.getX(vertex) > 0);
       expect(bare.length).toBeLessThan(grain.count / 2);
       expect(bare.some((vertex) => position.getY(vertex) < 0.05)).toBe(true);

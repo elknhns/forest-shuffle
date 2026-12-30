@@ -5,7 +5,7 @@ type Spot = [x: number, y: number];
  * Where a hopping animal bends, in the measurements of its finished model, which faces +x.
  * Hind and front feet are told apart by `split`; `hindFoot` and `frontFoot` are the heights between which a leg turns into the body.
  */
-export type Joints = { hip: Spot; back: Spot; shoulder: Spot; head: Spot; ears: [base: Spot, tip: Spot]; split: number; hindFoot: Spot; frontFoot: Spot };
+export type Joints = { hip: Spot; back: Spot; shoulder: Spot; head: Spot; ears: [base: Spot, tip: Spot]; split: number; hindFoot: Spot; frontFoot: Spot; /** Where the skin below the mouth of a frog is, and how far it swells. */ sac?: [x: number, y: number, size: number] };
 
 /** No ears to move, or front paws that are not on the ground. */
 const NONE: Spot = [-2, -1];
@@ -14,8 +14,8 @@ const EARLESS: Joints["ears"] = [[0, 9], [0, 10]];
 export const jointsOf: Partial<Record<SpeciesId, Joints>> = {
   "european-hare": { hip: [-0.22, 0.28], back: [-0.08, 0.38], shoulder: [0.195, 0.35], head: [0.39, 0.585], ears: [[0.355, 0.64], [0.08, 1.03]], split: 0.13, hindFoot: [0.09, 0.22], frontFoot: [0.14, 0.3] },
   "red-squirrel": { hip: [-0.07, 0.2], back: [-0.03, 0.3], shoulder: [0.05, 0.46], head: [0.19, 0.65], ears: EARLESS, split: 0.4, hindFoot: [0.06, 0.16], frontFoot: NONE },
-  "common-toad": { hip: [-0.22, 0.17], back: [-0.08, 0.26], shoulder: [0.14, 0.26], head: [0.34, 0.33], ears: EARLESS, split: 0.13, hindFoot: [0.08, 0.2], frontFoot: [0.08, 0.2] },
-  "tree-frog": { hip: [-0.2, 0.15], back: [-0.08, 0.23], shoulder: [0.12, 0.23], head: [0.3, 0.3], ears: EARLESS, split: 0.12, hindFoot: [0.07, 0.18], frontFoot: [0.07, 0.18] }
+  "common-toad": { hip: [-0.22, 0.17], back: [-0.08, 0.26], shoulder: [0.14, 0.26], head: [0.34, 0.33], ears: EARLESS, split: 0.13, hindFoot: [0.08, 0.2], frontFoot: [0.08, 0.2], sac: [0.33, 0.18, 0.1] },
+  "tree-frog": { hip: [-0.2, 0.15], back: [-0.08, 0.23], shoulder: [0.12, 0.23], head: [0.3, 0.3], ears: EARLESS, split: 0.12, hindFoot: [0.07, 0.18], frontFoot: [0.07, 0.18], sac: [0.3, 0.166, 0.13] }
 };
 
 export const limbUniforms = /* glsl */ `
@@ -26,6 +26,7 @@ uniform vec4 uSpine;   // back and shoulder
 uniform vec4 uSkull;   // head, and the hip
 uniform vec4 uEars;    // from their base to their tip
 uniform vec4 uFeet;    // heights between which hind and front legs turn into the body
+uniform vec4 uSac;     // where the skin below the mouth is, how far it swells, and how full it is
 uniform float uSplit;  // between the front and the hind feet
 
 void hinge(inout vec3 point, inout vec3 normal, vec2 joint, float angle) {
@@ -46,6 +47,16 @@ void limber(inout vec3 point, inout vec3 normal) {
   float hindLeg = (1.0 - smoothstep(uFeet.x, uFeet.y, here.y)) * (1.0 - front) * aside;
   float frontLeg = (1.0 - smoothstep(uFeet.z, uFeet.w, here.y)) * front;
   float chest = max(head, smoothstep(uSpine.x - 0.12, uSpine.x + 0.24, here.x));
+
+  if (uSac.w > 0.0) {
+    // The skin of the throat swells downwards, most of all in the middle, so it never tears. The mouth above it and the legs beside it stay as they are.
+    vec2 off = vec2((here.x - uSac.x) / 0.105, here.z / 0.095);
+    float ahead = max(0.0, here.x - uSac.x) * 0.4;
+    float skin = exp(-dot(off, off)) * (1.0 - smoothstep(uSac.y + 0.025, uSac.y + 0.09, here.y - ahead)) * smoothstep(uSac.y - 0.1, uSac.y - 0.04, here.y);
+    point += vec3(0.4, -0.85, 0.0) * uSac.z * uSac.w * skin;
+    point.z += here.z * 0.55 * uSac.w * skin;
+    normal = normalize(normal + vec3(off.x, -0.3, off.y) * uSac.w * skin * 1.3);
+  }
 
   // The two ears never move quite together.
   hinge(point, normal, uEars.xy, uMien.z * ears * (here.z > 0.0 ? 1.0 : 0.8));

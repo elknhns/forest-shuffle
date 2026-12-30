@@ -33,6 +33,7 @@ import { createFlyingCards, type Place, type Pose, type Step } from "./flying-ca
 import { createPlanting, pressed } from "./planting";
 import { CARD } from "./card-picture";
 import { levels, readGraphics, type Graphics, type Level } from "./graphics";
+import { pullTowards, strainAt } from "./lens";
 import { createIsland, type Island, type Item, type View } from "./island";
 import { islandOf, MIDDLE } from "./middle";
 import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
@@ -51,6 +52,11 @@ const SPOT_MARGIN = 1.8;
 /** From which side the camera looks at what is planted, and how near it comes. */
 const VIEW_FROM = new Vector3(0.3, 0.42, 1);
 const CLOSE = { tree: 17, dweller: 11 };
+/**
+ * With one animal or tree that the player pressed: how far from an animal, compared with its length, and never nearer or further than this;
+ * from which height on a tree is in the picture, with some air around it; how long the camera takes to catch up, and how often it looks for what stands in the way.
+ */
+const VISIT = { away: 3.4, least: 1.9, group: 2.8, most: 7.5, trunkFrom: 1.35, air: 1.08, lagMs: 200, clearMs: 200 };
 /** How much around it has to be in plain sight. */
 const PLAIN = { tree: 2.1, dweller: 1.5 };
 /**
@@ -154,6 +160,8 @@ export type ForestWorld = {
   bloom(islandIds: string[] | null): void;
   /** Changes how the world is drawn, without building anything again. */
   graphics(settings: Omit<Graphics, "movesIn3d">): void;
+  /** Leaves the animal or tree that the player pressed, and takes the camera back to where it was. */
+  letGo(): void;
   /** Rises above the ground, where only the models fade, and rests there for as long as the cards lie on it. The player cannot move the camera meanwhile. */
   lookDown(on: boolean): void;
   dispose(): void;
@@ -161,7 +169,8 @@ export type ForestWorld = {
 /** A forest to look at only: the camera comes out of the mist and then sways in front of it. */
 export type Showcase = { onReady: () => void };
 type Handlers = {
-  onPick: (face: CardFace) => void;
+  /** The camera goes to an animal or a tree and stays with it; null once it has left. */
+  onPick: (face: CardFace | null) => void;
   onVisit: (playerId: string) => void;
   /** After the first picture that has every model of the visited island. */
   onReady?: () => void;
@@ -226,13 +235,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const leaving = new Map<string, OnScreen>();
   const marks = createSpotMarks();
   const flying = createFlyingCards(scene, requestRender);
-  const planting = createPlanting(scene);
+  const planting = createPlanting();
   let staged: Watched | null = null;
   let stagedAt: number | null = null;
   /** The scene of `staged` is over, and the next one is awaited. */
   let lingering = false;
+  /** The card that everybody holds their breath for, and how much. */
+  let strain: { at: Place; share: number } | null = null;
   /** While points are counted; no sign tells the total before its time. */
   let survey: { islandId: string | null; gains: Record<string, string> | null } | null = null;
+  /** The animal or tree that the camera stays with, and the point that it looks at. */
+  let visited: { islandId: string; key: string; at: Vector3; now: number | null; clearedAt: number } | null = null;
   let stage = 0;
   let blooming: string[] | null = null;
   let frame = 0;
@@ -407,8 +420,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       group.updateMatrixWorld();
       moored.drift = progress < 1 ? moored.drift : null;
       moved = true;
+      const step = group.position.clone().sub(before);
       if (id === focusId) {
-        rig.shift(group.position.clone().sub(before));
+        rig.shift(step);
+      }
+      // What everybody watches stays where it is in the picture.
+      if (staged && !lingering && staged.islandId === id && isOnGround(staged)) {
+        rig.accompany(step);
       }
     }
     if (moved) {
@@ -437,6 +455,71 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     sunlight.follow(watchedId(), towards);
   }
 
+  const visitedItem = () => (visited ? berths.get(visited.islandId)?.island.items.get(visited.key) : undefined);
+
+  /** The middle of an animal, or of what is to be seen of a tree, and how far away the camera sees all of it. */
+  function aimAt({ mesh, crowd, counted }: Item): { at: Vector3; away: number; reach: number } {
+    const { geometry, scale } = mesh;
+    if (!geometry.boundingBox) {
+      geometry.computeBoundingBox();
+    }
+    const { min, max } = geometry.boundingBox!;
+    const at = mesh.getWorldPosition(new Vector3());
+    const { fov, aspect } = opening();
+    const slope = Math.tan((fov * Math.PI) / 360);
+    if (counted === "trees") {
+      const wide = Math.max(max.x, -min.x, max.z, -min.z) * scale.x;
+      const high = (max.y * scale.y - VISIT.trunkFrom) / 2;
+      at.y += VISIT.trunkFrom + high;
+      return { at, away: Math.max(high / slope, wide / (slope * aspect)) * VISIT.air + wide * 0.6, reach: wide * 0.8 };
+    }
+    // Whoever digs is awaited above the ground.
+    at.y = Math.max(0.12, at.y + ((min.y + max.y) / 2) * scale.y);
+    const long = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) * scale.x;
+    return { at, away: Math.min(VISIT.most, Math.max(crowd ? VISIT.group : VISIT.least, long * VISIT.away)) * Math.max(1, 0.62 / aspect), reach: Math.max(0.5, long * 0.6) };
+  }
+
+  function visitItem(islandId: string, item: Item) {
+    const { at, away } = aimAt(item);
+    visited = { islandId, key: item.key, at, now: null, clearedAt: -Infinity };
+    rig.visit({ position: VIEW_FROM.clone().setLength(away).applyAxisAngle(new Vector3(0, 1, 0), heading()).add(at), target: at.clone() });
+    onPick(item.face);
+    requestRender();
+  }
+
+  function letGo() {
+    if (visited) {
+      visited = null;
+      clearView();
+      rig.leave();
+      onPick(null);
+      requestRender();
+    }
+  }
+
+  /** Goes along with what the player pressed, without every little hop of it. */
+  function accompany(now: number) {
+    if (!visited) {
+      return;
+    }
+    const item = visitedItem();
+    if (!item) {
+      letGo();
+      return;
+    }
+    const share = still ? 1 : 1 - Math.exp((visited.now === null ? 0 : visited.now - now) / VISIT.lagMs);
+    const step = aimAt(item).at.sub(visited.at).multiplyScalar(share);
+    visited.now = now;
+    if (step.length() > 1e-5) {
+      visited.at.add(step);
+      rig.accompany(step);
+    }
+    if (now - visited.clearedAt > VISIT.clearMs) {
+      visited.clearedAt = now;
+      clearView();
+    }
+  }
+
   function render(now: number) {
     frame = 0;
     if (!pacer.isDue(now) && !owed) {
@@ -450,6 +533,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       requestRender();
     }
     drift(now);
+    accompany(now);
     travelling = rig.update(now);
     if (travelling) {
       requestRender();
@@ -471,6 +555,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
     sway(now);
     middle?.showSign(seesMiddle());
+    const relax = holdBreath(now);
     camera.updateMatrixWorld();
     const seen = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const whole = new Frustum().setFromProjectionMatrix(seen);
@@ -486,7 +571,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       const picture = new Frustum().setFromProjectionMatrix(seen.clone().multiply(island.group.matrixWorld));
       // Where the camera goes is alive before it arrives, and where it comes from stays so until then.
       moored.near = id === focusId || id === watched || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY || (travelling && moored.near);
-      island.update(now, eye, { isNear: moored.near, isSeen: isSeen(id), ahead: ahead && island.group.worldToLocal(ahead.clone()) }, picture);
+      island.update(now, eye, { isNear: moored.near, isSeen: isSeen(id), ahead: ahead && { at: island.group.worldToLocal(ahead.clone()), done: rig.done() } }, picture);
       island.showTag(camera, !showcase && presence === 1 && (!staged || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (sunlight.update(now, { isSeen, pace: levels[level].shadowMs, travelling, still, presence })) {
@@ -494,6 +579,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     }
     air.look(camera.position.distanceTo(controls.target));
     renderer.render(scene, camera);
+    // Whatever else asks for the camera sees it where the rig has put it.
+    relax?.();
     if (!ready && berths.get(focusId ?? "")?.island.isLoaded()) {
       ready = true;
       onReady?.();
@@ -503,6 +590,22 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (!still && visible && (!above || travelling || fading || sliding || !ready || isUnderWay())) {
       requestRender();
     }
+  }
+
+  /** Pulls the camera towards a card that may be the last winter; if it is, until the storm has covered it. Returns what lets go again. */
+  function holdBreath(now: number): (() => void) | null {
+    const age = now - (stagedAt ?? now);
+    const strained = staged && !lingering && !still ? strainAt(staged.event, age) : null;
+    if (strained) {
+      strain = { at: showAt(strained.slot, strained.count), share: strained.share };
+    } else if (staged?.event.type !== "winter" || age >= STORM.whiteBy) {
+      strain = null;
+    }
+    if (!strain) {
+      return null;
+    }
+    const { position } = typeof strain.at === "function" ? strain.at(camera) : strain.at;
+    return pullTowards(camera, position, strain.share);
   }
 
   /** While a card may be the last winter, not even a name distracts from it. After the last one nothing comes back. */
@@ -579,6 +682,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       group.updateMatrixWorld();
     });
     ownId = berths.has(homeId) ? homeId : forests[0].id;
+    if (flies) {
+      letGo();
+    }
     lightUp();
     if (showcase) {
       requestRender();
@@ -589,6 +695,11 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     middle?.turn(heading());
     rig.setReach(Math.max(...[...berths.values()].map(({ island, berth }) => Math.hypot(berth.x, berth.z) + island.radius() * WIDEST)));
     const goal = viewOf(visitedId);
+    // Whoever looks at the clearing will come home soon.
+    new Set([ownId, visitedId]).forEach((id) => {
+      const island = berths.get(id)?.island;
+      island?.prepare(island.group.worldToLocal(groundViewOf(id).position));
+    });
     if (isFirst) {
       rig.jump(goal);
     } else if (flies) {
@@ -606,13 +717,17 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   /** Whatever stands between the camera and a new tree or animal steps back, for as long as nobody can look around it. */
   function clearView() {
     berths.forEach(({ island, berth }, id) => {
+      const followed = visited?.islandId === id ? visitedItem() : undefined;
+      if (visited && followed) {
+        island.clearView({ eye: island.group.worldToLocal(rig.goal().position.clone()), focus: island.group.worldToLocal(visited.at.clone()), reach: aimAt(followed).reach, own: followed.tree });
+        return;
+      }
       if (!staged || lingering || above || staged.islandId !== id || staged.event.type !== "plant" || staged.spot === null) {
         island.clearView(null);
         return;
       }
-      // Where the island and the camera will be once both have arrived.
       const { position, target } = goalOf(staged);
-      const onIsland = (point: Vector3) => point.sub(new Vector3(berth.x, 0, berth.z)).applyAxisAngle(new Vector3(0, 1, 0), -berth.rotation);
+      const onIsland = (point: Vector3) => point.sub(island.group.position).applyAxisAngle(new Vector3(0, 1, 0), -berth.rotation);
       island.clearView({ eye: onIsland(position), focus: onIsland(target), reach: isTreeEvent(staged.event) ? PLAIN.tree : PLAIN.dweller });
     });
   }
@@ -669,20 +784,24 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   /** Everybody looks at every island from the side of their own, so the camera never turns by itself. */
   const heading = () => berths.get(ownId)?.berth.rotation ?? 0;
 
-  /** Where the camera watches from. */
-  function goalOf({ event, islandId, spot }: Watched): View {
+  /** Whether it happens at one spot of an island. */
+  const isOnGround = ({ event, islandId, spot }: Watched) => event.type === "plant" && spot !== null && berths.has(islandId);
+
+  /** Where the camera watches from. It goes along with an island that drifts, so this is where that is now. */
+  function goalOf(watched: Watched): View {
+    const { event, islandId, spot } = watched;
     if (isInMiddle(event) || !berths.has(islandId)) {
       return groundViewOf(MIDDLE);
     }
-    if (event.type !== "plant" || spot === null) {
+    if (!isOnGround(watched) || spot === null) {
       return groundViewOf(islandId);
     }
     const [x, z] = placeOf(spot);
     const isTree = isTreeEvent(event);
     const distance = (isTree ? CLOSE.tree : CLOSE.dweller) * Math.max(1, 0.9 / opening().aspect);
     const target = new Vector3(x, isTree ? 2.4 : 1.8, z + 0.4);
-    const { berth } = berths.get(islandId)!;
-    const seen = inCanyon(berth, target);
+    const { berth, island } = berths.get(islandId)!;
+    const seen = inCanyon({ ...berth, x: island.group.position.x, z: island.group.position.z }, target);
     return { position: VIEW_FROM.clone().normalize().multiplyScalar(distance).applyAxisAngle(new Vector3(0, 1, 0), heading()).add(seen), target: seen };
   }
 
@@ -788,10 +907,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
         const facing = heading() + Math.atan2(VIEW_FROM.x, VIEW_FROM.z);
         // It stands upright like a sapling, whatever the camera looks down on it from.
         const upright = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), facing).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), LEANS));
-        const stand: Pose = { position: at(x, high / 2, z).add(towards), quaternion: upright, turned: event.cardId === null && cardId !== null, scale };
-        if (moored) {
-          planting.dig(at(x, 0, z).add(towards), moored.island.soil, SHOW_AFTER_MS + PLANTED.riseMs + PLANTED.holdMs + PLANTED.leaveMs, facing, scale);
-        }
+        // The forest grows before the card is all in, and its island may drift then: whatever happens on the ground goes along.
+        const { group } = moored.island;
+        const hole = new Vector3(x, 0, z).add(towards.applyAxisAngle(new Vector3(0, 1, 0), -group.rotation.y));
+        const stand = (): Pose => ({ position: group.localToWorld(hole.clone()).setY(high / 2), quaternion: upright, turned: event.cardId === null && cardId !== null, scale });
+        planting.dig(group, hole, moored.island.soil, SHOW_AFTER_MS + PLANTED.riseMs + PLANTED.holdMs + PLANTED.leaveMs, facing - group.rotation.y, scale, isTreeEvent(event));
+        moored.island.expect(isTreeEvent(event) ? null : hole);
         flying.fly(cardId, {
           ...fromHand(cardId),
           steps: [
@@ -799,7 +920,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
             { to: via, ms: PLANTED.holdMs },
             // On top of all leaves until it stands there; only the ground covers it.
             { to: stand, ms: PLANTED.leaveMs },
-            { along: pressed(stand, high), ms: PLANTED.pressMs, solid: true }
+            { along: (share) => pressed(stand(), high)(share), ms: PLANTED.pressMs, solid: true }
           ],
           onTop: true,
           delay: SHOW_AFTER_MS
@@ -985,12 +1106,12 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   }
 
   /** The card under the pointer, or the island it is on. */
-  function pickAt(event: PointerEvent): { face: CardFace } | { visit: string } | { take: string } | null {
+  function pickAt(event: PointerEvent): { item: Item } | { visit: string } | { take: string } | null {
     const bounds = renderer.domElement.getBoundingClientRect();
     const pointer = pointerAt(event.clientX, event.clientY);
     raycaster.setFromCamera(pointer, camera);
     const all = [...(berths.get(focusId ?? "")?.island.items.values() ?? [])];
-    const [hit] = raycaster.intersectObjects(all.map(({ mesh }) => mesh), false);
+    const [hit] = raycaster.intersectObjects(all.flatMap(({ mesh, crowd }) => (crowd?.solid && crowd.mesh.visible ? [mesh, crowd.mesh] : [mesh])), false);
     const inMiddle = middle?.hit(raycaster);
     const small = smallNear(pointer, bounds, all, Math.min(hit?.distance ?? Infinity, inMiddle?.distance ?? Infinity));
     for (const [id, { island }] of berths) {
@@ -1006,12 +1127,10 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       }
       return inMiddle.take ? { take: inMiddle.take } : null;
     }
-    const touched = all.find(({ mesh }) => mesh === hit?.object);
-    if (touched && touched.motion.kind !== "sway") {
-      return touched.face && { face: touched.face };
-    }
-    const face = (small?.item ?? touched)?.face;
-    return face ? { face } : null;
+    const touched = all.find(({ mesh, crowd }) => hit !== undefined && (mesh === hit.object || crowd?.mesh === hit.object));
+    const item = touched && touched.motion.kind !== "sway" ? touched : (small?.item ?? touched);
+    // Nobody may know which card became a sapling.
+    return item?.face ? { item } : null;
   }
   const onPointerDown = (event: PointerEvent) => {
     pressedAt = new Vector2(event.clientX, event.clientY);
@@ -1030,12 +1149,14 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       return;
     }
     const picked = clicked ? pickAt(event) : null;
-    if (picked && "face" in picked) {
-      onPick(picked.face);
+    if (picked && "item" in picked) {
+      visitItem(focusId!, picked.item);
     } else if (picked && "take" in picked) {
       onTake?.(picked.take);
     } else if (picked) {
       onVisit(picked.visit);
+    } else if (clicked) {
+      letGo();
     }
   };
   const onPointerMove = (event: PointerEvent) => {
@@ -1079,6 +1200,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
 
   function endWatch() {
     if (staged) {
+      letGo();
       staged = null;
       lingering = false;
       clearStage();
@@ -1134,6 +1256,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     graphics: applySettings,
     watch(next, ms) {
       if (!above) {
+        letGo();
         staged = next;
         stagedAt = null;
         lingering = false;
@@ -1162,7 +1285,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       }
     },
     endWatch,
+    letGo,
     overview(at) {
+      letGo();
       if (at) {
         survey = { islandId: at === "all" ? null : at.islandId, gains: null };
         hold();
@@ -1193,6 +1318,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     lookDown(on) {
       if (above !== on) {
         endWatch();
+        letGo();
         above = on;
         rig.rest(on);
         if (focusId) {

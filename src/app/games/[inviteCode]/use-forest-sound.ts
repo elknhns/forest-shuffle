@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import type { EventView } from "../../../game/engine/events";
 import { layoutForest } from "../../../game/engine/forest-layout";
 import type { GameView } from "../../../game/engine/view";
-import { DEAL, openingsOf, SHOW_AFTER_MS } from "../../../game/scene-time";
+import { DEAL, openingsOf, SHOW_AFTER_MS, WIND } from "../../../game/scene-time";
 import { useSound } from "../../sound/sound-provider";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld } from "./forest-3d/world";
@@ -16,6 +16,10 @@ const ARRIVES = 1.1;
 const BURSTS = 0.4;
 /** More at once are not heard as single cards. */
 const MOST_SWISHES = 6;
+/** The wind is heard before it takes the first card, in seconds. */
+const GUST_AHEAD = 0.45;
+/** With this winter card the window freezes over. */
+const FREEZES_AT = 2;
 
 type Heard = { focus: string; trees: Set<string>; dwellers: Set<string> };
 type Options = {
@@ -26,6 +30,8 @@ type Options = {
   watching: EventView | null;
   /** The winter card that has just been turned over. */
   turnedWinter: number | null;
+  /** A card trembles that may be the last winter. */
+  suspense: boolean;
   /** The number of a turn that has just been announced to the player as their own. */
   ownTurn: number | null;
   still: boolean;
@@ -34,7 +40,7 @@ type Options = {
 /** When cards are heard within a scene, in seconds. */
 function swishesOf(event: EventView, still: boolean): number[] {
   if (still) {
-    return [0];
+    return event.type === "clear" ? [] : [0];
   }
   switch (event.type) {
     case "draw":
@@ -45,16 +51,17 @@ function swishesOf(event: EventView, still: boolean): number[] {
     case "pay":
     case "plant":
     case "redraw":
-    case "clear":
     case "cave":
       return [SHOW_AFTER_MS / 1000];
+    // The wind takes them, and it has a sound of its own.
+    case "clear":
     case "winter":
       return [];
   }
 }
 
 /** Lets the forest be heard that is looked at, and what happens in it. */
-export function useForestSound({ world, view, visitedId, watching, turnedWinter, ownTurn, still }: Options) {
+export function useForestSound({ world, view, visitedId, watching, turnedWinter, suspense, ownTurn, still }: Options) {
   const sounds = useSound();
   const forest = sounds?.forest;
   const settle = sounds?.settle;
@@ -94,8 +101,32 @@ export function useForestSound({ world, view, visitedId, watching, turnedWinter,
   useEffect(() => {
     if (watching) {
       swishesOf(watching, still).slice(0, MOST_SWISHES).forEach((delay) => forest?.cue("card", delay));
+      if (watching.type === "clear") {
+        forest?.cue("gust", still ? 0 : WIND.afterMs / 1000 - GUST_AHEAD);
+      }
     }
   }, [forest, still, watching]);
+  // Whoever comes back to a frozen window does not hear it freeze again.
+  const seenWinter = useRef<number | null>(null);
+  const known = view === null ? null : winter;
+  useEffect(() => {
+    if (known !== null && seenWinter.current !== null && seenWinter.current < FREEZES_AT && known >= FREEZES_AT) {
+      forest?.cue("freeze");
+    }
+    seenWinter.current = known;
+  }, [forest, known]);
+  const watchedId = watching?.id ?? null;
+  const watched = useRef(watchedId);
+  watched.current = watchedId;
+  useEffect(() => {
+    if (!suspense) {
+      return;
+    }
+    const heldFor = watched.current;
+    forest?.suspense(true);
+    // It ends within its scene when it was nothing. After the last winter card it lasts until the storm.
+    return () => forest?.suspense(false, watched.current === heldFor);
+  }, [forest, suspense]);
   const isCold = turnedWinter !== null || watching?.type === "winter";
   useEffect(() => {
     if (isCold) {

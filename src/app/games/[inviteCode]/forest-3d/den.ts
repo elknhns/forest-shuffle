@@ -16,7 +16,7 @@ export const caveSize = (cards: number) => SIZE.empty + (SIZE.full - SIZE.empty)
  * The way down into the cave, in the cave's own measurements: x points out of its opening. Where the ground opens and where it
  * closes again under the rock, half its width, and from where on it is `deep`.
  */
-const DEN = { from: 1.12, to: -1.2, half: 0.66, round: 0.75, back: 0.4, level: -0.35, deep: 0.62 };
+const DEN = { from: 0.72, to: -1.2, half: 0.8, round: 0.55, back: 0.4, level: -0.35, deep: 0.36 };
 /** What is below the ground is this much larger than the hole, whose edge is uneven, so no gap shows between them. */
 const WIDER = 1.18;
 /** Half as wide as the hole in the ground is at this place. The shader of the ground does the same. */
@@ -61,7 +61,7 @@ export function createDen(soil: Biome["soil"]) {
       const rough = (hash(step, part) - 0.5) * 0.05 * (1 - across ** 8);
       const y = Math.min(-0.015, denFloor(x) * (1 - across ** 6) + rough);
       positions.push(x, y, across * denHalf(x, WIDER));
-      const inside = Math.min(1, Math.max(0, (0.85 - x) / 1.15));
+      const inside = Math.min(1, Math.max(0, (0.6 - x) / 0.6));
       const shade = earth.clone().lerp(damp, Math.min(1, -y * 3 + rough * 6)).lerp(dark, inside * inside * (3 - 2 * inside));
       colors.push(shade.r, shade.g, shade.b);
       if (step < steps && part < parts) {
@@ -88,14 +88,17 @@ export function createDen(soil: Biome["soil"]) {
   };
 }
 
-/** Where the animals sit: in rows on the floor of the den, one behind the other and each a little higher, the first ones in the middle. */
-const ROWS = { front: -0.04, back: -0.66, step: 0.13, rise: 0.055, low: 0.2 };
+/**
+ * Where the animals sit: in rows one behind the other and each a little higher, the first ones in the middle. All of them look out
+ * above the ground, for whoever stands before the cave, and below the upper edge of its opening, for whoever looks down on it.
+ */
+const ROWS = { front: 0.34, back: -0.3, step: 0.13, rise: 0.075, low: 0.2 };
 /** Where each pair of eyes looks out of the dark. */
 export function eyePairs(cards: number): Array<{ x: number; y: number; z: number }> {
   const pairs = Math.min(cards, MOST_PAIRS);
   const columns = Math.max(1, Math.min(10, Math.ceil(Math.sqrt(pairs * 2))));
   const rows = Math.ceil(pairs / columns);
-  const across = Math.min(0.26, 1.06 / Math.max(1, columns - 1));
+  const across = Math.min(0.29, 1.24 / Math.max(1, columns - 1));
   const back = Math.min(ROWS.step, (ROWS.front - ROWS.back) / Math.max(1, rows - 1));
   return Array.from({ length: pairs }, (_, pair) => {
     const row = Math.floor(pair / columns);
@@ -104,7 +107,7 @@ export function eyePairs(cards: number): Array<{ x: number; y: number; z: number
     // Every other row looks through the gaps of the one before it.
     const shift = rows > 1 && inRow === columns ? (row % 2 ? 0.25 : -0.25) : 0;
     const x = ROWS.front - row * back;
-    return { x, y: denFloor(x) + ROWS.low + row * ROWS.rise + jolt * 0.04, z: ((pair % columns) - (inRow - 1) / 2 + shift) * across * 0.94 };
+    return { x, y: ROWS.low + row * ROWS.rise + jolt * 0.04, z: ((pair % columns) - (inRow - 1) / 2 + shift) * across * 0.94 };
   });
 }
 

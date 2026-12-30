@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { species, treeSpecies, type SpeciesId } from "../../../../game/engine/cards";
 import { flying, TREE_SPACING } from "../../../../game/engine/forest-layout";
+import { DEPTH } from "./burrow";
 import { arrivalAt, arrivalTime, motions, poseAt, type Place, type Pose } from "./motion";
 
 const ids = Object.keys(species) as SpeciesId[];
@@ -28,7 +29,8 @@ describe("how the forest moves", () => {
     expect(Math.max(bent("nod"), bent("look"), bent("rear"))).toBeLessThan(0.3);
     expect(most((pose) => Math.hypot(pose.out, pose.aside))).toBeLessThan(TREE_SPACING / 2 - 0.4);
     expect(most((pose) => -pose.out)).toBeLessThan(0.01);
-    expect(most((pose) => -(place.height + pose.up))).toBeLessThan(0.001);
+    // Only a mole goes below the ground.
+    expect(most((pose) => -(place.height + pose.up))).toBeLessThan(id === "mole" ? DEPTH + 0.001 : 0.001);
     expect(most(moved)).toBeLessThan(0.16);
     expect(most(turned)).toBeLessThan(0.55);
   });
@@ -117,6 +119,41 @@ describe("how the forest moves", () => {
     expect(poses.some(({ limbs }) => Math.abs(limbs.look) > 0.4)).toBe(true);
     // It turns with a little hop and not like a figure on a music box.
     expect(crowd[0].every((pose, index) => index === 0 || turned(pose, crowd[0][index - 1]) < 1e-6 || pose.limbs.press !== 0 || pose.up > 0)).toBe(true);
+  });
+
+  it.each(["common-toad", "tree-frog"] as const)("lets %s call from where it sits, and never in the middle of a hop", (id) => {
+    const poses = film(id);
+    const calls = poses.filter(({ limbs }) => limbs.croak > 0.9).length;
+    expect(calls).toBeGreaterThan(20);
+    expect(poses.every(({ limbs, stride, up }) => limbs.croak < 0.05 || (stride === 0 && up < 0.02))).toBe(true);
+    expect(poses.some(({ limbs }) => limbs.croak === 0)).toBe(true);
+    expect(film("european-hare").every(({ limbs }) => limbs.croak === 0)).toBe(true);
+  });
+
+  it.each(["chaffinch", "goshawk", "peacock-butterfly", "brown-long-eared-bat", "violet-carpenter-bee"] as const)("now and then lets %s circle above its tree", (id) => {
+    const tree = { away: placeOf(id).height > 1.5 ? 1 : 1.05, top: 6.6 };
+    for (const seed of [0.2, 0.8]) {
+      const place = { ...placeOf(id, seed), tree };
+      const poses = film(id, place);
+      const high = poses.filter(({ up }) => place.height + up > tree.top);
+      const share = high.length / poses.length;
+      expect(share).toBeGreaterThan(0.02);
+      expect(share).toBeLessThan(0.35);
+      expect(high.every(({ airborne, fold }) => airborne && fold === 0)).toBe(true);
+      // All around the trunk, but not over the trees next to it.
+      expect(new Set(high.map(({ out, aside }) => `${out > -tree.away}${aside > 0}`)).size).toBe(4);
+      expect(Math.max(...poses.map(({ out, aside }) => Math.hypot(out + tree.away, aside)))).toBeLessThan(3);
+      poses.slice(1).forEach((pose, index) => {
+        expect(moved(pose, poses[index])).toBeLessThan(0.2);
+        expect(turned(pose, poses[index])).toBeLessThan(0.55);
+      });
+    }
+  });
+
+  it("keeps gnats and fireflies below the crown", () => {
+    for (const id of ["gnat", "fireflies"] as const) {
+      expect(film(id, { ...placeOf(id), tree: { away: 1.05, top: 6.6 } }).every(({ up }) => up < 1)).toBe(true);
+    }
   });
 
   it("does not move two hares in step", () => {

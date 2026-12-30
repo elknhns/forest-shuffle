@@ -19,7 +19,7 @@ export function sapling(detail: Detail): BufferGeometry {
   });
   const pieces = [heap, limb(stemPoints, (along) => 0.03 * (1 - along * 0.75), near ? 40 : 8, near ? 10 : 4, wood)];
 
-  const leaves = foliage();
+  const leaves = foliage("feathered");
   const leafAt = (at: Vector3, out: Vector3, size: number) => {
     const tone = random();
     const direction = out.clone().addScaledVector(UP, 0.1 - random() * 0.6);

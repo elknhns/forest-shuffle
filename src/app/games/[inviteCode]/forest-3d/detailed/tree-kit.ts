@@ -2,7 +2,8 @@ import { BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Icosah
 
 import { SECOND_BRANCH } from "../tree-turn";
 import type { Detail } from "./catalog";
-import { morphOf } from "./leaf-morph";
+import type { Blades, Veins } from "./leaf-blade";
+import { goalsOf, morphOf } from "./leaf-morph";
 import { finish, noise, smoothstep } from "./sculpt";
 import { wooden } from "./wood";
 
@@ -87,15 +88,44 @@ export function smoothBark(light: string, dark: string): Bark {
   };
 }
 
+/** Where a trunk begins, a little below the ground. */
+const FOOT = -0.05;
+/**
+ * The middle of a trunk that grew towards the light: it bows to one side, back again, and has a kink here and there.
+ * It ends above its foot, so the crown stays in the middle. The points are equally high above each other.
+ */
+export function crooked(top: number, bend: number, seed: number): Vector3[] {
+  const random = randomizer(seed * 101 + 7);
+  const [bow, wave] = [random() * Math.PI * 2, random() * Math.PI * 2];
+  const steps = 9;
+  return Array.from({ length: steps + 1 }, (_, step) => {
+    const share = step / steps;
+    // It leaves the ground upright, or its wide roots would tilt with it.
+    const free = Math.min(1, (share * 2.4) ** 2);
+    const [wide, narrow] = [Math.sin(share * Math.PI) * bend * free, Math.sin(share * Math.PI * 2) * bend * 0.6 * free];
+    const kink = step === steps ? 0 : bend * 0.42 * free;
+    return new Vector3(
+      Math.cos(bow) * wide + Math.cos(wave) * narrow + (random() - 0.5) * kink,
+      FOOT + share * (top - FOOT),
+      Math.sin(bow) * wide + Math.sin(wave) * narrow + (random() - 0.5) * kink
+    );
+  });
+}
+/** The middle of such a trunk at this height. */
+export function trunkAt(points: Vector3[], y: number): Vector3 {
+  const share = Math.min(1, Math.max(0, (y - FOOT) / (points[points.length - 1].y - FOOT)));
+  return new CatmullRomCurve3(points).getPoint(share).setY(y);
+}
+
 /** The trunk, with roots that spread at the foot, and the two bare branches that dwellers perch on. */
 export function trunkAndPerch(points: Vector3[], thickness: number, bark: Bark, grain: number, detail: Detail, tip = 0.12): BufferGeometry[] {
   const near = detail === "near";
   const radius = (along: number, angle: number) =>
-    thickness * (1 - along * (1 - tip)) + thickness * (0.55 + 0.4 * Math.cos(angle * 5 + 0.6)) * smoothstep(0.09, 0, along);
-  const from = new CatmullRomCurve3(points).getPoint(0.3);
+    thickness * (1 - along * (1 - tip)) * (0.8 + 0.4 * noise(Math.cos(angle) * 1.1 + 9, along * 11, Math.sin(angle) * 1.1 + 9)) + thickness * (0.55 + 0.4 * Math.cos(angle * 5 + 0.6)) * smoothstep(0.09, 0, along);
+  const from = trunkAt(points, 1.58);
   // Where somebody sits they are equally high; their ends differ.
-  const perch = [from.setY(1.58), new Vector3(from.x * 0.6, 1.76, 0.5), new Vector3(0.02, 1.9, 0.95), new Vector3(0.1, 2.02, 1.4)];
-  const second = [[0, 1.5, 0], [0.05, 1.72, 0.48], [0, 1.9, 0.96], [-0.16, 2.14, 1.28]].map(([x, y, z]) => new Vector3(x, y, z).applyAxisAngle(UP, SECOND_BRANCH));
+  const perch = [from, new Vector3(from.x * 0.6, 1.76, 0.5), new Vector3(0.02, 1.9, 0.95), new Vector3(0.1, 2.02, 1.4)];
+  const second = [trunkAt(points, 1.5), ...[[0.05, 1.72, 0.48], [0, 1.9, 0.96], [-0.16, 2.14, 1.28]].map(([x, y, z]) => new Vector3(x, y, z).applyAxisAngle(UP, SECOND_BRANCH))];
   return [
     wooden(limb(points, radius, near ? 170 : 44, near ? 24 : 9, bark), grain),
     ...[perch, second].map((branch) => wooden(limb(branch, (along) => 0.075 * (1 - along * 0.68), near ? 24 : 6, near ? 9 : 5, bark), grain))
@@ -132,7 +162,8 @@ export const lightShapes = {
   maple: symmetric([[0, 0], [0.42, 0.06], [0.54, 0.48], [0, 1.05]])
 } satisfies Record<string, LeafShape>;
 
-export function foliage() {
+/** With `veins` the leaves show the texture of real ones. */
+export function foliage(veins?: Veins) {
   let corners: LeafShape = [];
   const [positions, normals, colors, faces]: number[][] = [[], [], [], []];
   return {
@@ -167,7 +198,15 @@ export function foliage() {
         faces.push(first, ...(sign > 0 ? [a, b] : [b, a]));
       });
     },
-    geometry: () => meshOf(positions, normals, colors, faces),
+    /** `light` is what these leaves turn into when they are seen from afar. */
+    geometry(light: LeafShape | null = null): BufferGeometry {
+      const geometry = meshOf(positions, normals, colors, faces);
+      if (veins && corners.length > 0) {
+        const goals = light ? goalsOf(corners, light) : corners;
+        geometry.userData.blades = { leaves: positions.length / 3 / corners.length, veins, corners: corners.map((corner, index) => [...corner, ...goals[index]] as const) } satisfies Omit<Blades, "first">;
+      }
+      return geometry;
+    },
     /** The corners of each leaf, in the order in which they are stored. */
     corners: () => corners
   };
@@ -178,8 +217,8 @@ const lights = new Set<LeafShape>(Object.values(lightShapes));
  * The leaves of a tree in both of its models. Seen from afar only the leaves that are `kept` are left, each a little
  * larger. The detailed model knows how to turn into that, so nobody sees when one replaces the other.
  */
-export function crownLeaves(detail: Detail, shape: LeafShape, light: LeafShape, grow: number) {
-  const [kept, others] = [foliage(), foliage()];
+export function crownLeaves(detail: Detail, shape: LeafShape, light: LeafShape, grow: number, veins?: Veins) {
+  const [kept, others] = [foliage(veins), foliage(veins)];
   type Leaf = Parameters<typeof kept.add>;
   return {
     add(isKept: boolean, ...[stem, direction, facing, outward, size, color]: [Leaf[0], Leaf[1], Leaf[2], Leaf[3], Leaf[4], Leaf[5]]) {
@@ -194,7 +233,7 @@ export function crownLeaves(detail: Detail, shape: LeafShape, light: LeafShape, 
         return [kept.geometry()];
       }
       return [{ leaves: kept, to: light }, { leaves: others, to: null }].map(({ leaves, to }) => {
-        const geometry = leaves.geometry();
+        const geometry = leaves.geometry(to);
         geometry.userData.morph = { leaves: geometry.getAttribute("position").count / leaves.corners().length, ...morphOf(leaves.corners(), to, grow) };
         return geometry;
       });
@@ -223,9 +262,9 @@ const randomDirection = (random: () => number) => {
 
 export type Broadleaf = {
   seed: number;
-  trunk: { points: ReadonlyArray<readonly [number, number, number]>; thickness: number; bark: Bark; /** How deep its furrows are, up to 1. */ grain: number };
+  trunk: { height: number; /** How far it leaves the straight line. */ bend: number; thickness: number; bark: Bark; /** How deep its furrows are, up to 1. */ grain: number };
   crown: { middle: number; width: number; height: number; clumps: number; clumpSize: number };
-  leaves: { shape: LeafShape; afar: LeafShape; size: number; count: number; dark: string; light: string; accent: string; accentShare: number };
+  leaves: { shape: LeafShape; afar: LeafShape; veins: Veins; size: number; count: number; dark: string; light: string; accent: string; accentShare: number };
   /** Upright white flower candles on the outside of the crown. */
   candles?: number;
 };
@@ -233,13 +272,11 @@ export type Broadleaf = {
 export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf, detail: Detail): BufferGeometry {
   const near = detail === "near";
   const random = randomizer(seed);
-  const trunkPoints = trunk.points.map((point) => new Vector3(...point));
-  const stem = new CatmullRomCurve3(trunkPoints);
-  const top = trunkPoints[trunkPoints.length - 1].y;
+  const trunkPoints = crooked(trunk.height, trunk.bend, seed);
   const crownCenter = new Vector3(0, crown.middle, 0);
   const pieces = trunkAndPerch(trunkPoints, trunk.thickness, trunk.bark, trunk.grain, detail, 0.2);
   const [dark, light, accent] = [new Color(leaves.dark), new Color(leaves.light), new Color(leaves.accent)];
-  const leafage = crownLeaves(detail, leaves.shape, leaves.afar, 1.42);
+  const leafage = crownLeaves(detail, leaves.shape, leaves.afar, 1.42, leaves.veins);
 
   for (let index = 0; index < crown.clumps; index += 1) {
     // Spread the clumps over the crown like seeds on a sunflower, leaving the underside open.
@@ -250,8 +287,8 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
     const center = new Vector3(Math.cos(angle) * flat * crown.width, crown.middle + level * crown.height, Math.sin(angle) * flat * crown.width);
     center.y = Math.max(center.y, (isAtBranch(center, 1.3, 0) ? 2.85 : 2.45) + size * 0.7);
 
-    const startY = Math.min(top * 0.93, Math.max(1.75, center.y - 0.5 - flat * 0.9));
-    const start = stem.getPoint(startY / top);
+    const startY = Math.min(trunk.height * 0.93, Math.max(1.75, center.y - 0.5 - flat * 0.9));
+    const start = trunkAt(trunkPoints, startY);
     const bend = start.clone().lerp(center, 0.5).add(new Vector3(0, -0.12 + random() * 0.2, 0));
     pieces.push(wooden(limb([start, bend, center], (along) => trunk.thickness * 0.36 * (1 - along * 0.75), near ? 12 : 4, near ? 8 : 4, trunk.bark), trunk.grain));
     pieces.push(shadeCore(center, new Vector3(size * 0.7, size * 0.52, size * 0.7), dark.clone().multiplyScalar(0.72), detail));
@@ -303,6 +340,7 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
 export type Conifer = {
   seed: number;
   height: number;
+  bend: number;
   thickness: number;
   bark: Bark;
   grain: number;
@@ -312,15 +350,15 @@ export type Conifer = {
   cones: { color: string; count: number; upright: boolean };
 };
 
-export function conifer({ seed, height, thickness, bark, grain, crown, needles, cones }: Conifer, detail: Detail): BufferGeometry {
+export function conifer({ seed, height, bend, thickness, bark, grain, crown, needles, cones }: Conifer, detail: Detail): BufferGeometry {
   const near = detail === "near";
   const random = randomizer(seed);
-  const trunkPoints = [0, 0.3, 0.6, 1].map((share) => new Vector3(Math.sin(share * 5 + seed) * 0.04 * (1 - share), -0.05 + share * height, Math.cos(share * 4 + seed) * 0.03 * (1 - share)));
+  const trunkPoints = crooked(height, bend, seed);
   const pieces = trunkAndPerch(trunkPoints, thickness, bark, grain, detail, 0.08);
   const [dark, light, tip, coneColor] = [needles.dark, needles.light, needles.tip, cones.color].map((color) => new Color(color));
-  const twigs = crownLeaves(detail, leafShapes.spray, leafShapes.sprig, 1.3);
+  const twigs = crownLeaves(detail, leafShapes.spray, leafShapes.sprig, 1.3, "needled");
 
-  const core = [crown.base + 0.25, (crown.base + height) / 2, height - 0.25].map((y) => new Vector3(0, y, 0));
+  const core = [crown.base + 0.25, (crown.base + height) / 2, height - 0.25].map((y) => trunkAt(trunkPoints, y));
   pieces.push(limb(core, (along) => crown.width * 0.17 * (1 - along * 0.9), near ? 10 : 4, near ? 12 : 7, () => dark.clone().multiplyScalar(0.6)));
 
   for (let level = 0; level < crown.levels; level += 1) {
@@ -335,7 +373,8 @@ export function conifer({ seed, height, thickness, bark, grain, crown, needles, 
       const outward = new Vector3(Math.cos(angle), 0, Math.sin(angle));
       const across = new Vector3().crossVectors(UP, outward);
       const droop = crown.droop * (1 - share * 1.5);
-      const at = (reach: number, fall: number) => new Vector3(0, y, 0).addScaledVector(outward, length * reach).addScaledVector(UP, -length * fall);
+      const stem = trunkAt(trunkPoints, y);
+      const at = (reach: number, fall: number) => stem.clone().addScaledVector(outward, length * reach).addScaledVector(UP, -length * fall);
       const points = [at(0, 0), at(0.4, droop * 0.35), at(0.78, droop * 0.85), at(1, droop * 0.9)];
       const curve = new CatmullRomCurve3(points);
       if (!inPerchSpace(points[2])) {

@@ -68,7 +68,6 @@ export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => voi
   top.card.rotation.x = -Math.PI / 2;
   const deck = new Group();
   deck.position.copy(DECK_AT);
-  deck.rotation.x = 0.12;
   const deckRim = new Mesh(rim.geometry, rim.material);
   deckRim.rotation.x = -Math.PI / 2;
   deck.add(pile, top.card, deckRim);

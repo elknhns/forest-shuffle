@@ -4,15 +4,17 @@ import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
 import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
+import { AWAKENING, createAwakening, lightAt, type Awakening } from "./awakening";
 import type { Biome } from "./biomes";
 import { createCrowd, type Crowd } from "./crowd";
 import { caveSize, createDen, createEyes } from "./den";
 import { fadeMaterial, fadeTo } from "./fade";
 import { createGround } from "./ground";
+import { createLeafDetail, detailAt, type LeafDetail } from "./leaf-detail";
 import { createLitter } from "./litter";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
 import { caveLook, lookOf, memberLook } from "./model-library";
-import { arrivalAt, fluttering, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
+import { arrivalAt, arrivalTime, fluttering, huntAt, motions, poseAt, saplingMotion, type Arrival, type Motion, type Place } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { nestShape } from "./nest";
@@ -44,12 +46,14 @@ const TAG_HEIGHT = 9.5;
 const IDLE_PACE = 100;
 /** What stands before a scene becomes this faint, within so many milliseconds. */
 const [FAINT, VEIL_MS] = [0.1, 420];
-/** Leaves take their full shape between the distance where the detailed tree appears and this share of it, and never faster than this. */
-const [ALL_DETAIL, UNFOLD_MS] = [0.6, 700];
 /** Blades of grass rise out of the ground and sink back into it when somebody comes near or leaves. */
 const BLADES_MS = 600;
 /** Around every tree and animal, with room for where it goes and for its shadow. */
 const AROUND = { tree: { up: 3, radius: 5 }, dweller: { up: 0.8, radius: 3.5 } };
+/** Whoever has wings goes further, and up above the crown. */
+const AROUND_WINGED = { up: 3.4, radius: 6.5 };
+/** No crown is higher than this. */
+const [CROWN_TOP, SAPLING_TOP] = [6.6, 1.8];
 /** The banner and the cave as they may stand in the way. */
 const bannerShape = { stem: 1.3, crown: 1.3, from: 0, height: 2.7 };
 const caveShape = { stem: 1.8, crown: 1.8, from: 0, height: 2.6 };
@@ -85,14 +89,15 @@ export type Item = {
   shown: number;
   /** Whether it was in the picture. */
   inPicture: boolean;
-  /** How far its leaves have their full shape, and since when; null while nobody can see them change. */
-  detail: { share: number; at: number } | null;
-  /** Whether its detailed model was asked for. */
-  close: boolean;
+  leaves: LeafDetail;
+  /** The light that calls a newcomer to life, and since when. */
+  awakening: { light: Awakening; since: number | null } | null;
 };
 
-/** `isNear` lets grass and small animals come out, `isSeen` tells whether the island is in the picture, and `ahead` is where a camera on its way will be. */
-export type Attention = { isNear: boolean; isSeen: boolean; ahead: Vector3 | null };
+/** Where a camera on its way will be, and how much of the way is done, from 0 to 1. */
+export type Ahead = { at: Vector3; done: number };
+/** `isNear` lets grass and small animals come out, and `isSeen` tells whether the island is in the picture. */
+export type Attention = { isNear: boolean; isSeen: boolean; ahead: Ahead | null };
 
 /** A place for the camera and the point it looks at. */
 export type View = { position: Vector3; target: Vector3 };
@@ -109,12 +114,6 @@ type IslandOptions = {
   onLoaded: () => void;
 };
 export type Island = ReturnType<typeof createIsland>;
-
-/** How much of the shape of its leaves a tree shows at this distance: nothing yet where its detailed model replaces the light one. */
-export function detailAt(distance: number, closeUp: number): number {
-  const share = Math.min(1, Math.max(0, (closeUp - distance) / (closeUp * (1 - ALL_DETAIL) || 1)));
-  return share * share * (3 - 2 * share);
-}
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
 export function createIsland({ name, biome, seat, season, still, closeUp, onLoaded }: IslandOptions) {
@@ -162,13 +161,17 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
   let caveIs = caveSize(0);
   let shownAt: number | null = null;
   let settled = false;
+  /** Whether the forest was shown before, so that whoever comes now is new to it. */
+  let [known, shownBefore] = [false, false];
+  /** The hole of the card that brings the next animal. */
+  let hole: Vector3 | null = null;
   /** Where the next tree may stand, while the player is choosing. */
   let marked: Position[] = [];
   let tended = true;
   /** How far the blades of grass have come out of the ground, and since when. */
   let blade: { height: number; at: number } | null = null;
   /** Where the camera will be when it arrives; null while nobody flies. */
-  let ahead: Vector3 | null = null;
+  let ahead: Ahead | null = null;
   let caveIsClose = false;
   let updatedAt = -Infinity;
   /** How much of the models can be seen; the ground and its grass always stay. */
@@ -209,7 +212,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     const seen = sight;
     const hides = (x: number, z: number, shape: typeof treeShape) => seen !== null && isInTheWay({ x, z, ...shape }, seen);
     inTheWay = new Set([
-      ...trees.filter(({ position: [x, , z], face }) => hides(x, z, face ? treeShape : saplingShape)).map(({ id }) => id),
+      ...trees.filter(({ id, position: [x, , z], face }) => id !== seen?.own && hides(x, z, face ? treeShape : saplingShape)).map(({ id }) => id),
       ...(hides(BANNER[0], BANNER[2], bannerShape) ? ["banner"] : []),
       ...(hides(CAVE.position[0], CAVE.position[2], caveShape) ? ["cave"] : [])
     ]);
@@ -240,8 +243,8 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
   }
 
   /** Whether any of it, or of its shadow, may be in the picture. */
-  function isSeen({ home, counted }: Item, picture: Frustum): boolean {
-    const { up, radius } = counted === "trees" ? AROUND.tree : AROUND.dweller;
+  function isSeen({ home, counted, motion }: Item, picture: Frustum): boolean {
+    const { up, radius } = counted === "trees" ? AROUND.tree : motion.kind === "perch" || motion.kind === "hover" ? AROUND_WINGED : AROUND.dweller;
     around.center.set(home[0], home[1] + up, home[2]);
     around.radius = radius;
     return picture.intersectsSphere(around);
@@ -281,31 +284,16 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     return heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, here.share * 5);
   }
 
-  /** On a flight things show the detail that they will have at its end, from the start. */
-  const distanceTo = (place: Vector3, eye: Vector3) => Math.min(eye.distanceTo(place), ahead?.distanceTo(place) ?? Infinity);
-
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
-    const isWatched = item.inPicture && item.shown > FAINT;
-    const wanted = isWatched ? detailAt(distanceTo(mesh.position, eye), closeUp()) : 0;
-    // Nothing gets simpler before everybody's eyes: that waits for the end of the flight.
-    const goal = isWatched && ahead && closeUp() > 0 ? Math.max(wanted, item.detail?.share ?? 0) : wanted;
-    item.close = goal > 0 || (isWatched && ((item.detail?.share ?? 0) > 0 || (item.close && ahead !== null && closeUp() > 0)));
-    const look = lookOf(item.face?.species ?? null, item.key, item.close, onLoaded, item.airborne);
+    const { position } = mesh;
+    const close = item.leaves.aim({ isWatched: item.inPicture && item.shown > FAINT, distance: eye.distanceTo(position), closeUp: closeUp(), flight: ahead && { distance: ahead.at.distanceTo(position), done: ahead.done } });
+    const look = lookOf(item.face?.species ?? null, item.key, close, onLoaded, item.airborne);
     if (!look) {
       return false;
     }
-    if (look.geometry.hasAttribute("aLight")) {
-      const passed = item.detail && !still ? (now - item.detail.at) / UNFOLD_MS : 1;
-      const share = item.detail?.share ?? 0;
-      item.detail = { share: share + Math.max(-passed, Math.min(passed, goal - share)), at: now };
-      moving.detail(item.detail.share);
-    } else {
-      // A tree that waits for its detailed model starts from the light one that everybody sees.
-      item.detail = isWatched ? { share: 0, at: now } : null;
-      moving.detail(1);
-    }
+    moving.detail(item.leaves.show(now, look.geometry.hasAttribute("aLight")));
     mesh.geometry = look.geometry;
     moving.dress(look.smooth);
     if (item.bornAt === "waiting") {
@@ -346,13 +334,44 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     moving.grow(grown);
     item.airborne = current.airborne;
     if (item.crowd) {
-      const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : look.geometry;
+      const member = item.face?.species === "wood-ant" ? memberLook("ant", onLoaded) : item.face?.species === "mole" ? memberLook("molehill", onLoaded) : look.geometry;
       item.crowd.update(member ?? waiting, look.scale, still ? 0 : now / 1000, member !== null && presence > 0 && tended && item.inPicture, {
-        ...(item.arrived ? { out: current.out, up: current.up, aside: current.aside } : { out: 0, up: 0, aside: 0 }),
-        turn: heading - rotation
+        ...(item.arrived || motion.kind === "burrow" ? { out: current.out, up: current.up, aside: current.aside } : { out: 0, up: 0, aside: 0 }),
+        turn: heading - rotation,
+        tilt: current.tilt,
+        since: !item.arrived ? null : still ? 0 : (now - item.bornAt) / 1000,
+        coming: Math.min(1, age / arrivalTime(motion)),
+        place
       });
     }
+    awaken(item, now);
     return true;
+  }
+
+  /** Lets a newcomer begin as light, which then leaves it. */
+  function awaken(item: Item, now: number) {
+    const { awakening, moving, crowd, mesh, bornAt, shown } = item;
+    if (!awakening || bornAt === "waiting") {
+      return;
+    }
+    awakening.since ??= bornAt;
+    const age = Math.max(0, now - awakening.since);
+    const { geometry, scale } = mesh;
+    if (!geometry.boundingBox) {
+      geometry.computeBoundingBox();
+    }
+    const { min, max } = geometry.boundingBox!;
+    const reach = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) * scale.x * 0.5;
+    // Whoever digs is awaited above the ground.
+    const at = mesh.position.clone().setY(Math.max(0.15, mesh.position.y + ((min.y + max.y) / 2) * scale.y));
+    awakening.light.update(age, at, Math.min(1.3, Math.max(crowd ? 0.75 : 0.45, reach)), presence * shown);
+    const share = lightAt(age);
+    moving.awake(share);
+    crowd?.moving.awake(share);
+    if (age >= AWAKENING.ends) {
+      awakening.light.dispose();
+      item.awakening = null;
+    }
   }
 
   /** Returns whether the meadow changed. */
@@ -379,7 +398,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
   }
 
   function showCave(now: number, eye: Vector3) {
-    caveIsClose = distanceTo(cave.position, eye) < closeUp() || (caveIsClose && ahead !== null && closeUp() > 0);
+    caveIsClose = (ahead?.at ?? eye).distanceTo(cave.position) < closeUp() || (caveIsClose && ahead !== null && closeUp() > 0);
     const model = caveLook(caveIsClose, onLoaded);
     if (model) {
       cave.geometry = model;
@@ -440,13 +459,19 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     const crowd = face && createCrowd(face.species, mesh, place.seed);
     lightItem({ moving, crowd, counted });
     fadeItem({ mesh, moving, crowd, shown: 1 });
-    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, detail: null, close: false };
+    // Trees grow, everything else is called to life.
+    const light = known && !settled && !still && counted !== "trees" ? createAwakening(hole ?? new Vector3(home[0], 0, home[2])) : null;
+    if (light) {
+      group.add(light.group);
+    }
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, leaves: createLeafDetail(still), awakening: light && { light, since: null } };
   }
 
   function remove(item: Item) {
     group.remove(item.mesh);
     item.moving.dispose();
     item.crowd?.dispose();
+    item.awakening?.light.dispose();
     if (item.grass) {
       group.remove(item.grass.mesh);
       item.grass.mesh.geometry.dispose();
@@ -477,7 +502,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     const turn = side === "top" ? perchOf(turnOf(tree.id, tree.position, tree.face === null), tree.face === null) : 0;
     const position = new Vector3(...placed).applyAxisAngle(UP, turn).toArray();
     const rotation = placedTurn + turn;
-    const place = { room, height: position[1], seed: seedOf(key) };
+    const place = { room, height: position[1], seed: seedOf(key), tree: { away: Math.hypot(placed[0], placed[2]), top: tree.face ? CROWN_TOP : SAPLING_TOP } };
     // What grows all around the trunk stands where the tree does.
     const [x, z] = encircles(face.species) ? [0, 0] : [position[0], position[2]];
     const home: Position = [tree.position[0] + x, position[1], tree.position[2] + z];
@@ -495,8 +520,12 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     trees = forest;
     settled = calm;
     updatedAt = -Infinity;
+    // The first picture of a forest is not full of newcomers.
+    known = shownBefore;
+    shownBefore = true;
     const wanted = new Map<string, Item>();
     const patches = patchesFor(forest.map(({ position: [x, , z] }) => ({ x, z })));
+    const hasNewcomer = forest.some(({ dwellers }) => dwellers.some(({ key }) => !items.has(key)));
     for (const [index, tree] of forest.entries()) {
       const isNewTree = !items.has(tree.id);
       wanted.set(tree.id, placeTree(tree, patches.slice(0, index + 1)));
@@ -511,6 +540,9 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     }
     items.clear();
     wanted.forEach((item, key) => items.set(key, item));
+    if (hasNewcomer) {
+      hole = null;
+    }
     caveCards = caveCount;
     findObstacles();
     paintMeadow();
@@ -564,7 +596,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       const wasInPicture = item.inPicture;
       item.inPicture = isSeen(item, picture);
       // Who is out of the picture and has nothing to do rests, in a simple shape that is quick to draw a shadow for.
-      if (!item.inPicture && !wasInPicture && item.arrived && !item.shift && !lit && (!item.grass || item.grass.patch.grown === 1)) {
+      if (!item.inPicture && !wasInPicture && item.arrived && !item.shift && !item.awakening && !lit && (!item.grass || item.grass.patch.grown === 1)) {
         continue;
       }
       if (animate(item, now, started, eye) && isNew) {
@@ -639,6 +671,18 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       light(cobble, "below");
       light(rock, "cave");
       updatedAt = -Infinity;
+    },
+    /** Asks for the detailed models that a camera at this place on the island's own map will need, so that none arrives after it. */
+    prepare(from: Vector3) {
+      items.forEach(({ face, key, home }) => {
+        if (detailAt(from.distanceTo(around.center.set(...home)), closeUp()) > 0) {
+          lookOf(face?.species ?? null, key, true, onLoaded);
+        }
+      });
+    },
+    /** The next animal comes from the card that is planted here, on the island's own map; null for a tree. */
+    expect(from: Vector3 | null) {
+      hole = from;
     },
     /** Whether there is ground at this place on the island's own map. */
     contains: (x: number, z: number) => Math.hypot(x, z) <= radius * outline(Math.atan2(z, x)),

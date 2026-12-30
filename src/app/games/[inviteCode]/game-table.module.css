@@ -99,7 +99,7 @@
 .shown [data-follows][data-leaves] { animation: arrive var(--coming) ease-out var(--comes) backwards, vanish var(--fading) ease var(--fades) forwards; }
 @keyframes vanish { to { opacity: 0; visibility: hidden; } }
 @keyframes arrive { from { opacity: 0; transform: translateX(-60vw) scale(.5); } }
-@keyframes tremble { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: rotate(-2.5deg); box-shadow: 0 0 0 6px rgb(230 245 255 / .5); } 20%, 40%, 60%, 80% { transform: rotate(2.5deg); } }
+@keyframes tremble { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { box-shadow: 0 0 0 6px rgb(230 245 255 / .5); } 10% { transform: rotate(-2.5deg) scale(1.02); } 20% { transform: rotate(2.5deg) scale(1.04); } 30% { transform: rotate(-2.5deg) scale(1.06); } 40% { transform: rotate(2.5deg) scale(1.08); } 50% { transform: rotate(-2.5deg) scale(1.1); } 60% { transform: rotate(2.5deg) scale(1.12); } 70% { transform: rotate(-2.5deg) scale(1.14); } 80% { transform: rotate(2.5deg) scale(1.16); } 90% { transform: rotate(-2.5deg) scale(1.18); } }
 @keyframes reveal { to { transform: rotateY(90deg); visibility: hidden; } }
 .caption[hidden] { display: none; }
 .prompt[hidden] { display: none; }
@@ -199,6 +199,11 @@
 .scene:is([data-winter="2"], [data-winter="3"])::before { opacity: 1; }
 .scene canvas { position: relative; display: block; touch-action: none; }
 
+/* The part of a card that belongs to what the camera stays with. It hangs at the side, so the animal itself stays in sight. */
+.followed { position: fixed; z-index: 4; top: calc(max(60px, var(--cover-top, 0px)) + 10px); left: 18px; animation: rise .35s ease-out; }
+.followed img { display: block; max-width: 210px; max-height: min(300px, 40dvh); border-radius: 10px; box-shadow: 0 6px 22px rgb(23 48 44 / .4); }
+.followed button { position: absolute; top: -7px; right: -42px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; font-size: 0; cursor: pointer; }
+.followed button::before { content: "×"; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--white); background: rgb(23 48 44 / .92); font-size: 1.25rem; line-height: 1; }
 .inspect { display: flex; gap: 16px; }
 .inspect img { max-width: 50%; max-height: 320px; border-radius: 8px; object-fit: contain; }
 .inspect p { margin: 4px 0 0; }
@@ -211,6 +216,8 @@
 
 @media (max-width: 760px) {
   .caption { top: calc(var(--cover-top, 96px) + 4px); }
+  .followed { left: 12px; }
+  .followed img { max-width: 34vw; max-height: 24dvh; }
   .hand > .held { margin-right: 6px; padding: 4px 6px; font-size: .88rem; }
   .settingsButton, .iconButton { min-width: 44px; padding: 0 10px; }
   .settingsButton span { display: none; }
@@ -281,7 +288,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hand, .hand[data-hidden], .hand .card { transition: none; }
-  .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .clearing .card { animation: none; }
+  .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .followed, .clearing .card { animation: none; }
   .fading { transition: none; }
   .warning { animation: none; }
 }

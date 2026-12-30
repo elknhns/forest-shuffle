@@ -23,8 +23,8 @@ describe("planting a card", () => {
 
   it("opens the ground shortly before the card and leaves nothing behind", () => {
     const scene = new Scene();
-    const planting = createPlanting(scene);
-    planting.dig(new Vector3(), biomeOf(0).soil, 1000, 0);
+    const planting = createPlanting();
+    planting.dig(scene, new Vector3(), biomeOf(0).soil, 1000, 0);
     planting.update(500, 600);
     expect(scene.getObjectByName("dig")!.visible).toBe(false);
     planting.update(1400, 600);

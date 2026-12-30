@@ -2,6 +2,7 @@ import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, typ
 
 import type { SpeciesId } from "../../../../game/engine/cards";
 import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
+import { leafShader } from "./leaf-texture";
 import { jointsOf, limbUniforms } from "./limbs";
 import type { Motion, Pose } from "./motion";
 import { photoShader, photosOf } from "./photos";
@@ -26,10 +27,13 @@ uniform vec4 uChest;  // its middle, where the wings leave the body, and the slo
 uniform vec2 uNeck;   // from the chest to the head while it sits
 uniform vec2 uShoulder;
 uniform float uGrown;  // how far the sprouts of a plant have come out of the ground
+attribute vec2 aGait;  // of one among many that walk at their own pace: how far its legs swing, and their phase
 attribute vec3 aSprout; // where this one stands, and how late it comes
 uniform float uDetail; // how far the leaves have left the shape that they have from afar
 attribute vec4 aLight; // that shape, and when on the way this leaf changes
-attribute float aGrain; // how rough the bark is here, 0 on everything else
+attribute float aGrain; // how rough the bark is here, 0 on everything else, and below 0 the kind of a leaf
+attribute vec4 aLeaf;   // the place on its leaf, in its own shape and in the one from afar
+varying vec2 vLeaf;
 varying vec4 vBark;     // where on the plant, before anything moves, and the bark
 varying vec3 vBarkSide;
 varying float vLift;    // how high on a plant this is, from 0 to 1
@@ -67,8 +71,11 @@ const bending = /* glsl */ `
   vec3 here = position;
   vBark = vec4(position, aGrain);
   vBarkSide = normal;
+  vLeaf = aLeaf.xy;
   if (uDetail < 1.0) {
-    here = mix(aLight.xyz, position, smoothstep(0.0, 1.0, uDetail * 1.8 - aLight.w * 0.8));
+    float own = smoothstep(0.0, 1.0, uDetail * 1.8 - aLight.w * 0.8);
+    here = mix(aLight.xyz, position, own);
+    vLeaf = mix(aLeaf.zw, aLeaf.xy, own);
     transformed = here;
   }
   vLift = uWind.y > 0.0 ? here.y / uWind.y : 0.0;
@@ -84,13 +91,17 @@ const bending = /* glsl */ `
     transformed.y += uWind.x * 0.35 * tall * smoothstep(0.42, 0.62, lift) * length(here.xz) * sin(uTime * 1.05 + uWind.z + here.x * 0.9 + here.z * 0.7);
     transformed += uWind.w * smoothstep(0.36, 0.55, lift) * sin(uTime * 3.6 + vec3(here.y + here.z, here.x * 1.3, here.y + here.x) * 5.0);
   }
-  if (uLegs.y > 0.0) {
+  vec2 gait = uLegs.yz;
+  #ifdef USE_INSTANCING
+  gait += aGait;
+  #endif
+  if (gait.x > 0.0) {
     float below = max(0.0, uLegs.x - here.y);
     float pair = uLegs.w > 0.5 ? here.x * 14.0 : (here.x > 0.0 ? 0.0 : 3.14159);
-    float step = uLegs.z + pair + (here.z > 0.0 ? 0.0 : 3.14159);
-    transformed.x += sin(step) * below * 0.45 * uLegs.y;
-    transformed.y += max(0.0, cos(step)) * min(below * 2.0, uLegs.x) * 0.16 * uLegs.y;
-    transformed.z += sin(here.x * 5.0 - uLegs.z) * uBody.z * uLegs.y;
+    float step = gait.y + pair + (here.z > 0.0 ? 0.0 : 3.14159);
+    transformed.x += sin(step) * below * 0.45 * gait.x;
+    transformed.y += max(0.0, cos(step)) * min(below * 2.0, uLegs.x) * 0.16 * gait.x;
+    transformed.z += sin(here.x * 5.0 - gait.y) * uBody.z * gait.x;
   }
   if (uWings.y > 0.0) {
     float reach = max(0.0, abs(here.z) - uWings.x);
@@ -146,12 +157,15 @@ worldPosition.y += 0.5 * uLimber;
 
 const springUniforms = /* glsl */ `
 uniform float uSpring;
+uniform float uAwake;   // how much of an animal that has just come is still light
 uniform vec2 uLeafy;    // between these heights the leaves of a plant begin
 varying float vLift;
 varying vec4 vBark;
 varying vec3 vBarkSide;
+varying vec2 vLeaf;
 uniform mat3 normalMatrix;
 ${photoShader("bark")}
+${leafShader}
 `;
 /** In spring whatever was yellow, red or brown is fresh green; bark and needles stay as they are. */
 const springPaint = /* glsl */ `
@@ -174,9 +188,15 @@ const glowing = /* glsl */ `
   outgoingLight += diffuseColor.rgb * vec3(1.25, 1.1, 0.45) * directionalLights[0].color * smoothstep(uLeafy.x, uLeafy.y, vLift) * (against + behind) * 0.36;
 }
 #endif
+if (uAwake > 0.0) {
+  // Its shape stays readable: the edges are the brightest, and the colours come back from the middle.
+  float edge = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 1.6);
+  float lit = smoothstep(0.0, 1.0, uAwake * 1.5 - 0.5 + edge * 0.5 * uAwake);
+  outgoingLight = mix(outgoingLight, vec3(4.4, 2.35, 0.62) * (0.55 + 0.3 * normal.y + edge * 1.5), lit) + vec3(2.4, 1.3, 0.4) * edge * uAwake * 0.8;
+}
 gl_FragColor = vec4(outgoingLight, diffuseColor.a);
 `;
-/** Real bark, wherever the model says that it is wood. */
+/** Real bark, wherever the model says that it is wood, and the veins of its leaves. */
 const barkPaint = /* glsl */ `
 #include <normal_fragment_maps>
 {
@@ -188,6 +208,10 @@ const barkPaint = /* glsl */ `
     Wrapped bark = wrapped(u_bark, u_barkRelief, at, right, up, normalize(vBarkSide));
     diffuseColor.rgb *= mix(vec3(1.0), bark.tint * mix(0.35, 1.15, bark.shade), wooden);
     normal = normalize(normal + normalMatrix * bark.slope * wooden * 1.1);
+  } else if (wooden < 0.0) {
+    paintLeaf(diffuseColor.rgb, normal, vLeaf, floor(0.5 - vBark.w), -vViewPosition, uPhotos);
+    // Leaves have a thin layer of wax.
+    roughnessFactor = mix(roughnessFactor, 0.62, uPhotos);
   }
 }
 `;
@@ -215,6 +239,8 @@ export type MovingMaterial = {
   detail(share: number): void;
   /** From 0, where nothing has come out of the ground yet, to 1. */
   grow(share: number): void;
+  /** How much of it is light, from 1 for an animal that is called to life to 0. */
+  awake(share: number): void;
   /** The model is turned by this much, and the wind is not. */
   turn(angle: number): void;
   dispose(): void;
@@ -239,6 +265,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uEars: { value: joints ? joints.ears.flat() : [0, 0, 0, 0] },
     uFeet: { value: joints ? [...joints.hindFoot, ...joints.frontFoot] : [0, 0, 0, 0] },
     uSplit: { value: joints?.split ?? 0 },
+    uSac: { value: joints?.sac ? [...joints.sac, 0] : [0, 0, 0, 0] },
     uTime: clock,
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
     uWindTo: { value: [...WIND] },
@@ -250,6 +277,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : joints ? 0.4 : 1, phase, walking?.wriggle ?? 0] },
     uFold: { value: 0 },
     uGrown: { value: 1 },
+    uAwake: { value: 0 },
     uDetail: { value: 1 },
     uChest: { value: body?.chest ?? [0, 0, 1, 0] },
     uNeck: { value: body?.neck ?? [0, 1] },
@@ -279,6 +307,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     pose({ stride, strideAt, flap, flapAt, fold, limbs }, spread = false) {
       uniforms.uGait.value = [limbs.press, limbs.stretch, limbs.hind, limbs.front];
       uniforms.uMien.value = [limbs.nod, limbs.look, limbs.ears, limbs.rear];
+      uniforms.uSac.value[3] = limbs.croak;
       uniforms.uFold.value = body && spread ? fold : 0;
       // Large numbers lose their precision on phones, so only the angle within one turn is passed on.
       uniforms.uLegs.value[1] = stride;
@@ -291,6 +320,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     },
     grow(share) {
       uniforms.uGrown.value = share;
+    },
+    awake(share) {
+      uniforms.uAwake.value = share;
     },
     turn(angle) {
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];

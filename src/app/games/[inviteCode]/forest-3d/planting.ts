@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, Points, RingGeometry, ShaderMaterial, type Scene, type Vector3 } from "three";
+import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, Points, RingGeometry, ShaderMaterial, type Vector3 } from "three";
 
 import { PLANTED } from "../../../../game/scene-time";
 import type { Biome } from "./biomes";
@@ -112,7 +112,7 @@ function cloudOf(puffs: Puff[], isDust: boolean) {
 }
 
 /** Everything that happens on the ground while one card is planted. The clock begins when the card touches it. */
-function createDig(soil: Biome["soil"], size: number) {
+function createDig(soil: Biome["soil"], size: number, shines: boolean) {
   const group = new Group();
   group.name = "dig";
   const seconds = PLANTED.pressMs / 1000;
@@ -158,7 +158,8 @@ function createDig(soil: Biome["soil"], size: number) {
   );
   const ring = new Mesh(new RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#ffe3a0", transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false }));
   ring.position.y = 0.09;
-  group.add(heap, crumbs, dust.cloud, sparks.cloud, ring);
+  // Where an animal comes, the light goes to that instead of staying at the hole.
+  group.add(heap, crumbs, dust.cloud, ...(shines ? [sparks.cloud, ring] : []));
   const place = new Object3D();
 
   return {
@@ -208,21 +209,21 @@ function createDig(soil: Biome["soil"], size: number) {
 }
 
 /** The ground opens for a card that is planted, and closes over it. */
-export function createPlanting(scene: Scene) {
+export function createPlanting() {
   let digs: Array<ReturnType<typeof createDig> & { touches: number; startedAt: number | null }> = [];
 
   function remove(dig: (typeof digs)[number]) {
-    scene.remove(dig.group);
+    dig.group.removeFromParent();
     dig.dispose();
   }
   return {
-    /** The card reaches the ground at `at` after `touches` milliseconds. */
-    dig(at: Vector3, soil: Biome["soil"], touches: number, facing: number, size = 1) {
-      const dig = createDig(soil, size);
+    /** The card reaches the ground at `at` on the island's own map after `touches` milliseconds. The hole belongs to the island and goes along when that drifts. */
+    dig(island: Object3D, at: Vector3, soil: Biome["soil"], touches: number, facing: number, size = 1, shines = true) {
+      const dig = createDig(soil, size, shines);
       dig.group.position.copy(at);
       dig.group.rotation.y = facing;
       dig.group.visible = false;
-      scene.add(dig.group);
+      island.add(dig.group);
       digs.push({ ...dig, touches, startedAt: null });
     },
     /** Returns whether the ground still moves. */
