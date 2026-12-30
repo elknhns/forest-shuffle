@@ -2,6 +2,7 @@ import { BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Icosah
 
 import { SECOND_BRANCH } from "../tree-turn";
 import type { Detail } from "./catalog";
+import { morphOf } from "./leaf-morph";
 import { finish, noise, smoothstep } from "./sculpt";
 
 export const UP = new Vector3(0, 1, 0);
@@ -108,7 +109,7 @@ export type LeafShape = ReadonlyArray<readonly [across: number, along: number]>;
 const symmetric = (right: LeafShape): LeafShape => [...right, ...right.slice(1, -1).reverse().map(([across, along]) => [-across, along] as const)];
 
 export const leafShapes = {
-  /** Used for every distant tree. */
+  /** Used for small plants in the distance. */
   simple: symmetric([[0, 0], [0.42, 0.45], [0, 1]]),
   oval: symmetric([[0, 0], [0.27, 0.2], [0.34, 0.5], [0.2, 0.8], [0, 1]]),
   heart: symmetric([[0, 0.08], [0.24, -0.04], [0.45, 0.2], [0.38, 0.52], [0.14, 0.82], [0, 1.05]]),
@@ -122,7 +123,16 @@ export const leafShapes = {
   spray: symmetric([[0, 0], [0.14, 0.2], [0.05, 0.22], [0.17, 0.46], [0.05, 0.48], [0.14, 0.72], [0.03, 0.74], [0, 1]])
 } satisfies Record<string, LeafShape>;
 
+/** The leaves of a distant tree: few corners, but still a leaf and not a square. All of them bulge outwards everywhere. */
+export const lightShapes = {
+  oval: symmetric([[0, 0], [0.31, 0.3], [0.28, 0.64], [0, 1]]),
+  heart: symmetric([[0, 0], [0.42, 0.2], [0.33, 0.58], [0, 1.05]]),
+  oak: symmetric([[0, 0], [0.24, 0.3], [0.34, 0.64], [0, 1]]),
+  maple: symmetric([[0, 0], [0.42, 0.06], [0.54, 0.48], [0, 1.05]])
+} satisfies Record<string, LeafShape>;
+
 export function foliage() {
+  let corners: LeafShape = [];
   const [positions, normals, colors, faces]: number[][] = [[], [], [], []];
   return {
     /** `outward` lights the leaf as part of the whole crown, so it does not look like loose flakes. */
@@ -138,11 +148,15 @@ export function foliage() {
         normals.push(...outward.toArray());
         colors.push(color.r * shade, color.g * shade, color.b * shade);
       };
-      if (shape.length === leafShapes.simple.length) {
+      if (shape.length === leafShapes.simple.length || lights.has(shape)) {
+        corners = shape;
         shape.forEach(([u, v]) => put(at(u, v, 0), 0.88 + v * 0.2));
-        faces.push(...(sign > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((corner) => first + corner));
+        for (let corner = 1; corner < shape.length - 1; corner += 1) {
+          faces.push(first, ...(sign > 0 ? [first + corner, first + corner + 1] : [first + corner + 1, first + corner]));
+        }
         return;
       }
+      corners = [[0, 0.42], ...shape];
       // The middle vein stands a little higher than the edges.
       put(at(0, 0.42, 0.09), 0.86);
       shape.forEach(([u, v]) => put(at(u, v, 0), 0.88 + v * 0.2));
@@ -152,7 +166,38 @@ export function foliage() {
         faces.push(first, ...(sign > 0 ? [a, b] : [b, a]));
       });
     },
-    geometry: () => meshOf(positions, normals, colors, faces)
+    geometry: () => meshOf(positions, normals, colors, faces),
+    /** The corners of each leaf, in the order in which they are stored. */
+    corners: () => corners
+  };
+}
+const lights = new Set<LeafShape>(Object.values(lightShapes));
+
+/**
+ * The leaves of a tree in both of its models. Seen from afar only the leaves that are `kept` are left, each a little
+ * larger. The detailed model knows how to turn into that, so nobody sees when one replaces the other.
+ */
+export function crownLeaves(detail: Detail, shape: LeafShape, light: LeafShape, grow: number) {
+  const [kept, others] = [foliage(), foliage()];
+  type Leaf = Parameters<typeof kept.add>;
+  return {
+    add(isKept: boolean, ...[stem, direction, facing, outward, size, color]: [Leaf[0], Leaf[1], Leaf[2], Leaf[3], Leaf[4], Leaf[5]]) {
+      if (detail === "near") {
+        (isKept ? kept : others).add(stem, direction, facing, outward, size, color, shape);
+      } else if (isKept) {
+        kept.add(stem, direction, facing, outward, size * grow, color, light);
+      }
+    },
+    geometries(): BufferGeometry[] {
+      if (detail === "far") {
+        return [kept.geometry()];
+      }
+      return [{ leaves: kept, to: light }, { leaves: others, to: null }].map(({ leaves, to }) => {
+        const geometry = leaves.geometry();
+        geometry.userData.morph = { leaves: geometry.getAttribute("position").count / leaves.corners().length, ...morphOf(leaves.corners(), to, grow) };
+        return geometry;
+      });
+    }
   };
 }
 
@@ -179,7 +224,7 @@ export type Broadleaf = {
   seed: number;
   trunk: { points: ReadonlyArray<readonly [number, number, number]>; thickness: number; bark: Bark };
   crown: { middle: number; width: number; height: number; clumps: number; clumpSize: number };
-  leaves: { shape: LeafShape; size: number; count: number; dark: string; light: string; accent: string; accentShare: number };
+  leaves: { shape: LeafShape; afar: LeafShape; size: number; count: number; dark: string; light: string; accent: string; accentShare: number };
   /** Upright white flower candles on the outside of the crown. */
   candles?: number;
 };
@@ -193,7 +238,7 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
   const crownCenter = new Vector3(0, crown.middle, 0);
   const pieces = trunkAndPerch(trunkPoints, trunk.thickness, trunk.bark, detail, 0.2);
   const [dark, light, accent] = [new Color(leaves.dark), new Color(leaves.light), new Color(leaves.accent)];
-  const leafage = foliage();
+  const leafage = crownLeaves(detail, leaves.shape, leaves.afar, 1.42);
 
   for (let index = 0; index < crown.clumps; index += 1) {
     // Spread the clumps over the crown like seeds on a sunflower, leaving the underside open.
@@ -210,7 +255,7 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
     pieces.push(limb([start, bend, center], (along) => trunk.thickness * 0.36 * (1 - along * 0.75), near ? 12 : 4, near ? 8 : 4, trunk.bark));
     pieces.push(shadeCore(center, new Vector3(size * 0.7, size * 0.52, size * 0.7), dark.clone().multiplyScalar(0.72), detail));
 
-    const count = Math.round(((near ? leaves.count : leaves.count * 0.5) / crown.clumps) * (size / crown.clumpSize) ** 2);
+    const count = Math.round((leaves.count / crown.clumps) * (size / crown.clumpSize) ** 2);
     for (let leaf = 0; leaf < count; leaf += 1) {
       const direction = randomDirection(random);
       const depth = 0.68 + 0.36 * Math.sqrt(random());
@@ -228,11 +273,12 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
       if (fancy < leaves.accentShare) {
         color.lerp(accent, 0.6);
       }
-      leafage.add(at, hang, facing, outward, leaves.size * scale * (near ? 1 : 1.42), color.multiplyScalar(0.72 + sunlit * 0.32), near ? leaves.shape : leafShapes.simple);
+      leafage.add(leaf % 2 === 0, at, hang, facing, outward, leaves.size * scale, color.multiplyScalar(0.72 + sunlit * 0.32));
     }
   }
 
   const cream = new Color("#f7ecd8");
+  const flowers = crownLeaves(detail, leafShapes.simple, leafShapes.simple, 2);
   for (let index = 0; index < candles; index += 1) {
     const level = 0.95 - (index / candles) * 1.05;
     const angle = index * 2.39996 + 0.4;
@@ -242,15 +288,15 @@ export function broadleaf({ seed, trunk, crown, leaves, candles = 0 }: Broadleaf
     if (inPerchSpace(base)) {
       continue;
     }
-    for (let flower = 0; flower < (near ? 46 : 9); flower += 1) {
+    for (let flower = 0; flower < 46; flower += 1) {
       const rise = random();
       const turn = random() * Math.PI * 2;
       const out = new Vector3(Math.cos(turn), 0.25, Math.sin(turn)).normalize();
       const at = base.clone().addScaledVector(UP, rise * 0.42).addScaledVector(out, 0.085 * (1 - rise * 0.8));
-      leafage.add(at, UP.clone().addScaledVector(out, 0.5), out, out, near ? 0.12 : 0.24, cream.clone().lerp(new Color("#e98f86"), random() * 0.3), leafShapes.simple);
+      flowers.add(flower % 5 === 0, at, UP.clone().addScaledVector(out, 0.5), out, out, 0.12, cream.clone().lerp(new Color("#e98f86"), random() * 0.3));
     }
   }
-  return finish([...pieces, leafage.geometry()]);
+  return finish([...pieces, ...leafage.geometries(), ...(candles > 0 ? flowers.geometries() : [])]);
 }
 
 export type Conifer = {
@@ -270,7 +316,7 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
   const trunkPoints = [0, 0.3, 0.6, 1].map((share) => new Vector3(Math.sin(share * 5 + seed) * 0.04 * (1 - share), -0.05 + share * height, Math.cos(share * 4 + seed) * 0.03 * (1 - share)));
   const pieces = trunkAndPerch(trunkPoints, thickness, bark, detail, 0.08);
   const [dark, light, tip, coneColor] = [needles.dark, needles.light, needles.tip, cones.color].map((color) => new Color(color));
-  const twigs = foliage();
+  const twigs = crownLeaves(detail, leafShapes.spray, leafShapes.sprig, 1.3);
 
   const core = [crown.base + 0.25, (crown.base + height) / 2, height - 0.25].map((y) => new Vector3(0, y, 0));
   pieces.push(limb(core, (along) => crown.width * 0.17 * (1 - along * 0.9), near ? 10 : 4, near ? 12 : 7, () => dark.clone().multiplyScalar(0.6)));
@@ -293,13 +339,14 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
       if (!inPerchSpace(points[2])) {
         pieces.push(limb(points, (along) => 0.026 * (1 - along * 0.8), near ? 8 : 3, near ? 5 : 3, bark));
       }
-      const pairs = near ? Math.max(4, Math.round(length * 9)) : Math.max(3, Math.round(length * 6));
+      const pairs = Math.max(4, Math.round(length * 9));
       for (let twig = 0; twig <= pairs; twig += 1) {
         const along = 0.16 + (twig / pairs) * 0.84;
         const from = curve.getPoint(along);
+        const isKept = twig % 3 !== 1 || twig === pairs;
         for (const side of twig === pairs ? [0] : [-1, 1]) {
           const tint = random();
-          const reach = (near ? 0.36 : 0.42) * (0.6 + 0.4 * (1 - along)) * (0.4 + Math.min(0.8, length * 0.62)) * (0.85 + random() * 0.3);
+          const reach = 0.36 * (0.6 + 0.4 * (1 - along)) * (0.4 + Math.min(0.8, length * 0.62)) * (0.85 + random() * 0.3);
           const direction = outward.clone().multiplyScalar(0.75).addScaledVector(across, side * 0.9).addScaledVector(UP, -crown.droop * 0.9 - random() * 0.3 + 0.14);
           if (inPerchSpace(from.clone().addScaledVector(direction.clone().normalize(), reach * 0.7))) {
             continue;
@@ -309,12 +356,12 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
           const roll = (side === 0 ? 0.5 : side) * (0.35 + random() * 0.95);
           const facing = UP.clone().addScaledVector(outward, 0.35).normalize().applyAxisAngle(direction.clone().normalize(), roll);
           const color = dark.clone().lerp(light, along * 0.55 + tint * 0.4).lerp(tip, smoothstep(0.7, 1, along) * 0.5).multiplyScalar(0.8 + along * 0.4);
-          twigs.add(from, direction, facing, normal, reach * 1.25, color, near ? leafShapes.spray : leafShapes.sprig);
+          twigs.add(isKept, from, direction, facing, normal, reach * 1.25, color);
           // A smaller twig hangs below every other one and closes the gap to the next level.
           if (side !== 0 && twig % 2 === 0) {
             const hang = outward.clone().multiplyScalar(0.45).addScaledVector(across, side * 0.35).addScaledVector(UP, -0.75).normalize();
             if (!inPerchSpace(from.clone().addScaledVector(hang, reach * 0.7))) {
-              twigs.add(from, hang, outward, normal, reach * 0.95, color.clone().multiplyScalar(0.75), near ? leafShapes.spray : leafShapes.sprig);
+              twigs.add(isKept, from, hang, outward, normal, reach * 0.95, color.clone().multiplyScalar(0.75));
             }
           }
         }
@@ -325,7 +372,7 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
   // The young shoot at the very top.
   for (let shoot = 0; shoot < 5; shoot += 1) {
     const out = new Vector3(Math.cos(shoot * 1.26), 0, Math.sin(shoot * 1.26));
-    twigs.add(new Vector3(0, height - 0.32, 0), UP.clone().addScaledVector(out, 0.12), out, out, 0.5, light, near ? leafShapes.spray : leafShapes.simple);
+    twigs.add(true, new Vector3(0, height - 0.32, 0), UP.clone().addScaledVector(out, 0.12), out, out, 0.5, light);
   }
 
   for (let index = 0; index < cones.count; index += 1) {
@@ -337,5 +384,5 @@ export function conifer({ seed, height, thickness, bark, crown, needles, cones }
       pieces.push(shadeCore(at, new Vector3(0.05, 0.125, 0.05), coneColor, "far"));
     }
   }
-  return finish([...pieces, twigs.geometry()]);
+  return finish([...pieces, ...twigs.geometries()]);
 }

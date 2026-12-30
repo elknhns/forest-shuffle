@@ -3,6 +3,7 @@ import { SimplifyModifier } from "three/examples/jsm/modifiers/SimplifyModifier.
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Detail } from "./catalog";
+import type { LeafMorph } from "./leaf-morph";
 
 /**
  * Sculpts an animal from bones. Each bone is a tapered capsule; neighbouring bones melt
@@ -224,8 +225,21 @@ export function cutAtGround(skin: BufferGeometry): BufferGeometry {
 }
 
 /** Joins separately made pieces into one model. */
-export const finish = (pieces: BufferGeometry[]): BufferGeometry =>
-  mergeGeometries(pieces.map((piece) => (piece.index ? piece : mergeVertices(piece))));
+export function finish(pieces: BufferGeometry[]): BufferGeometry {
+  const indexed = pieces.map((piece) => (piece.index ? piece : mergeVertices(piece)));
+  const result = mergeGeometries(indexed);
+  const morphs: LeafMorph[] = [];
+  let first = 0;
+  for (const piece of indexed) {
+    const morph = piece.userData.morph as LeafMorph | undefined;
+    if (morph) {
+      morphs.push({ ...morph, first });
+    }
+    first += piece.getAttribute("position").count;
+  }
+  result.userData = { morphs };
+  return result;
+}
 
 /** Keeps about this share of the vertices, for models seen from afar. */
 export async function simplified(geometry: BufferGeometry, share: number): Promise<BufferGeometry> {
