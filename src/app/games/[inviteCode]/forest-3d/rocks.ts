@@ -1,4 +1,4 @@
-import { type BufferGeometry, IcosahedronGeometry, InstancedMesh, Color, MeshStandardMaterial, Object3D, Vector3 } from "three";
+import { type BufferGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, Color, MeshStandardMaterial, Object3D, Vector3 } from "three";
 
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -10,6 +10,11 @@ import type { Outline } from "./outline";
 import { photoShader, photosOf } from "./photos";
 import { noiseAt } from "./soil-noise";
 import { snowOn, type Snow } from "./snow";
+
+/** What the cave is made of. */
+export const caveStone = (snow: Snow) => snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide }), snow, "cave");
+/** The flat stones that toads sit on. */
+export const nestStone = (snow: Snow) => snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), snow, "nest");
 
 /** `size` is half of its width. */
 export type Rock = { x: number; z: number; size: number; high: number; turn: number };

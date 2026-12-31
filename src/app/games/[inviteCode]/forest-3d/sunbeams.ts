@@ -72,6 +72,17 @@ function shells(): BufferGeometry {
 type Lit = { position: Vector3; radius: number };
 type Beam = { mesh: Mesh<BufferGeometry, ShaderMaterial>; strength: number };
 
+/** The light of one beam, which is still off. */
+export function beamOn(shape: BufferGeometry): Beam["mesh"] {
+  const uniforms = { uTime: clock, uWide: { value: 1 }, uLean: { value: [0, 0] }, uColor: { value: new Color(WARM) }, uStrength: { value: 0 } };
+  const mesh = new Mesh(shape, new ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending }));
+  mesh.name = "sunbeam";
+  mesh.frustumCulled = false;
+  // After the sky and the mist, which it shines through.
+  mesh.renderOrder = 12;
+  return mesh;
+}
+
 /** The sun breaks through the clouds above an island: whoever is to play, and in the end whoever has won, stands in its light. */
 export function createSunbeams(scene: Scene, litAt: (id: string) => Lit | null) {
   const geometry = shells();
@@ -90,12 +101,7 @@ export function createSunbeams(scene: Scene, litAt: (id: string) => Lit | null) 
     if (known) {
       return known;
     }
-    const uniforms = { uTime: clock, uWide: { value: 1 }, uLean: { value: [0, 0] }, uColor: { value: new Color(WARM) }, uStrength: { value: 0 } };
-    const mesh = new Mesh(geometry, new ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending }));
-    mesh.name = "sunbeam";
-    mesh.frustumCulled = false;
-    // After the sky and the mist, which it shines through.
-    mesh.renderOrder = 12;
+    const mesh = beamOn(geometry);
     scene.add(mesh);
     const beam = { mesh, strength: 0 };
     beams.set(id, beam);
