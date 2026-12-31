@@ -1,3 +1,5 @@
+import { FIRST_ENVIRONMENT, type Environment } from "./engine/environment";
+
 export type ExpansionId = "alpine" | "woodland-edge" | "exploration";
 
 export type RoomSettings = {
@@ -8,6 +10,8 @@ export type RoomSettings = {
   turnSeconds: number | null;
   /** Whether everybody's points are visible during the game. */
   showPoints: boolean;
+  /** Where the forests stand. */
+  environment: Environment;
 };
 
 export const playerCounts = [2, 3, 4, 5] as const;
@@ -23,4 +27,4 @@ export const turnLimits: ReadonlyArray<{ seconds: number | null; label: string }
 ];
 
 /** A new room is open to whoever gets the link; the host changes the rest while waiting. */
-export const defaultSettings: RoomSettings = { maxPlayers: 5, expansions: [], visibility: "private", turnSeconds: null, showPoints: true };
+export const defaultSettings: RoomSettings = { maxPlayers: 5, expansions: [], visibility: "private", turnSeconds: null, showPoints: true, environment: FIRST_ENVIRONMENT };

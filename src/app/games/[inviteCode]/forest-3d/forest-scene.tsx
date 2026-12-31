@@ -7,7 +7,7 @@ import type { CardFace } from "../../../../game/engine/cards";
 import { layoutForest } from "../../../../game/engine/forest-layout";
 import { openSpots, spotsOf } from "../../../../game/engine/forest-spots";
 import type { PlayerView } from "../../../../game/engine/view";
-import { GameCode } from "../biome-context";
+import { Table } from "../biome-context";
 import styles from "../game-table.module.css";
 import { islandOf, MIDDLE } from "./middle";
 import { createForestWorld, type ForestWorld, type Insets, type Pace } from "./world";
@@ -43,7 +43,7 @@ const beforeTheGame = { clearing: [], deckCount: null, open: false };
 
 /** A 3D picture of every player's forest, each on an island of its own; one of them is visited. Loaded on demand, because three.js is large. */
 export default function ForestScene({ players, visitedId, homeId, table = beforeTheGame, turnId = null, winter = 0, insets, onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, worldRef }: ForestSceneProps) {
-  const game = useContext(GameCode);
+  const { game, environment } = useContext(Table);
   const container = useRef<HTMLDivElement>(null);
   const world = useRef<ForestWorld | null>(null);
   const handlers = useRef({ onInspect, onVisit, onTake, onSpot, onReady, onUnavailable, onPace, players });
@@ -75,7 +75,7 @@ export default function ForestScene({ players, visitedId, homeId, table = before
         onReady: () => handlers.current.onReady?.(),
         onPace: (pace) => handlers.current.onPace?.(pace),
         onLost: () => handlers.current.onUnavailable?.()
-      });
+      }, undefined, environment);
       if (worldRef) {
         worldRef.current = world.current;
       }
@@ -91,7 +91,7 @@ export default function ForestScene({ players, visitedId, homeId, table = before
         worldRef.current = null;
       }
     };
-  }, [worldRef]);
+  }, [environment, worldRef]);
 
   useEffect(() => {
     if (insets) {
@@ -111,10 +111,10 @@ export default function ForestScene({ players, visitedId, homeId, table = before
   }, [table]);
 
   useEffect(() => {
-    const forests = players.map(({ name, forest, caveCount, score }, seat) => ({ id: islandOf(seat), points: score?.total ?? null, name, trees: layoutForest(forest), caveCount, spots: openSpots(spotsOf(forest)) }));
+    const forests = players.map(({ name, forest, caveCount, score }, seat) => ({ id: islandOf(seat), points: score?.total ?? null, name, trees: layoutForest(forest), caveCount, spots: openSpots(spotsOf(forest), environment) }));
     const seatOf = (player: string | null | undefined) => players.findIndex(({ id }) => id === player);
     world.current?.show(forests, visitedId === MIDDLE ? MIDDLE : islandOf(seatOf(visitedId)), islandOf(Math.max(0, seatOf(homeId))), game);
-  }, [game, homeId, players, visitedId]);
+  }, [environment, game, homeId, players, visitedId]);
 
   const turnSeat = players.findIndex(({ id }) => id === turnId);
   useEffect(() => {

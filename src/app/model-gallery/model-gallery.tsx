@@ -6,10 +6,13 @@ import React, { useEffect, useRef, useState } from "react";
 import type { BufferGeometry } from "three";
 
 import { species } from "../../game/engine/cards";
+import type { Environment } from "../../game/engine/environment";
+import { openSpots, spotsOf } from "../../game/engine/forest-spots";
 import type { TreeView } from "../../game/engine/view";
 import { detailedModels, otherModels, type Detail, type ModelName } from "../games/[inviteCode]/forest-3d/detailed/catalog";
 import { loadModel } from "../games/[inviteCode]/forest-3d/model-library";
 import { modelGeometry } from "../games/[inviteCode]/forest-3d/models";
+import { Table } from "../games/[inviteCode]/biome-context";
 import { createContactSheet, createModelStage } from "./model-stage";
 import { forestWith, sampleForest } from "./sample-forest";
 
@@ -28,22 +31,27 @@ async function geometriesOf(id: DetailedSpecies, version: Version): Promise<Buff
   return loaded.filter((geometry) => geometry !== undefined);
 }
 
-/** In the address, `?forest=chaffinch,wood-ant,sapling` picks who lives in the whole forest, and `?players=4` shows more islands. */
-function shownForests() {
+/** In the address, `?forest=chaffinch,wood-ant,sapling` picks who lives in the whole forest, `?players=4&sizes=3,9` shows more of them with so many trees, `?env=meadow` moves them to the meadow, and `?winter=2` lets it snow. */
+function shownForests(): Array<{ id: string; name: string; forest: TreeView[]; caveCount: number }> {
   const query = new URLSearchParams(window.location.search);
   const wanted = query.get("forest")?.split(",");
-  return ["Ana", "Budi", "Citra", "Dewi", "Eko"].slice(0, Number(query.get("players") ?? 1)).map((name) => {
-    const forest = wanted ? forestWith(wanted) : sampleForest();
-    return { id: name, name, forest: forest.map((tree) => ({ ...tree, id: `${name}-${tree.id}` })), caveCount: 5 };
+  const sizes = query.get("sizes")?.split(",").map(Number);
+  return ["Ana", "Budi", "Citra", "Dewi", "Eko"].slice(0, Number(query.get("players") ?? 1)).map((name, seat) => {
+    const forest = (wanted ? forestWith(wanted) : sampleForest()).slice(0, sizes?.[seat % sizes.length]);
+    const spots = forest.reduce<number[]>((taken) => [...taken, openSpots(taken, environmentOf())[0]], []);
+    return { id: name, name, forest: forest.map((tree, index) => ({ ...tree, id: `${name}-${tree.id}`, spot: spots[index] })), caveCount: 5 };
   });
 }
 
 /** The trees that come up one after the other, to watch how they arrive. */
 const latecomers = ["oak", "birch", "silver-fir", "sapling", "horse-chestnut"];
 
+const environmentOf = (): Environment => (new URLSearchParams(window.location.search).get("env") === "meadow" ? "meadow" : "canyon");
+const winterOf = () => Number(new URLSearchParams(window.location.search).get("winter") ?? 0);
+
 function withOneMore(forest: TreeView[]): TreeView[] {
   const next = latecomers[forest.length % latecomers.length];
-  return [...forest, ...forestWith([next]).map((tree) => ({ ...tree, id: `late-${forest.length}` }))];
+  return [...forest, ...forestWith([next]).map((tree) => ({ ...tree, id: `late-${forest.length}`, spot: openSpots(spotsOf(forest), environmentOf())[0] }))];
 }
 
 export function ModelGallery() {
@@ -58,7 +66,9 @@ export function ModelGallery() {
           <Button onClick={() => setForests(null)} variant="default">Back to the models</Button>
           <Button onClick={() => setForests(forests.map((forest) => ({ ...forest, forest: withOneMore(forest.forest) })))} variant="default">Plant a tree</Button>
         </Group>
-        <ForestScene onInspect={() => undefined} onVisit={setVisitedId} players={forests} visitedId={visitedId} />
+        <Table.Provider value={{ game: "", environment: environmentOf() }}>
+          <ForestScene onInspect={() => undefined} onVisit={setVisitedId} players={forests} visitedId={visitedId} winter={winterOf()} />
+        </Table.Provider>
       </main>
     );
   }

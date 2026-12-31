@@ -1,3 +1,4 @@
+import { FIRST_ENVIRONMENT, fromClearing, fromNeighbours, ZONE, type Environment } from "./environment";
 import { seededRandom } from "./random";
 
 /** The spots are the cells of a honeycomb, which tells who stands beside whom. The trees themselves are scattered. */
@@ -26,6 +27,11 @@ const SCATTER_SEED = 3;
 const ROUNDS = 120;
 /** The corner of the first ring that belongs to the cave. */
 const CAVE_CORNER = 5;
+
+/** In the meadow a tree and its dwellers stay this far from the streams, the clearing and the hills behind. */
+const MEADOW_ROOM = { neighbours: 5.6, front: 1.9, back: 2.4 };
+/** How much further back than the first free spot a tree may be planted there. */
+const MEADOW_DEPTH = 7;
 
 type Cell = readonly [column: number, row: number];
 const steps: readonly Cell[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
@@ -152,16 +158,37 @@ function crossingsOf(one: Cell, other: Cell): Array<[string, string]> {
   return pairs;
 }
 
+/** Whether a spot lies on the land that a player has in the meadow. */
+function isInMeadow([x, z]: Place): boolean {
+  const away = fromClearing(x, z);
+  return fromNeighbours(x, z) >= MEADOW_ROOM.neighbours && away >= ZONE.front + MEADOW_ROOM.front && away <= ZONE.back - MEADOW_ROOM.back;
+}
+const meadowSpots = new Set(cells.flatMap((_, spot) => (isInMeadow(places[spot]) ? [spot] : [])));
+
 /**
- * Where the next tree may stand: beside another tree, at most one ring beyond a compact forest, and never so that
- * it encloses bare ground. The first one is the choice of the old spiral.
+ * Where the next tree may stand: beside another tree, and never so that it encloses bare ground. The first one is
+ * the usual choice. In the canyon a forest grows around its first tree, at most one ring beyond a compact one. In
+ * the meadow it begins at the clearing and grows away from it.
  */
-export function openSpots(taken: number[]): number[] {
+export function openSpots(taken: number[], environment: Environment = FIRST_ENVIRONMENT): number[] {
   if (taken.length === 0) {
     return [0];
   }
+  if (environment === "meadow") {
+    const furthest = Math.min(RINGS, Math.max(...taken.map((spot) => ringOf(cells[spot]))) + 1);
+    const away = (spot: number) => fromClearing(...places[spot]);
+    const open = besideForest(taken, furthest).filter((spot) => meadowSpots.has(spot)).sort((a, b) => away(a) - away(b));
+    if (open.length > 0) {
+      return open.filter((spot) => away(spot) <= away(open[0]) + MEADOW_DEPTH);
+    }
+    // No game lasts long enough to fill the land; if one does, its forest goes on like in the canyon.
+  }
+  return besideForest(taken, Math.min(RINGS, ringOf(cells[taken.length]) + 1));
+}
+
+/** The free spots within so many rings that are beside a tree and would not enclose bare ground. */
+function besideForest(taken: number[], furthest: number): number[] {
   const planted = new Set(taken.map((spot) => keyOf(cells[spot])));
-  const furthest = Math.min(RINGS, ringOf(cells[taken.length]) + 1);
   const isFull = (key: string) => key === cave || planted.has(key);
   const near = cells.filter((cell) => ringOf(cell) <= furthest);
 

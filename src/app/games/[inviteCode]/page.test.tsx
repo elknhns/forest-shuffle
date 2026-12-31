@@ -59,7 +59,15 @@ describe("waiting room", () => {
     await waitFor(() => expect(updateSettings).toHaveBeenCalled());
     const [inviteCode, formData] = vi.mocked(updateSettings).mock.calls[0];
     expect(inviteCode).toBe("MOSS42");
-    expect(Object.fromEntries(formData)).toEqual({ visibility: "private", maxPlayers: "5", turnSeconds: "180", showPoints: "shown" });
+    expect(Object.fromEntries(formData)).toEqual({ visibility: "private", maxPlayers: "5", turnSeconds: "180", showPoints: "shown", environment: "canyon" });
+  });
+
+  it("lets the host move the forests to the meadow", async () => {
+    await renderRoom({ userId: "user-1" });
+    expect(choice("Canyon").checked).toBe(true);
+    fireEvent.click(choice("Meadow"));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    expect(vi.mocked(updateSettings).mock.calls[0][1].get("environment")).toBe("meadow");
   });
 
   it("never offers fewer seats than there are players", async () => {

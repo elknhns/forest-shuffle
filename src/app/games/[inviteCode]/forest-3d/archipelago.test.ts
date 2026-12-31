@@ -30,6 +30,18 @@ describe("the archipelago", () => {
     berths.forEach(({ x, z }) => expect(Math.hypot(x, z)).toBeGreaterThan((7 + 12) * WIDEST));
   });
 
+  it("puts everybody at the distance that is asked for", () => {
+    berthsFor([12, 30, 18], 7, 24).forEach(({ x, z }) => expect(Math.hypot(x, z)).toBeCloseTo(24));
+  });
+
+  it("gives players the same colours in the meadow, on other ground", () => {
+    [0, 1, 2, 3, 4].forEach((seat) => {
+      const [canyon, meadow] = [biomeOf(seat, "OAK-123"), biomeOf(seat, "OAK-123", "meadow")];
+      expect(meadow.name).toBe(canyon.name);
+      expect(meadow.soil).not.toEqual(canyon.soil);
+    });
+  });
+
   it("mixes the colours for every game, the same for everybody in it and without purple", () => {
     const seats = [0, 1, 2, 3, 4, 5, 6];
     const orderOf = (game: string) => seats.map((seat) => biomeOf(seat, game).name).join();

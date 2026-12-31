@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { fromClearing, fromNeighbours, type Environment } from "./environment";
 import { layoutForest } from "./forest-layout";
 import { gridPlaceOf, MAX_SPOTS, openSpots, placeOf, SQUEEZE } from "./forest-spots";
 import { seededRandom } from "./testing";
@@ -10,11 +11,11 @@ const slots = { top: [], bottom: [], left: [], right: [] };
 /** The way between two places in the honeycomb, before it was squeezed. */
 const wayBetween = ([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number]) => [(bx - ax) / SQUEEZE.x, (bz - az) / SQUEEZE.z];
 
-function randomForest(seed: number, trees: number): number[] {
+function randomForest(seed: number, trees: number, environment?: Environment): number[] {
   const random = seededRandom(seed);
   const taken: number[] = [];
   for (let planted = 0; planted < trees; planted += 1) {
-    const open = openSpots(taken);
+    const open = openSpots(taken, environment);
     taken.push(open[random(open.length)]);
   }
   return taken;
@@ -75,5 +76,38 @@ describe("spots for trees", () => {
     const mean = apart.reduce((sum, value) => sum + value, 0) / apart.length;
     expect(Math.sqrt(apart.reduce((sum, value) => sum + (value - mean) ** 2, 0) / apart.length)).toBeGreaterThan(5.8 * 0.1);
     expect(near.filter(({ turned }) => turned > 0.12).length).toBeGreaterThan(near.length / 3);
+  });
+});
+
+describe("spots for trees in the meadow", () => {
+  /** A forest whose player always takes the usual spot. */
+  const usual = (trees: number) => range(trees).reduce<number[]>((taken) => [...taken, openSpots(taken, "meadow")[0]], []);
+  const depths = (forest: number[]) => forest.map((spot) => fromClearing(...placeOf(spot)));
+
+  it("begins with the same tree as in the canyon", () => {
+    expect(openSpots([], "meadow")).toEqual([0]);
+  });
+
+  it("fills the land from the clearing towards the back", () => {
+    const depth = depths(usual(30));
+    const mean = (from: number) => depth.slice(from, from + 10).reduce((sum, value) => sum + value, 0) / 10;
+    expect(mean(0)).toBeLessThan(mean(10));
+    expect(mean(10)).toBeLessThan(mean(20));
+    expect(Math.max(...depth.slice(0, 12))).toBeLessThan(33);
+  });
+
+  it("never leaves the player without a choice, and never crosses a stream", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const forest = randomForest(seed, 40, "meadow");
+      expect(new Set(forest).size).toBe(40);
+      for (const spot of forest) {
+        expect(fromNeighbours(...placeOf(spot))).toBeGreaterThan(5);
+      }
+      expect(openSpots(forest, "meadow").length).toBeGreaterThan(0);
+    }
+  });
+
+  it("still has a spot when the whole land is full", () => {
+    expect(openSpots(randomForest(1, 75, "meadow"), "meadow").length).toBeGreaterThan(0);
   });
 });

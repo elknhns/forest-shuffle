@@ -1,5 +1,6 @@
 import { BackSide, Color, FogExp2, Mesh, ShaderMaterial, SphereGeometry, Vector3, Vector4, type Scene } from "three";
 
+import { FIRST_ENVIRONMENT, type Environment } from "../../../../game/engine/environment";
 import "./ground-haze";
 import { clock } from "./moving-material";
 import { mistUniforms } from "./mist";
@@ -21,18 +22,30 @@ const tones = {
   mistWisp: ["#d6c0b0", "#c6d0d0"]
 } as const satisfies Record<string, readonly [dusk: string, winter: string]>;
 type Tone = keyof typeof tones;
-const pairs = Object.entries(tones).map(([name, pair]) => [name as Tone, ...pair.map((shade) => new Color(shade))] as [Tone, Color, Color]);
-const strengths = { sun: [4.6, 1.9], sky: [1.9, 2], glow: [1, 0.15], cover: [0.9, 1] } as const;
+/** Over the meadow the sky is clear and blue, and the light warm like that of an afternoon. */
+const meadowTones: Record<Tone, readonly [clear: string, winter: string]> = {
+  ...tones,
+  horizon: ["#d3dfe0", "#c3cdd3"],
+  zenith: ["#3f7dbd", "#7f97ad"],
+  cloudLit: ["#fff4e2", "#d3dadf"],
+  cloudDark: ["#a9b3c0", "#8d99a6"],
+  sun: ["#ffe9bd", "#dbe5f7"],
+  sky: ["#b9d2ec", "#c9d6e4"],
+  soil: ["#7d7a45", "#8f959b"]
+};
+const pairsOf = (of: Record<Tone, readonly [string, string]>) => Object.entries(of).map(([name, pair]) => [name as Tone, ...pair.map((shade) => new Color(shade))] as [Tone, Color, Color]);
+const pairs: Record<Environment, Array<[Tone, Color, Color]>> = { canyon: pairsOf(tones), meadow: pairsOf(meadowTones) };
+const strengths = { sun: [4.6, 1.9], sky: [1.9, 2], glow: [1, 0.15], cover: { canyon: [0.9, 1], meadow: [0.38, 1] } } as const;
 
 /** The light and the colours of the air, from dusk at 0 to the depth of winter at 1. */
-export function moodAt(gloom: number) {
+export function moodAt(gloom: number, environment: Environment = FIRST_ENVIRONMENT) {
   const at = ([dusk, winter]: readonly [number, number]) => dusk + (winter - dusk) * gloom;
   return {
-    colors: Object.fromEntries(pairs.map(([name, dusk, winter]) => [name, dusk.clone().lerp(winter, gloom)])) as Record<Tone, Color>,
+    colors: Object.fromEntries(pairs[environment].map(([name, dusk, winter]) => [name, dusk.clone().lerp(winter, gloom)])) as Record<Tone, Color>,
     sunStrength: at(strengths.sun),
     skyStrength: at(strengths.sky),
     glow: at(strengths.glow),
-    cover: at(strengths.cover)
+    cover: at(strengths.cover[environment])
   };
 }
 
@@ -85,8 +98,11 @@ void main() {
 }
 `;
 
+/** The air over the meadow is clearer, because no mist rises from it. */
+const CLEARER = 0.62;
+
 /** The sky, and the haze that takes its colour. */
-export function createAir(scene: Scene) {
+export function createAir(scene: Scene, environment: Environment = FIRST_ENVIRONMENT) {
   const uniforms = { uTime: clock, uGlow: { value: 1 }, uCover: { value: 1 }, uGap: { value: new Vector4(0, 1, 0, 0) }, uSun: { value: new Vector3(0, 1, 0) }, uHorizon: { value: new Color() }, uZenith: { value: new Color() }, uCloudLit: { value: new Color() }, uCloudDark: { value: new Color() } };
   const dome = new Mesh(new SphereGeometry(1, 32, 20), new ShaderMaterial({ vertexShader, fragmentShader: soilNoise + fragmentShader, uniforms, side: BackSide, depthWrite: false }));
   dome.name = "sky";
@@ -120,7 +136,7 @@ export function createAir(scene: Scene) {
     },
     /** The camera is this far from what it looks at. */
     look(distance: number) {
-      haze.density = hazeFrom(distance);
+      haze.density = hazeFrom(distance) * (environment === "meadow" ? CLEARER : 1);
     },
     dispose() {
       dome.geometry.dispose();

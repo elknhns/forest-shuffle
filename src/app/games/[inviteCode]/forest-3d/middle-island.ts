@@ -1,5 +1,6 @@
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D, type Raycaster, type Scene } from "three";
 
+import { FIRST_ENVIRONMENT, type Environment } from "../../../../game/engine/environment";
 import type { Biome } from "./biomes";
 import { CARD, createCard, createRim } from "./card-picture";
 import { fadeTo } from "./fade";
@@ -12,7 +13,7 @@ import { outlineOf } from "./outline";
 import type { Snow } from "./snow";
 
 export const MIDDLE_RADIUS = 7;
-const OUTLINE_SEAT = 7;
+export const middleOutline = outlineOf(7);
 const FULL_DECK = 160;
 const DECK_HEIGHT = 1.1;
 /** Cards lean back like on a stand, so they can be read from the front. */
@@ -39,6 +40,9 @@ const stone: Biome = {
   pebbles: ["#cfcbbd", "#726e63"]
 };
 
+/** In the meadow it is a sandy hill. */
+const sand: Biome = { ...stone, soil: { earth: "#a38d5c", dry: "#c4ad78", damp: "#847548", crack: "#7d6c40" } };
+
 /** Where every card of the clearing lies, seen from the front. */
 function placesFor(count: number): Vector3[] {
   const rows = Math.ceil(count / COLUMNS);
@@ -49,10 +53,10 @@ function placesFor(count: number): Vector3[] {
 }
 
 /** The deck and the clearing on a small island between all players. */
-export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => void) {
+export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => void, environment: Environment = FIRST_ENVIRONMENT) {
   const group = new Group();
   group.name = MIDDLE;
-  const ground = createGround(group, stone, outlineOf(OUTLINE_SEAT), { snow, spring: { value: 0 } });
+  const ground = createGround(group, environment === "meadow" ? sand : stone, middleOutline, { snow, spring: { value: 0 } }, null, environment === "canyon");
   ground.resize(MIDDLE_RADIUS);
   ground.paint([]);
   /** Everything that lies on the ground. */

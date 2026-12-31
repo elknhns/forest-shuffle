@@ -1,4 +1,6 @@
+import { FIRST_ENVIRONMENT, type Environment } from "../../../../game/engine/environment";
 import { seededRandom } from "../../../../game/engine/random";
+import { onMeadow } from "./meadow-tones";
 
 /** What tells one player's island from another's. Models keep their own colours, so a birch is a birch everywhere. */
 export type Biome = {
@@ -90,7 +92,8 @@ function orderOf(game: string): Biome[] {
 }
 
 /** By seat, so everyone at the table sees the same player in the same colours. `game` is the code of the room. */
-export function biomeOf(seat: number, game = ""): Biome {
+export function biomeOf(seat: number, game = "", environment: Environment = FIRST_ENVIRONMENT): Biome {
   const order = orderOf(game);
-  return order[seat % order.length];
+  const biome = order[seat % order.length];
+  return environment === "meadow" ? onMeadow(biome) : biome;
 }

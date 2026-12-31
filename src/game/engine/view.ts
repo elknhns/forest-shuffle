@@ -1,5 +1,6 @@
 import { scorePlayers, type ScoreGroup } from "./scoring";
 import type { ForestTree, GameState, LogEntry } from "./state";
+import { FIRST_ENVIRONMENT, type Environment } from "./environment";
 import type { Tag } from "./cards";
 import { viewEvents, type EventView } from "./events";
 
@@ -25,6 +26,7 @@ export type PendingDecision =
 export type GameView = {
   version: number;
   status: GameState["status"];
+  environment: Environment;
   turn: number;
   viewerId: string | null;
   currentPlayerId: string;
@@ -54,6 +56,7 @@ export function viewGame(state: GameState, viewerId: string | null, { turnSecond
   return {
     version: state.version,
     status: state.status,
+    environment: state.environment ?? FIRST_ENVIRONMENT,
     turn: state.turn,
     viewerId,
     currentPlayerId: state.players[state.currentPlayer].id,
