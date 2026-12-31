@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { existsSync } from "node:fs";
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -98,6 +99,13 @@ describe("waiting room", () => {
     expect(screen.getByRole("heading", { name: "Expansions Coming soon" })).toBeTruthy();
     expect(["Alpine", "Woodland Edge", "Exploration"].every((name) => screen.getByText(name))).toBe(true);
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("shows the cover of the real box for every expansion", async () => {
+    await renderRoom({ userId: "user-1" });
+    const covers = ["Alpine", "Woodland Edge", "Exploration"].map((name) => screen.getByText(name).parentElement?.querySelector("img")?.getAttribute("src"));
+    expect(covers).toEqual(["/assets/boxes/alpine.jpg", "/assets/boxes/woodland-edge.jpg", "/assets/boxes/exploration.jpg"]);
+    expect(covers.every((cover) => existsSync(`public${cover}`))).toBe(true);
   });
 
   it("starts only when everybody is ready, and lets anybody be the last", async () => {
