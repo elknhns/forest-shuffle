@@ -443,7 +443,8 @@ describe("game table", () => {
     const fox = { species: "red-fox", symbol: "oak", image: "/fox.jpg" } as const;
     act(() => scene.current.onInspect?.(fox));
     const card = screen.getByRole("complementary", { name: "Red Fox" });
-    expect(within(card).getByRole("img").getAttribute("src")).toBe("/fox.jpg");
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("/fox.jpg");
+    expect(within(card).getAllByRole("paragraph").map(({ textContent }) => textContent)).toEqual(["Costs 2 cards", "2 points per European Hare", "Draw 1 card per European Hare"]);
     // Nothing covers the forest, so the camera can stay with the fox.
     expect(screen.queryByRole("dialog")).toBeNull();
     click("Back to the forest");
@@ -861,10 +862,48 @@ describe("game table", () => {
     });
   });
 
+  it("shows the details of any card, also while nobody can play", async () => {
+    const pick = cardPicker();
+    const [oak, birch] = [pick.tree("oak"), pick.tree("birch")];
+    show(viewGame({ ...testGame({ clearing: [birch], currentPlayer: 1 }, [oak]) }, "ana"));
+    fireEvent.contextMenu(button("Oak"));
+    expect(within(await screen.findByRole("dialog", { name: "Card details" })).getByText("Costs 2 cards")).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /^Deck and clearing/ }));
+    fireEvent.contextMenu(button("Take Birch from the clearing"));
+    expect(await screen.findByText("Free to play")).toBeTruthy();
+  });
+
+  it("reads a card that is held, without choosing it, and not one that is pulled", () => {
+    vi.useFakeTimers();
+    const onRead = vi.fn();
+    const onSelect = vi.fn();
+    const oak = cardPicker().tree("oak");
+    render(<Hand cards={[oak]} enabled laidOut={[]} loose={false} onDrag={vi.fn()} onRead={onRead} onSelect={onSelect} roleOf={() => null} />);
+    const touch = (type: string, x: number) => fireEvent(button("Oak"), Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10 }), { pointerType: "touch", pointerId: 1 }));
+    touch("pointerdown", 10);
+    touch("pointermove", 40);
+    act(() => void vi.advanceTimersByTime(600));
+    expect(onRead).not.toHaveBeenCalled();
+    touch("pointerup", 40);
+
+    touch("pointerdown", 10);
+    act(() => void vi.advanceTimersByTime(600));
+    expect(onRead).toHaveBeenCalledWith(oak);
+    touch("pointerup", 10);
+    fireEvent.click(button("Oak"));
+    expect(onSelect).not.toHaveBeenCalled();
+    touch("pointerdown", 10);
+    touch("pointerup", 10);
+    fireEvent.click(button("Oak"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("brings a new card into view, because the hand may be wider than a phone", () => {
     const pick = cardPicker();
     const [oak, birch] = [pick.tree("oak"), pick.tree("birch")];
-    const props = { laidOut: [], roleOf: () => null, enabled: true, loose: true, onSelect: vi.fn(), onDrag: vi.fn() };
+    const props = { laidOut: [], roleOf: () => null, enabled: true, loose: true, onSelect: vi.fn(), onDrag: vi.fn(), onRead: vi.fn() };
     const scroll = vi.mocked(Element.prototype.scrollIntoView);
     const { rerender } = render(<Hand cards={[oak]} {...props} />);
     rerender(<Hand cards={[oak]} {...props} enabled={false} />);

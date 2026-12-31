@@ -1,0 +1,13 @@
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.words, .count { position: fixed; z-index: 6; right: 0; left: 0; margin: 0; text-align: center; pointer-events: none; }
+.words { top: 24%; color: var(--white); font-size: clamp(3rem, 11vmin, 5.4rem); text-shadow: 0 0 26px rgb(23 48 44 / .75), 0 0 8px rgb(23 48 44 / .8), 0 0 2px rgb(23 48 44); }
+/* Seen through, because the card that is being played lies below it. */
+.count { top: 50%; color: var(--white); font-size: clamp(7rem, 34vmin, 17rem); line-height: 1; opacity: .62; text-shadow: 0 0 26px rgb(23 48 44 / .75), 0 0 8px rgb(23 48 44 / .8), 0 0 2px rgb(23 48 44); transform: translateY(-56%); animation: beat 1s ease-out both; }
+.count[data-last="true"] { color: var(--sun-light); opacity: .9; animation-name: strike; }
+.count[data-over="true"] { top: 38%; font-size: clamp(3.4rem, 14vmin, 7rem); animation: over .4s ease-out both; }
+@keyframes over { from { opacity: 0; scale: 1.4; } to { opacity: 1; } }
+@keyframes beat { 0% { opacity: 0; scale: 1.35; } 16% { opacity: .85; scale: 1; } 70% { opacity: .7; } 100% { opacity: .25; } }
+@keyframes strike { 0% { opacity: 0; scale: 1.6; } 14% { opacity: .95; scale: 1; } 75% { opacity: .85; } 100% { opacity: .45; } }
+.glow { position: fixed; z-index: 5; inset: 0; box-shadow: inset 0 0 90px 12px rgb(214 92 32 / .6); pointer-events: none; animation: glow 1s ease-out both; }
+.glow[data-last="true"] { box-shadow: inset 0 0 130px 26px rgb(196 52 22 / .75); }
+@keyframes glow { from { opacity: 1; } to { opacity: .3; } }

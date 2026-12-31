@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { applyAction, createGame } from "./engine/engine";
 import { cardPicker, seededRandom, testGame } from "./engine/testing";
-import { isBotReady, moveOfBot, sceneSeconds, secondsForTurn } from "./match-store";
+import { isBotReady, isEverybodyReady, moveOfBot, sceneSeconds, secondsForTurn } from "./match-store";
 
 describe("the clock of a turn", () => {
   const limited = { limit: 60, left: 12, active: true, scenes: 0 };
@@ -63,5 +63,15 @@ describe("the turn of a bot", () => {
     expect(passed.state.currentPlayer).toBe(1);
     expect(complaint).toHaveBeenCalled();
     complaint.mockRestore();
+  });
+});
+
+describe("the start of a game", () => {
+  const [ready, waiting, bot] = [{ is_bot: false, is_ready: true }, { is_bot: false, is_ready: false }, { is_bot: true, is_ready: false }];
+  it("needs two players, all of them ready, and never waits for a bot", () => {
+    expect(isEverybodyReady([ready])).toBe(false);
+    expect(isEverybodyReady([ready, waiting])).toBe(false);
+    expect(isEverybodyReady([ready, bot])).toBe(true);
+    expect(isEverybodyReady([ready, ready, bot])).toBe(true);
   });
 });

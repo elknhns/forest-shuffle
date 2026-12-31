@@ -33,7 +33,8 @@ export interface MatchStore {
   find(inviteCode: string, userId: string | null): Promise<Match | null>;
   /** Tables the player still has something to do at, so they can return without the link. */
   listUnfinished(userId: string): Promise<PlayerTable[]>;
-  start(inviteCode: string, userId: string): Promise<void>;
+  /** Begins the game of a waiting room once everybody in it is ready; otherwise nothing happens. */
+  startIfReady(inviteCode: string): Promise<void>;
   act(input: { inviteCode: string; userId: string; expectedVersion: number; action: GameAction }): Promise<GameView>;
 }
 
@@ -52,7 +53,7 @@ type GameRow = {
   /** Whether the server has to play this turn. */
   bot_turn: boolean;
 };
-type SeatRow = { id: string; user_id: string | null; display_name: string; is_bot: boolean };
+type SeatRow = { id: string; user_id: string | null; display_name: string; is_bot: boolean; is_ready: boolean };
 
 export class PostgresMatchStore implements MatchStore {
   constructor(private readonly sql: Sql) {}
@@ -136,25 +137,16 @@ export class PostgresMatchStore implements MatchStore {
     }));
   }
 
-  async start(inviteCode: string, userId: string): Promise<void> {
+  async startIfReady(inviteCode: string): Promise<void> {
     await this.sql.begin(async (transaction) => {
+      // Whoever was ready at the same time waits here, and then finds the game already started.
       const game = await lockGame(transaction, inviteCode);
-      if (game.host_user_id !== userId) {
-        throw new RuleError("Only the host can start this game");
-      }
-      if (game.status !== "waiting") {
-        throw new RuleError("This game has already started");
-      }
-      if (parseStoredExpansions(game.expansions).length > 0) {
-        throw new RuleError("Only base-game tables can be played for now");
-      }
-
       const seats = await findSeats(transaction, game.id);
-      const state = createGame(seats.map(({ id, display_name, is_bot }) => ({ id, name: display_name, isBot: is_bot })), randomInt);
-      const host = seats.find(({ user_id }) => user_id === userId);
-      if (!host) {
-        throw new RuleError("The host must have a seat");
+      if (game.status !== "waiting" || parseStoredExpansions(game.expansions).length > 0 || !isEverybodyReady(seats)) {
+        return;
       }
+      const state = createGame(seats.map(({ id, display_name, is_bot }) => ({ id, name: display_name, isBot: is_bot })), randomInt);
+      const host = seats.find(({ user_id }) => user_id === game.host_user_id) ?? seats[0];
       // The initial state makes the later actions replayable.
       await saveGame(transaction, game, host.id, state, "started", state);
     });
@@ -186,6 +178,13 @@ export class PostgresMatchStore implements MatchStore {
       return viewGame(state, seat.id, { turnSecondsLeft: secondsLeft, showPoints: game.show_points });
     });
   }
+}
+
+const FEWEST_PLAYERS = 2;
+
+/** Bots never keep anybody waiting. */
+export function isEverybodyReady(seats: Array<Pick<SeatRow, "is_bot" | "is_ready">>): boolean {
+  return seats.length >= FEWEST_PLAYERS && seats.every(({ is_bot, is_ready }) => is_bot || is_ready);
 }
 
 function isOverdue(game: GameRow): boolean {
@@ -234,7 +233,7 @@ async function lockGame(transaction: TransactionSql, inviteCode: string): Promis
 
 function findSeats(sql: Sql | TransactionSql, gameId: string): Promise<SeatRow[]> {
   return sql<SeatRow[]>`
-    SELECT id, user_id, display_name, is_bot
+    SELECT id, user_id, display_name, is_bot, is_ready
     FROM game_players
     WHERE game_id = ${gameId}
     ORDER BY seat

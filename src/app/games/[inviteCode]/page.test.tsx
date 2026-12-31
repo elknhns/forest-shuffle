@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,28 +9,28 @@ import type { Match } from "../../../game/match-store";
 import { defaultSettings, type RoomSettings } from "../../../game/room";
 import { getMatchStore, getTableStore } from "../../../game/server";
 import type { SeatedPlayer } from "../../../game/table-store";
-import { addBot, removeBot, updateSettings } from "./actions";
+import { addBot, removePlayer, setReady, updateSettings } from "./actions";
 import RoomPage from "./page";
 
 vi.mock("../../../auth/server", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("../../../game/server", () => ({ getMatchStore: vi.fn(), getTableStore: vi.fn() }));
 vi.mock("../actions", () => ({ leaveAccount: vi.fn(), createRoom: vi.fn() }));
-vi.mock("./actions", () => ({ addBot: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), removeBot: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
+vi.mock("./actions", () => ({ addBot: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), playAgain: vi.fn(), removePlayer: vi.fn(), renameGuest: vi.fn(), setReady: vi.fn(), updateSettings: vi.fn() }));
 vi.mock("./forest-3d/forest-scene", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 
 beforeAll(() => {
   // jsdom lays nothing out, so there is nothing to observe.
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-const moss: SeatedPlayer = { userId: "user-1", name: "Moss", avatarCard: "birch", isHost: true, isBot: false };
-const fern: SeatedPlayer = { userId: "user-2", name: "Fern", avatarCard: "oak", isHost: false, isBot: false };
+const moss: SeatedPlayer = { userId: "user-1", name: "Moss", avatarCard: "birch", isHost: true, isBot: false, isReady: false };
+const fern: SeatedPlayer = { userId: "user-2", name: "Fern", avatarCard: "oak", isHost: false, isBot: false, isReady: true };
 
 type Situation = { userId: string | null; isGuest?: boolean; players?: SeatedPlayer[]; settings?: Partial<RoomSettings>; status?: Match["status"] };
 
@@ -41,7 +42,7 @@ async function renderRoom({ userId, isGuest = true, players = [moss, fern], sett
   vi.mocked(getTableStore).mockReturnValue({
     findByInviteCode: vi.fn().mockResolvedValue({ inviteCode: "MOSS42", hostDisplayName: "Moss", players, settings: { ...defaultSettings, ...settings } })
   } as unknown as ReturnType<typeof getTableStore>);
-  render(await RoomPage({ params: Promise.resolve({ inviteCode: "moss42" }) }));
+  render(<MantineProvider>{await RoomPage({ params: Promise.resolve({ inviteCode: "moss42" }) })}</MantineProvider>);
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -52,7 +53,7 @@ describe("waiting room", () => {
     await renderRoom({ userId: "user-1" });
     expect(screen.getByText("MOSS42")).toBeTruthy();
     expect(screen.getAllByText("Open seat")).toHaveLength(3);
-    expect(choice("Invited only").checked).toBe(true);
+    expect(choice("Private").checked).toBe(true);
 
     fireEvent.click(choice("3 minutes"));
     await waitFor(() => expect(updateSettings).toHaveBeenCalled());
@@ -77,19 +78,57 @@ describe("waiting room", () => {
 
     await renderRoom({ userId: "user-1", settings: { expansions: ["alpine"] } });
     expect(button("Turn off the expansions to start").disabled).toBe(true);
-    expect((screen.getByRole("checkbox", { name: "Alpine" }) as HTMLInputElement).disabled).toBe(false);
-    expect((screen.getByRole("checkbox", { name: "Exploration" }) as HTMLInputElement).disabled).toBe(true);
+    // Nothing can be switched on yet, but an older room has to get rid of what is on.
+    expect(screen.queryByRole("button", { name: "Turn off Exploration" })).toBeNull();
+    fireEvent.click(button("Turn off Alpine"));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    expect(vi.mocked(updateSettings).mock.calls[0][1].getAll("expansions")).toEqual([]);
+  });
+
+  it("announces the expansions without offering them", async () => {
+    await renderRoom({ userId: "user-1" });
+    expect(screen.getByRole("heading", { name: "Expansions Coming soon" })).toBeTruthy();
+    expect(["Alpine", "Woodland Edge", "Exploration"].every((name) => screen.getByText(name))).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("starts only when everybody is ready, and lets anybody be the last", async () => {
+    const lark: SeatedPlayer = { ...fern, userId: "user-3", name: "Lark", isReady: false };
+    await renderRoom({ userId: "user-1", players: [moss, fern, lark] });
+    expect(screen.getByText("Waiting for Lark.")).toBeTruthy();
+    fireEvent.click(button("I’m ready"));
+    await waitFor(() => expect(vi.mocked(setReady).mock.calls[0]?.slice(0, 2)).toEqual(["MOSS42", true]));
+    cleanup();
+    await renderRoom({ userId: "user-2", players: [{ ...moss, isReady: true }, { ...fern, isReady: false }] });
+    expect(button("Start with 2 players").disabled).toBe(false);
+  });
+
+  it("keeps whoever has a seat in the room, and shows them the rules there", async () => {
+    await renderRoom({ userId: "user-1" });
+    const banner = screen.getByRole("banner");
+    expect([...banner.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([]);
+    fireEvent.click(button("How to play"));
+    expect(await screen.findByRole("dialog", { name: "How to play" })).toBeTruthy();
+    cleanup();
+    await renderRoom({ userId: null });
+    expect(screen.getByRole("link", { name: "Rooms" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/login?next=%2Fgames%2FMOSS42");
+  });
+
+  it("does not offer to sign in to whoever has an account", async () => {
+    await renderRoom({ userId: "user-1", isGuest: false });
+    expect(screen.queryByRole("link", { name: /Sign in|Create account/ })).toBeNull();
   });
 
   it("lets only the host fill open seats with bots and send them away", async () => {
-    const acorn: SeatedPlayer = { userId: "bot-1", name: "Acorn", avatarCard: "red-fox", isHost: false, isBot: true };
+    const acorn: SeatedPlayer = { userId: "bot-1", name: "Acorn", avatarCard: "red-fox", isHost: false, isBot: true, isReady: true };
     await renderRoom({ userId: "user-1", players: [moss, acorn] });
     expect(button("Start with 2 players").disabled).toBe(false);
     expect(screen.getAllByRole("button", { name: "Add a bot" })).toHaveLength(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Add a bot" })[0]);
     await waitFor(() => expect(vi.mocked(addBot).mock.calls[0]?.[0]).toBe("MOSS42"));
     fireEvent.click(button("Remove Acorn"));
-    await waitFor(() => expect(vi.mocked(removeBot).mock.calls[0]?.slice(0, 2)).toEqual(["MOSS42", "bot-1"]));
+    await waitFor(() => expect(vi.mocked(removePlayer).mock.calls[0]?.slice(0, 2)).toEqual(["MOSS42", "bot-1"]));
     cleanup();
 
     await renderRoom({ userId: "user-2", players: [moss, fern, acorn] });
@@ -99,9 +138,9 @@ describe("waiting room", () => {
 
   it("shows other players the settings but leaves them to the host", async () => {
     await renderRoom({ userId: "user-2" });
-    expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
-    expect(screen.getByText("Waiting for Moss to start the game.")).toBeTruthy();
-    expect(choice("Anyone").disabled).toBe(true);
+    expect(button("Not ready yet")).toBeTruthy();
+    expect(screen.getByText("You are ready. Waiting for Moss.")).toBeTruthy();
+    expect(choice("Public").disabled).toBe(true);
     expect(button("Leave room")).toBeTruthy();
   });
 

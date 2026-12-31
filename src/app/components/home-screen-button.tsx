@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { askToInstall, isInstalled, isTouched } from "./home-screen";
+import { Slide } from "./slide";
 import styles from "./home-screen-button.module.css";
 
 const label = "Save to home screen";
@@ -33,7 +34,7 @@ export function HomeScreenButton({ iconClass }: { /** For a place that only has 
         {iconClass ? null : label}
       </button>
       {explaining ? createPortal(
-        <aside aria-label={label} className={styles.steps}>
+        <Slide as="aside" aria-label={label} className={styles.steps} way="bottom">
           {isApple() ? (
             <ol>
               <li>Open the share menu <ShareIcon />. In some versions it is behind the <b>⋯</b> button.</li>
@@ -46,7 +47,7 @@ export function HomeScreenButton({ iconClass }: { /** For a place that only has 
             </ol>
           )}
           <button className="button" onClick={() => setExplaining(false)} type="button">Got it</button>
-        </aside>,
+        </Slide>,
         document.body
       ) : null}
     </>

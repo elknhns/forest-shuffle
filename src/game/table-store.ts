@@ -24,7 +24,7 @@ export type HostedTable = {
   inviteCode: string;
 };
 
-export type SeatedPlayer = { userId: string; name: string; avatarCard: AvatarCardId; isHost: boolean; isBot: boolean };
+export type SeatedPlayer = { userId: string; name: string; avatarCard: AvatarCardId; isHost: boolean; isBot: boolean; /** Wants the game to start. Bots always do. */ isReady: boolean };
 
 export type TableSummary = {
   inviteCode: string;
@@ -57,7 +57,14 @@ export interface TableStore {
   leave(input: { inviteCode: string; playerId: string }): Promise<void>;
   /** Only the host can give an open seat to a bot, and take it back, until the game starts. */
   addBot(input: { inviteCode: string; hostId: string }): Promise<void>;
-  removeBot(input: { inviteCode: string; hostId: string; botId: string }): Promise<void>;
+  /** Only the host can free a seat of somebody else, a bot or a player who does not come. */
+  removePlayer(input: { inviteCode: string; hostId: string; playerId: string }): Promise<void>;
+  /** Tells everybody in a waiting room whether this player wants the game to start. */
+  setReady(input: { inviteCode: string; playerId: string; ready: boolean }): Promise<void>;
+  /** Leads a player from a finished game to the room in which all of them play again, and makes that room for the first one. Whoever asks is ready. */
+  rematch(input: { inviteCode: string; player: JoiningPlayer }): Promise<HostedTable>;
+  /** The room in which others already wait to play again. */
+  findRematch(inviteCode: string): Promise<TableSummary | null>;
 }
 
 type CreatedTableRow = {
@@ -91,45 +98,33 @@ export class PostgresTableStore implements TableStore {
   constructor(private readonly sql: Sql) {}
 
   async create(input: NewTable): Promise<HostedTable> {
-    for (let attempt = 0; attempt < MAX_INVITE_CODE_ATTEMPTS; attempt += 1) {
-      const inviteCode = createInviteCode();
+    return withInviteCode((inviteCode) =>
+      this.sql.begin(async (transaction) => {
+        const [game] = await transaction<CreatedTableRow[]>`
+          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points)
+          VALUES (
+            ${inviteCode},
+            ${input.host.id},
+            'waiting',
+            ${input.settings.visibility},
+            ${input.settings.maxPlayers},
+            ${transaction.json(input.settings.expansions)},
+            ${input.settings.turnSeconds},
+            ${input.settings.showPoints}
+          )
+          RETURNING invite_code
+        `;
 
-      try {
-        const table = await this.sql.begin(async (transaction) => {
-          const [game] = await transaction<CreatedTableRow[]>`
-            INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points)
-            VALUES (
-              ${inviteCode},
-              ${input.host.id},
-              'waiting',
-              ${input.settings.visibility},
-              ${input.settings.maxPlayers},
-              ${transaction.json(input.settings.expansions)},
-              ${input.settings.turnSeconds},
-              ${input.settings.showPoints}
-            )
-            RETURNING invite_code
-          `;
+        await transaction`
+          INSERT INTO game_players (game_id, user_id, seat, display_name)
+          SELECT id, ${input.host.id}, 0, ${input.host.displayName}
+          FROM games
+          WHERE invite_code = ${game.invite_code}
+        `;
 
-          await transaction`
-            INSERT INTO game_players (game_id, user_id, seat, display_name)
-            SELECT id, ${input.host.id}, 0, ${input.host.displayName}
-            FROM games
-            WHERE invite_code = ${game.invite_code}
-          `;
-
-          return game;
-        });
-
-        return { inviteCode: table.invite_code };
-      } catch (error) {
-        if (!isInviteCodeCollision(error)) {
-          throw error;
-        }
-      }
-    }
-
-    throw new Error("Unable to create a unique table code. Please try again.");
+        return { inviteCode: game.invite_code };
+      })
+    );
   }
 
   async findByInviteCode(inviteCode: string): Promise<TableSummary | null> {
@@ -148,7 +143,8 @@ export class PostgresTableStore implements TableStore {
             'name', game_players.display_name,
             'avatarCard', seated.avatar_card,
             'isHost', seated.id = games.host_user_id,
-            'isBot', game_players.is_bot
+            'isBot', game_players.is_bot,
+            'isReady', game_players.is_bot OR game_players.is_ready
           )
           ORDER BY game_players.seat
         ) AS players
@@ -179,7 +175,8 @@ export class PostgresTableStore implements TableStore {
             'name', game_players.display_name,
             'avatarCard', seated.avatar_card,
             'isHost', seated.id = games.host_user_id,
-            'isBot', game_players.is_bot
+            'isBot', game_players.is_bot,
+            'isReady', game_players.is_bot OR game_players.is_ready
           )
           ORDER BY game_players.seat
         ) AS players,
@@ -245,6 +242,16 @@ export class PostgresTableStore implements TableStore {
 
   async updateSettings({ inviteCode, hostId, settings }: { inviteCode: string; hostId: string; settings: RoomSettings }): Promise<void> {
     const updated = await this.sql`
+      -- Nobody is made to play by rules that they did not agree to.
+      WITH asked_again AS (
+        UPDATE game_players
+        SET is_ready = false
+        FROM games
+        WHERE games.id = game_players.game_id
+          AND games.invite_code = ${inviteCode.toUpperCase()}
+          AND games.host_user_id = ${hostId}
+          AND games.status = 'waiting'
+      )
       UPDATE games
       SET visibility = ${settings.visibility},
           max_players = ${settings.maxPlayers},
@@ -313,18 +320,137 @@ export class PostgresTableStore implements TableStore {
         INSERT INTO game_players (game_id, user_id, seat, display_name, is_bot)
         SELECT ${game.id}, bot.id, ${seated.length}, ${bot.name}, true FROM bot
       `;
+      // A bot is ready at once. The game must not begin before the host has added all of them.
+      await transaction`UPDATE game_players SET is_ready = false WHERE game_id = ${game.id}`;
     });
   }
 
-  async removeBot({ inviteCode, hostId, botId }: { inviteCode: string; hostId: string; botId: string }): Promise<void> {
+  async removePlayer({ inviteCode, hostId, playerId }: { inviteCode: string; hostId: string; playerId: string }): Promise<void> {
+    if (playerId === hostId) {
+      throw new Error("The host closes the room instead");
+    }
     await this.sql.begin(async (transaction) => {
       const game = await lockWaitingRoom(transaction, inviteCode, hostId);
-      const [bot] = await transaction`SELECT 1 FROM game_players WHERE game_id = ${game.id} AND user_id = ${botId} AND is_bot`;
-      if (bot) {
-        await vacateSeat(transaction, game.id, botId);
-        await transaction`DELETE FROM users WHERE id = ${botId}`;
+      const [seat] = await transaction<Array<{ is_bot: boolean }>>`SELECT is_bot FROM game_players WHERE game_id = ${game.id} AND user_id = ${playerId}`;
+      if (seat) {
+        await vacateSeat(transaction, game.id, playerId);
+      }
+      if (seat?.is_bot) {
+        await transaction`DELETE FROM users WHERE id = ${playerId}`;
       }
     });
+  }
+
+  async setReady({ inviteCode, playerId, ready }: { inviteCode: string; playerId: string; ready: boolean }): Promise<void> {
+    await this.sql`
+      UPDATE game_players
+      SET is_ready = ${ready}
+      FROM games
+      WHERE games.id = game_players.game_id
+        AND games.invite_code = ${inviteCode.toUpperCase()}
+        AND games.status = 'waiting'
+        AND game_players.user_id = ${playerId}
+    `;
+  }
+
+  async rematch({ inviteCode, player }: { inviteCode: string; player: JoiningPlayer }): Promise<HostedTable> {
+    return withInviteCode((nextCode) =>
+      this.sql.begin(async (transaction) => {
+        // The finished game is locked, so two players who press at the same time still end up in one room.
+        const [finished] = await transaction<Array<{ id: string }>>`
+          SELECT games.id
+          FROM games
+          INNER JOIN game_players ON game_players.game_id = games.id AND game_players.user_id = ${player.id}
+          WHERE games.invite_code = ${inviteCode.toUpperCase()} AND games.status = 'finished'
+          FOR UPDATE OF games
+        `;
+        if (!finished) {
+          throw new Error("Only the players of a finished game can play it again");
+        }
+        const [waiting] = await transaction<Array<JoinableTableRow>>`
+          SELECT id, invite_code, status, visibility, max_players
+          FROM games
+          WHERE rematch_of = ${finished.id} AND status <> 'abandoned'
+          FOR UPDATE
+        `;
+        if (waiting) {
+          await takeSeatAgain(transaction, waiting, player);
+          return { inviteCode: waiting.invite_code };
+        }
+
+        const [next] = await transaction<Array<{ id: string }>>`
+          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points, rematch_of)
+          SELECT ${nextCode}, ${player.id}, 'waiting', visibility, max_players, expansions, turn_seconds, show_points, id
+          FROM games
+          WHERE id = ${finished.id}
+          RETURNING id
+        `;
+        await transaction`
+          INSERT INTO game_players (game_id, user_id, seat, display_name, is_ready)
+          SELECT ${next.id}, user_id, seat, display_name, user_id = ${player.id}
+          FROM game_players
+          WHERE game_id = ${finished.id} AND NOT is_bot
+        `;
+        // Every bot belongs to one game only, so that it can be removed together with its seat.
+        const bots = await transaction<Array<{ seat: number; display_name: string; avatar_card: AvatarCardId }>>`
+          SELECT game_players.seat, game_players.display_name, users.avatar_card
+          FROM game_players
+          INNER JOIN users ON users.id = game_players.user_id
+          WHERE game_players.game_id = ${finished.id} AND game_players.is_bot
+        `;
+        for (const bot of bots) {
+          await transaction`
+            WITH twin AS (
+              INSERT INTO users (display_name, avatar_card) VALUES (${bot.display_name}, ${bot.avatar_card}) RETURNING id
+            )
+            INSERT INTO game_players (game_id, user_id, seat, display_name, is_bot)
+            SELECT ${next.id}, twin.id, ${bot.seat}, ${bot.display_name}, true FROM twin
+          `;
+        }
+        return { inviteCode: nextCode };
+      })
+    );
+  }
+
+  async findRematch(inviteCode: string): Promise<TableSummary | null> {
+    const [next] = await this.sql<CreatedTableRow[]>`
+      SELECT next.invite_code
+      FROM games AS next
+      INNER JOIN games AS finished ON finished.id = next.rematch_of
+      WHERE finished.invite_code = ${inviteCode.toUpperCase()} AND next.status = 'waiting'
+    `;
+    return next ? this.findByInviteCode(next.invite_code) : null;
+  }
+}
+
+/** Codes are drawn at random, so one may be taken already. */
+async function withInviteCode(make: (inviteCode: string) => Promise<HostedTable>): Promise<HostedTable> {
+  for (let attempt = 0; attempt < MAX_INVITE_CODE_ATTEMPTS; attempt += 1) {
+    try {
+      return await make(createInviteCode());
+    } catch (error) {
+      if (!isInviteCodeCollision(error)) {
+        throw error;
+      }
+    }
+  }
+  throw new Error("Unable to create a unique table code. Please try again.");
+}
+
+/** Everybody has a seat in the next room from the start; only whoever left it needs a new one. */
+async function takeSeatAgain(transaction: TransactionSql, room: JoinableTableRow, player: JoiningPlayer): Promise<void> {
+  if (room.status !== "waiting") {
+    return;
+  }
+  const seated = await transaction`UPDATE game_players SET is_ready = true WHERE game_id = ${room.id} AND user_id = ${player.id}`;
+  if (seated.count === 0) {
+    await transaction`
+      INSERT INTO game_players (game_id, user_id, seat, display_name, is_ready)
+      SELECT ${room.id}, ${player.id}, COUNT(*), ${player.displayName}, true
+      FROM game_players
+      WHERE game_id = ${room.id}
+      HAVING COUNT(*) < ${room.max_players}
+    `;
   }
 }
 

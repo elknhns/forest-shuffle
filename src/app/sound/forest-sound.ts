@@ -9,7 +9,7 @@ import { voices } from "./voices";
 export type Bearing = { pan: number; near: number; /** It is on its wings, or has not arrived yet. */ flies?: boolean };
 /** An animal starts to call in so many seconds, and needs so many for it. */
 export type OnCall = (id: string, startsIn: number, lasts: number) => void;
-export type Cue = "leaves" | "card" | "winter" | "turn" | "gust" | "freeze";
+export type Cue = "leaves" | "card" | "winter" | "turn" | "gust" | "freeze" | "hurry" | "tick" | "last" | "over";
 export type ForestSound = {
   settings(next: SoundSettings): void;
   /** Whoever lives in the forest that the player looks at. */
@@ -118,6 +118,12 @@ export function sing({ context, animals }: Mixer, species: SpeciesId, at: number
   end.onended = () => [end, place, air, side].forEach((node) => node.disconnect());
 }
 
+/** A short knock on a hollow piece of wood. */
+function knock(stage: Stage, pitch: number, loud: number) {
+  tone(stage, { pitch: [[0, pitch], [0.05, pitch * 0.86]], level: [[0, 0], [0.002, loud], [0.09, 0]] });
+  tone(stage, { pitch: [[0, pitch * 2.7], [0.02, pitch * 2.4]], level: [[0, 0], [0.001, loud * 0.4], [0.03, 0]] });
+}
+
 /** `octave` is how many times higher than it is written something rings. */
 export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1, random: () => number = Math.random) {
   const stage: Stage = { context, out: game, at, random };
@@ -157,6 +163,21 @@ export function ring({ context, game }: Mixer, cue: Cue, at: number, octave = 1,
         breath({ ...stage, at: at + when }, { band: [[0, 3200 + random() * 5200], [0.03, 2600 + random() * 1500]], narrow: 5, level: [[0, 0], [0.002, loud], [0.012 + random() * 0.025, 0]] });
       }
       crystals.forEach((pitch, index) => pluck({ ...stage, at: at + 0.25 + index * 0.38 + random() * 0.08 }, pitch, 0.034, 2.2));
+      return;
+    case "hurry":
+      // Three knocks on wood, and the call of one's own turn from above: it is meant for you.
+      [0, 0.14, 0.28].forEach((later) => knock({ ...stage, at: at + later }, 620, 0.2));
+      [call[1], call[0]].forEach((pitch, index) => pluck({ ...stage, at: at + 0.5 + index * 0.2 }, pitch * octave, 0.12 * softer(octave)));
+      return;
+    case "tick":
+      knock(stage, 620, 0.2);
+      return;
+    case "last":
+      knock(stage, 930, 0.3);
+      pluck(stage, call[1] * octave, 0.09 * softer(octave), 0.7);
+      return;
+    case "over":
+      [inD(12), inD(7), inD(0)].forEach((pitch, index) => pluck({ ...stage, at: at + index * 0.13 }, pitch, 0.14, 2.4));
       return;
     case "turn":
       call.forEach((pitch, index) => pluck({ ...stage, at: at + index * 0.2 }, pitch * octave, 0.13 * softer(octave)));

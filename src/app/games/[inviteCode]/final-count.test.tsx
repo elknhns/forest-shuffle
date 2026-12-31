@@ -11,6 +11,7 @@ import type { ForestWorld } from "./forest-3d/world";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/games/MOSS42" }));
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
+vi.mock("./actions", () => ({ playAgain: vi.fn() }));
 
 const world = { lookDown: vi.fn(), letGo: vi.fn(), overview: vi.fn(), bloom: vi.fn(), highlight: vi.fn() };
 const counted = vi.fn();
@@ -95,7 +96,7 @@ describe("FinalCount", () => {
     render(<Count />);
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(table()).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    fireEvent.click(screen.getByRole("button", { name: "Watch the count again" }));
     expect(table()).toBeNull();
     expect(world.bloom).toHaveBeenLastCalledWith(null);
     after(3);

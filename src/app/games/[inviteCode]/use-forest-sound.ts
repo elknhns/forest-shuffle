@@ -78,8 +78,9 @@ export function useForestSound({ world, view, visitedId, watching, turnedWinter,
   const leave = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => leave.current?.(), []);
   useEffect(() => {
-    // Before the game the birds from afar are heard.
+    // Nobody lives on the bare ground of a waiting room, so nobody sings, not even far away.
     if (!players) {
+      leave.current = settle?.([], () => null);
       return;
     }
     const near = players.flatMap((player, seat) => (focus === MIDDLE || player.id === focus ? layoutForest(player.forest).map((tree) => ({ tree, island: islandOf(seat) })) : []));

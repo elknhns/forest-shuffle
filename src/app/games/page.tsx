@@ -54,8 +54,8 @@ export default async function RoomsPage() {
         ) : null}
 
         <section>
-          <h2 className="display">Open to anyone</h2>
-          {others.length === 0 ? <p>Nobody is waiting for players right now. Create a room and choose “Anyone” in its settings to appear here.</p> : null}
+          <h2 className="display">Public rooms</h2>
+          {others.length === 0 ? <p>Nobody is waiting for players right now. Create a room and set it to “Public” to appear here.</p> : null}
           <ul className={styles.rooms}>
             {others.map(({ inviteCode, hostDisplayName, players, settings }) => (
               <li key={inviteCode}>

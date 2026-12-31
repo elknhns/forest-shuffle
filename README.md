@@ -32,7 +32,7 @@ npm install
 npm run dev
 ```
 
-Apply every migration once Postgres is healthy. An existing database needs the ones added since it was set up, at present up to `007`:
+Apply every migration once Postgres is healthy. An existing database needs the ones added since it was set up, at present up to `008`:
 
 ```sh
 for migration in db/migrations/*.sql; do

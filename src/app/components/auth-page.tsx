@@ -1,5 +1,7 @@
+import { redirect } from "next/navigation";
 import React from "react";
 
+import { getCurrentUser } from "../../auth/server";
 import { safeNextPath } from "../../auth/session";
 import { AuthForm } from "./auth-form";
 import styles from "./auth.module.css";
@@ -14,10 +16,14 @@ type AuthPageProps = { mode: "login" | "register"; searchParams: Promise<{ error
 
 export async function AuthPage({ mode, searchParams }: AuthPageProps) {
   const { error, next } = await searchParams;
+  const user = await getCurrentUser();
+  if (user && !user.isGuest) {
+    redirect(safeNextPath(next));
+  }
   const { title, explanation } = texts[mode];
   return (
     <>
-      <SiteHeader user={null} />
+      <SiteHeader user={user} />
       <main className={`page ${styles.page}`}>
         <h1 className="display">{title}</h1>
         <p>{explanation}</p>

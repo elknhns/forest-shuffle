@@ -1,7 +1,8 @@
-import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, type Material, type WebGLProgramParametersWithUniforms } from "three";
+import { DoubleSide, MeshDepthMaterial, Vector4, MeshStandardMaterial, type Material, type WebGLProgramParametersWithUniforms } from "three";
 
 import type { SpeciesId } from "../../../../game/engine/cards";
 import { birdBodies, GROUND, LEVELLING, SHOULDER, type BirdBody } from "./detailed/bird-bodies";
+import { gazeOf, glanceShader } from "./gaze";
 import { leafShader } from "./leaf-texture";
 import { jointsOf, limbUniforms, throatOf, throatShader } from "./limbs";
 import type { Motion, Pose } from "./motion";
@@ -10,6 +11,8 @@ import { snowPaint, snowUniforms, type Snow } from "./snow";
 
 /** Seconds, shared by everything that moves by itself. */
 export const clock = { value: 0 };
+/** What the camera is with, as the camera sees it, and how far around it the leaves in front make room. Nothing makes room for 0. */
+export const parting = { value: new Vector4() };
 
 /**
  * The models have no skeleton. Instead the graphics card bends them: plants by their height, legs below the hip
@@ -60,7 +63,7 @@ void peck(inout vec2 point, inout vec2 facing) {
   point = turned(point, tip);
   facing = turned(facing, strike + tip);
 }
-${limbUniforms}${throatShader}`;
+${limbUniforms}${throatShader}${glanceShader}`;
 /** Light falls on folded wings from another side. */
 const turning = /* glsl */ `
 #include <beginnormal_vertex>
@@ -74,6 +77,10 @@ if (uFold > 0.0) {
 if (uLimber > 0.0) {
   vec3 at = position;
   limber(at, objectNormal);
+}
+if (uGlance != vec2(0.0)) {
+  vec3 at = position;
+  glance(at, objectNormal, position);
 }
 if (uMuzzle.z > 0.0) {
   vec3 at = position;
@@ -181,6 +188,10 @@ const bending = /* glsl */ `
     vec3 unused = vec3(0.0);
     limber(transformed, unused);
   }
+  if (uGlance != vec2(0.0)) {
+    vec3 unused = vec3(0.0);
+    glance(transformed, unused, here);
+  }
   if (uMuzzle.z > 0.0) {
     vec3 unused = vec3(0.0);
     howl(transformed, unused);
@@ -219,6 +230,7 @@ const springUniforms = /* glsl */ `
 uniform float uSpring;
 uniform float uAwake;   // how much of an animal that has just come is still light
 uniform vec2 uLeafy;    // between these heights the leaves of a plant begin
+uniform vec4 uParting;  // the leaves between the camera and this place make room
 varying float vLift;
 varying vec4 vBark;
 varying vec3 vBarkSide;
@@ -264,6 +276,14 @@ gl_FragColor = vec4(outgoingLight, diffuseColor.a);
 /** Real bark, wherever the model says that it is wood, and the veins of its leaves. */
 const barkPaint = /* glsl */ `
 #include <normal_fragment_maps>
+if (uParting.w > 0.0 && vBark.w <= 0.0 && vLift > uLeafy.x) {
+  vec3 seen = -vViewPosition;
+  float share = dot(seen, uParting.xyz) / dot(uParting.xyz, uParting.xyz);
+  float room = uParting.w * mix(0.55, 1.0, share);
+  // Its edge is loose, so it does not look like a hole that was cut.
+  float loose = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (share < 0.96 && length(seen - uParting.xyz * share) < room * mix(0.75, 1.0, loose)) discard;
+}
 {
   vec3 at = vBark.xyz * 0.55;
   vec3 right = dFdx(at);
@@ -323,6 +343,9 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
   const joints = species && jointsOf[species];
   const throat = species && throatOf[species];
   const splay = walking?.legs.splay;
+  const gaze = species && gazeOf[species];
+  /** Whoever has joints turns its head with them. */
+  const nape = joints ? null : gaze?.neck && gaze.head ? [...gaze.neck, ...gaze.head] : gaze && body ? [body.chest[0], body.chest[1], body.chest[0] + body.neck[0], body.chest[1] + body.neck[1]] : null;
   const uniforms = {
     uLimber: { value: joints ? 1 : 0 },
     uGait: { value: [0, 0, 0, 0] },
@@ -334,9 +357,12 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uSplit: { value: joints?.split ?? 0 },
     uSac: { value: joints?.sac ? [...joints.sac, 0] : [0, 0, 0, 0] },
     uThroat: { value: throat ? [...throat.neck, ...throat.head] : [0, 0, 0, 0] },
+    uNape: { value: nape ?? [0, 0, 0, 1] },
+    uGlance: { value: [0, 0] },
     uMuzzle: { value: throat ? [...throat.muzzle, 0] : [0, 0, 0] },
     uSplay: { value: splay ? [splay.from, splay.to, splay.lean, splay.tail] : [0, 0, 0, 0] },
     uTime: clock,
+    uParting: parting,
     uWind: { value: [sway, sway > 0 ? height : 0, phase, Math.min(0.016, sway * 0.15)] },
     uWindTo: { value: [...WIND] },
     uLegs: { value: [walking?.legs.hip ?? 0, 0, 0, walking?.legs.many ? 1 : 0] },
@@ -378,6 +404,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     pose({ stride, strideAt, flap, flapAt, fold, limbs }, spread = false) {
       uniforms.uGait.value = [limbs.press, limbs.stretch, limbs.hind, limbs.front];
       uniforms.uMien.value = [limbs.nod, limbs.look, limbs.ears, limbs.rear];
+      uniforms.uGlance.value = nape && !spread ? [limbs.look, limbs.nod] : [0, 0];
       uniforms.uSac.value[3] = limbs.croak;
       uniforms.uMuzzle.value[2] = throat ? limbs.howl : 0;
       uniforms.uFold.value = body && spread ? fold : 0;

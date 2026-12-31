@@ -43,5 +43,5 @@ export function useTutorial(name: string): Game & { view: GameView } {
     [state]
   );
 
-  return { view, deadline: null, error: null, sending: false, send };
+  return { view, connection: "good", deadline: null, error: null, sending: false, send };
 }

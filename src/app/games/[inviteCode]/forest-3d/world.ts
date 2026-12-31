@@ -26,7 +26,9 @@ import { DEAL, dealtAt, endsGame, landingMs, leavesAt, MOST_CARDS, NEXT_CARD_MS,
 import { createAir, gloomAfter, moodAt } from "./air";
 import { berthsFor, type Berth } from "./archipelago";
 import { biomeOf } from "./biomes";
+import { crownOf, frameOf } from "./framing";
 import { GLIDE_MS, createCameraRig, smooth } from "./camera";
+import { turnAround } from "./sight";
 import { createStacks } from "./cliffs";
 import { createFlakes } from "./flakes";
 import { createFlyingCards, type Place, type Pose, type Step } from "./flying-cards";
@@ -39,7 +41,7 @@ import { islandOf, MIDDLE } from "./middle";
 import { createMiddleIsland, MIDDLE_RADIUS } from "./middle-island";
 import { createPhotos } from "./photos";
 import { createMist } from "./mist";
-import { clock } from "./moving-material";
+import { clock, parting } from "./moving-material";
 import { WIDEST } from "./outline";
 import { createAutoLevel, createPacer } from "./pacer";
 import { createCover, createSeason, snowDepth, type Season } from "./snow";
@@ -57,7 +59,7 @@ const CLOSE = { tree: 17, dweller: 11 };
  * With one animal or tree that the player pressed: how far from an animal, compared with its length, and never nearer or further than this;
  * from which height on a tree is in the picture, with some air around it; how long the camera takes to catch up, and how often it looks for what stands in the way.
  */
-const VISIT = { away: 3.4, least: 1.9, group: 2.8, most: 7.5, trunkFrom: 1.35, air: 1.08, lagMs: 200, clearMs: 200 };
+const VISIT = { away: 2.7, around: 1.35, room: 1.5, least: 1.9, group: 2.8, most: 7.5, filled: 0.95, lagMs: 200, haste: 6, clearMs: 200 };
 /** How much around it has to be in plain sight. */
 const PLAIN = { tree: 2.1, dweller: 1.5 };
 /**
@@ -230,6 +232,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const rig = createCameraRig(camera, controls, { still, onMove: requestRender });
   const middle = showcase ? null : createMiddleIsland(scene, centreSnow.snow, requestRender);
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** How far the middle of what can be seen is from the middle of the picture, in pixels, and where that is going. */
+  const middleAt = new Vector2();
+  let recentring: { from: Vector2; to: Vector2; startedAt: number | null } | null = null;
   let focusId: string | null = null;
   let above = false;
   /** How much of the models can be seen: 1 in the 3D view, 0 behind the cards. */
@@ -254,7 +259,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   /** While points are counted; no sign tells the total before its time. */
   let survey: { islandId: string | null; gains: Record<string, string> | null } | null = null;
   /** The animal or tree that the camera stays with, and the point that it looks at. */
-  let visited: { islandId: string; key: string; at: Vector3; now: number | null; clearedAt: number } | null = null;
+  let visited: { islandId: string; key: string; at: Vector3; now: number | null; clearedAt: number; isMet: boolean } | null = null;
   let stage = 0;
   let blooming: string[] | null = null;
   let frame = 0;
@@ -372,11 +377,23 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     return { fov: (Math.atan(slope) * 360) / Math.PI, aspect: Math.min(free, width) / Math.min(high, height) };
   }
 
+  /** While the camera flies, the middle of the picture moves along with it instead of jumping. */
+  function recentre(now: number) {
+    if (recentring) {
+      recentring.startedAt ??= now;
+      const progress = Math.min(1, (now - recentring.startedAt) / GLIDE_MS);
+      middleAt.lerpVectors(recentring.from, recentring.to, smooth(progress));
+      recentring = progress < 1 ? recentring : null;
+      centre();
+      requestRender();
+    }
+  }
+
   /** Moves the middle of the picture to the middle of what can be seen of it. */
   function centre() {
     const { clientWidth: width, clientHeight: height } = container;
     if (width > 0 && height > 0) {
-      camera.setViewOffset(width, height, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, width, height);
+      camera.setViewOffset(width, height, middleAt.x, middleAt.y, width, height);
     }
     camera.updateProjectionMatrix();
   }
@@ -469,6 +486,9 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   const visitedItem = () => (visited ? berths.get(visited.islandId)?.island.items.get(visited.key) : undefined);
 
   /** The middle of an animal, or of what is to be seen of a tree, and how far away the camera sees all of it. */
+  /** The direction to the camera from whatever it visits. */
+  const viewFrom = () => VIEW_FROM.clone().applyAxisAngle(new Vector3(0, 1, 0), heading());
+
   function aimAt({ mesh, crowd, counted }: Item): { at: Vector3; away: number; reach: number } {
     const { geometry, scale } = mesh;
     if (!geometry.boundingBox) {
@@ -480,20 +500,41 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     const slope = Math.tan((fov * Math.PI) / 360);
     if (counted === "trees") {
       const wide = Math.max(max.x, -min.x, max.z, -min.z) * scale.x;
-      const high = (max.y * scale.y - VISIT.trunkFrom) / 2;
-      at.y += VISIT.trunkFrom + high;
-      return { at, away: Math.max(high / slope, wide / (slope * aspect)) * VISIT.air + wide * 0.6, reach: wide * 0.8 };
+      // Its leaves almost touch the edges of what is free, whatever shape that has. The roots may lie below it.
+      mesh.updateWorldMatrix(true, false);
+      const crown = crownOf(geometry).map((leaf) => mesh.localToWorld(leaf.clone()));
+      return { ...frameOf(crown, viewFrom(), { across: slope * aspect * VISIT.filled, up: slope * VISIT.filled }), reach: wide * 0.8 };
     }
     // Whoever digs is awaited above the ground.
     at.y = Math.max(0.12, at.y + ((min.y + max.y) / 2) * scale.y);
     const long = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) * scale.x;
-    return { at, away: Math.min(VISIT.most, Math.max(crowd ? VISIT.group : VISIT.least, long * VISIT.away)) * Math.max(1, 0.62 / aspect), reach: Math.max(0.5, long * 0.6) };
+    // Without the wings, a bird is as near in flight as on its branch.
+    const body = Math.max(max.x - min.x, max.y - min.y) * scale.x;
+    const near = Math.min(VISIT.most, Math.max(crowd ? VISIT.group : VISIT.least, body * VISIT.away)) * Math.max(1, 0.62 / aspect);
+    // In a low part of the picture it would otherwise be cut off.
+    return { at, away: Math.max(near, (body * VISIT.around) / (2 * slope * Math.min(1, aspect))), reach: Math.max(0.5, long * 0.6) };
+  }
+
+  function approach(item: Item) {
+    const { at, away } = aimAt(item);
+    const from = viewFrom().setLength(away);
+    // Whoever lives in or below a tree is seen from its own side of the trunk.
+    const tree = [...(berths.get(visited?.islandId ?? "")?.island.items.values() ?? [])].find(({ counted, tree }) => counted === "trees" && tree === item.tree);
+    if (tree && tree !== item) {
+      const outwards = at.clone().sub(tree.mesh.getWorldPosition(new Vector3()));
+      from.applyAxisAngle(new Vector3(0, 1, 0), turnAround(from, outwards));
+    }
+    if (visited) {
+      // From here on the camera only follows what moves, and not the change of the picture as well.
+      visited.at = at.clone();
+    }
+    rig.visit({ position: from.add(at), target: at });
   }
 
   function visitItem(islandId: string, item: Item) {
-    const { at, away } = aimAt(item);
-    visited = { islandId, key: item.key, at, now: null, clearedAt: -Infinity };
-    rig.visit({ position: VIEW_FROM.clone().setLength(away).applyAxisAngle(new Vector3(0, 1, 0), heading()).add(at), target: at.clone() });
+    const { at } = aimAt(item);
+    visited = { islandId, key: item.key, at, now: null, clearedAt: -Infinity, isMet: false };
+    approach(item);
     onPick(item.face);
     requestRender();
   }
@@ -518,16 +559,36 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       letGo();
       return;
     }
-    const share = still ? 1 : 1 - Math.exp((visited.now === null ? 0 : visited.now - now) / VISIT.lagMs);
-    const step = aimAt(item).at.sub(visited.at).multiplyScalar(share);
+    const step = aimAt(item).at.sub(visited.at);
+    // Whoever flies off is caught up with sooner.
+    const lag = VISIT.lagMs / (1 + VISIT.haste * step.length());
+    step.multiplyScalar(still ? 1 : 1 - Math.exp((visited.now === null ? 0 : visited.now - now) / lag));
     visited.now = now;
     if (step.length() > 1e-5) {
       visited.at.add(step);
       rig.accompany(step);
     }
+    if (!visited.isMet && rig.done() === 1) {
+      // The camera has arrived, and the animal notices it.
+      visited.isMet = true;
+      berths.get(visited.islandId)?.island.glance(visited.key);
+    }
     if (now - visited.clearedAt > VISIT.clearMs) {
       visited.clearedAt = now;
       clearView();
+    }
+  }
+
+  /** The leaves of the tree that an animal lives in open up before it, as the camera arrives. */
+  function makeRoom() {
+    const item = visitedItem();
+    const seen = visited && item && item.counted !== "trees" ? visited.at : null;
+    if (seen) {
+      camera.updateMatrixWorld();
+      const { x, y, z } = seen.clone().applyMatrix4(camera.matrixWorldInverse);
+      parting.value.set(x, y, z, aimAt(item!).reach * VISIT.room * rig.done());
+    } else {
+      parting.value.w = 0;
     }
   }
 
@@ -546,6 +607,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     drift(now);
     accompany(now);
     travelling = rig.update(now);
+    recentre(now);
     if (travelling) {
       requestRender();
     }
@@ -590,12 +652,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       // Where the camera goes is alive before it arrives, and where it comes from stays so until then.
       moored.near = id === focusId || id === watched || Math.hypot(eye.x, eye.z) < island.radius() + NEARBY || (travelling && moored.near);
       island.update(now, eye, { isNear: moored.near, isSeen: isSeen(id), ahead: ahead && { at: island.group.worldToLocal(ahead.clone()), done: rig.done() } }, picture);
-      island.showTag(camera, !showcase && presence === 1 && (!staged || covered || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
+      island.showTag(camera, !showcase && !visited && presence === 1 && (!staged || covered || staged.event.type === "draw") && !holdsBreath(now) && (survey ? survey.islandId === null : id !== focusId), 0.92 - (2 * insets.top) / Math.max(1, container.clientHeight));
     }
     if (sunlight.update(now, { isSeen, pace: levels[level].shadowMs, travelling, still, presence })) {
       renderer.shadowMap.needsUpdate = true;
     }
     air.look(camera.position.distanceTo(controls.target));
+    makeRoom();
     renderer.render(scene, camera);
     // Whatever else asks for the camera sees it where the rig has put it.
     relax?.();
@@ -1362,8 +1425,21 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     },
     frame(next) {
       insets = next;
+      const to = new Vector2((insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2);
+      if (still || rig.done() === 1) {
+        recentring = null;
+        middleAt.copy(to);
+      } else {
+        recentring = { from: middleAt.clone(), to, startedAt: null };
+      }
       centre();
-      settle();
+      const item = visitedItem();
+      if (item && !staged) {
+        // What was pressed has to fit into the part that is left of the picture.
+        approach(item);
+      } else {
+        settle();
+      }
       hold();
       requestRender();
     },

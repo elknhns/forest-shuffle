@@ -1,6 +1,6 @@
 /* Between the names at the top and the hand at the bottom. Only what can be pressed keeps the pointer from the ground. */
 .stage { position: fixed; z-index: 4; top: calc(var(--cover-top, 60px) + 10px); bottom: calc(var(--cover-bottom, 130px) + 12px); left: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: min(400px, 100vw - 24px); pointer-events: none; transform: translateX(-50%); }
-.stage p { margin: 0; }
+.info p, .zone p { margin: 0; }
 
 /* The card gives way when the screen is low; everything else keeps its size. */
 .card { flex: 0 1 330px; min-height: 96px; aspect-ratio: 300 / 466; perspective: 1000px; }
@@ -9,6 +9,7 @@
 .front, .back { position: absolute; inset: 0; border-radius: 11px; box-shadow: 0 8px 26px rgb(23 48 44 / .5); backface-visibility: hidden; }
 .front > :first-child { border-radius: 11px; }
 .back { width: 100%; height: 100%; object-fit: cover; transform: rotateY(180deg); }
+.read { position: absolute; z-index: 1; top: -13px; right: -13px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 2px solid var(--white); border-radius: 50%; color: var(--white); background: var(--moss-dark); font: 700 1.15rem/1 Georgia, serif; cursor: pointer; pointer-events: auto; }
 .half { position: absolute; padding: 0; border: 0; border-radius: 11px; background: none; cursor: pointer; pointer-events: auto; }
 .half:disabled { cursor: not-allowed; }
 .half[data-side="left"] { inset: 0 50% 0 0; border-radius: 11px 0 0 11px; }

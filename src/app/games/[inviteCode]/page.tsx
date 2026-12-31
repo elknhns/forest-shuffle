@@ -23,14 +23,14 @@ export default async function RoomPage({ params }: RoomPageProps) {
   }
   if (match.view || match.status === "waiting") {
     // The same component for waiting and playing, so the 3D world lives on when the game starts.
-    return <Room header={<SiteHeader user={user} />} key={table.inviteCode} table={table} user={user} view={match.view} />;
+    return <Room header={<SiteHeader room={{ path: `/games/${table.inviteCode}`, isSeated: table.players.some(({ userId }) => userId === user?.id) }} user={user} />} key={table.inviteCode} table={table} user={user} view={match.view} />;
   }
   return (
     <>
       <SiteHeader user={user} />
       <main className="page">
         <h1 className="display">{match.status === "abandoned" ? "This room is closed" : "This game has begun without you"}</h1>
-        <p>{match.status === "abandoned" ? `${table.hostDisplayName} closed it before the game started.` : "Players can only join before the host starts the game."}</p>
+        <p>{match.status === "abandoned" ? `${table.hostDisplayName} closed it before the game started.` : "Players can only join before the game starts."}</p>
         <Link className="button" href="/games">See other rooms</Link>
       </main>
     </>
