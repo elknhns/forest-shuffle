@@ -46,6 +46,8 @@ type GameTableProps = {
   game: Game & { view: GameView };
   visitedId: string;
   onVisit: (id: string) => void;
+  /** Whose turn it is on the table; null for nobody. */
+  turnId: string | null;
   /** What everybody watches at the moment. Nobody can act meanwhile, but whatever was being prepared stays. */
   watching: EventView | null;
   /** From the first scene to the end of the last one, without a break between them. */
@@ -92,7 +94,7 @@ function clearSpots(world: React.RefObject<ForestWorld | null>) {
 }
 
 /** The game on top of the world: everything a player reads and presses. */
-export function GameTable({ game, visitedId, onVisit, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, teaches = false, settings }: GameTableProps) {
+export function GameTable({ game, visitedId, onVisit, turnId, watching, playing, suspense = false, onLeave, still = false, hasPicture, world, scene, onCover, onResults, teaches = false, settings }: GameTableProps) {
   const { view, deadline, error, sending, send } = game;
   const [chosen, setDraft] = useState<Draft | null>(null);
   const [chosenForCave, setCaveCards] = useState<string[]>([]);
@@ -122,6 +124,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
   const starting = view.choosing.length > 0;
   const swapping = view.viewerId !== null && view.choosing.includes(view.viewerId);
   const myTurn = !finished && !starting && view.currentPlayerId === view.viewerId;
+  /** Who is told to be playing: whoever is still watched, although the rules may already wait for the next one. */
+  const holderId = turnId ?? view.currentPlayerId;
   const pending = myTurn ? view.pending : null;
   const busy = sending || watching !== null;
   /** What a tutorial wants now, and while something is watched, what led to it. */
@@ -466,8 +470,8 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
         settings={<SettingsButton onClick={() => { settings.onToggle(!settings.open); setShowingLog(false); }} open={settings.open} />}
         logOpen={showingLog}
         onLog={() => { setShowingLog(!showingLog); settings.onToggle(false); }}
-        lit={visitedId === ownId ? wanted : []} onVisit={onVisit} ref={top} view={view} visitedId={visitedId} />
-      {showingLog ? <LogPanel onClose={() => setShowingLog(false)} view={view} /> : null}
+        lit={visitedId === ownId ? wanted : []} onVisit={onVisit} ref={top} turnId={turnId} view={view} visitedId={visitedId} />
+      {showingLog ? <LogPanel onClose={() => setShowingLog(false)} onInspect={setInspected} view={view} /> : null}
 
       <p aria-live="polite" className={styles.caption} hidden={!watching || watching.type === "winter"}>{watching && watching.type !== "winter" ? describe(watching, view) : null}</p>
 
@@ -547,7 +551,7 @@ export function GameTable({ game, visitedId, onVisit, watching, playing, suspens
             </button>
           ) : null}
           {finished ? null : (
-            <p className={styles.turn}>{swapping ? "Choose your cards" : myTurn ? "Your turn" : `Waiting for ${starting ? view.choosing.map((id) => playerName(view, id)).join(", ") : playerName(view, view.currentPlayerId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
+            <p className={styles.turn}>{swapping ? "Choose your cards" : !starting && holderId === view.viewerId ? "Your turn" : `Waiting for ${starting ? view.choosing.map((id) => playerName(view, id)).join(", ") : playerName(view, holderId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
         {finished ? null : <Hand allowed={onlySome || (teaches && canPlay && !watching) ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}

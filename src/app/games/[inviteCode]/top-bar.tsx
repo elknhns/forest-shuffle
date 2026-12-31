@@ -15,6 +15,8 @@ type TopBarProps = {
   /** A player, or `MIDDLE`. */
   visitedId: string;
   onVisit: (id: string) => void;
+  /** Whose turn it is; null for nobody. While a turn is still being watched, it is not the next one's yet. */
+  turnId: string | null;
   /** Tree symbols that matter for the card that is being played. */
   lit?: TreeSpecies[];
   logOpen: boolean;
@@ -25,7 +27,7 @@ type TopBarProps = {
 };
 
 /** Everybody at the table. Pressing a name brings you to their island. */
-export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, settings, ref }: TopBarProps) {
+export function TopBar({ view, visitedId, turnId, onVisit, lit = [], logOpen, onLog, settings, ref }: TopBarProps) {
   const biomeOf = useBiomes();
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
@@ -34,10 +36,10 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, set
       <nav aria-label="Islands" className={styles.places}>
         {view.players.map((player, seat) => (
           <button
-            aria-label={describe(player, view)}
+            aria-label={describe(player, view, turnId)}
             aria-pressed={player.id === visitedId}
             className={styles.place}
-            data-current={view.status === "active" && player.id === view.currentPlayerId}
+            data-current={player.id === turnId}
             key={player.id}
             onClick={() => onVisit(player.id)}
             style={{ "--island": biomeOf(seat).color } as React.CSSProperties}
@@ -72,8 +74,8 @@ export function TopBar({ view, visitedId, onVisit, lit = [], logOpen, onLog, set
 
 const countOf = (player: PlayerView) => `${player.handCount} in hand, ${player.caveCount} in cave`;
 
-function describe(player: PlayerView, view: GameView): string {
+function describe(player: PlayerView, view: GameView, turnId: string | null): string {
   const points = player.score ? `, ${player.score.total} point${player.score.total === 1 ? "" : "s"}` : "";
-  const current = view.status === "active" && player.id === view.currentPlayerId ? ", playing now" : "";
+  const current = player.id === turnId ? ", playing now" : "";
   return `${player.name}${player.id === view.viewerId ? " (you)" : ""}${points}, ${countOf(player)}${current}`;
 }

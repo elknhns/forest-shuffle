@@ -7,7 +7,7 @@ import { cardPicker, testTree } from "../../../../game/engine/testing";
 import { antAt, flockOf, flutterAt, gnatAt } from "./crowd";
 import { hillHeight } from "./detailed/ant-hill";
 import { leafColors } from "./leaf-colors";
-import { createLitter, piecesOf, throwOf, thrownAt } from "./litter";
+import { createLitter, piecesOf, snowOf, throwOf, thrownAt } from "./litter";
 import { huntAt } from "./motion";
 import { outlineOf } from "./outline";
 import { encircles, sproutsOf } from "./plant-ring";
@@ -97,6 +97,38 @@ describe("the end of the game", () => {
     expect(flowers.length).toBeGreaterThan(150);
     expect(new Set(flowers.map(({ color }) => color)).size).toBeGreaterThan(3);
     flowers.forEach(({ x, z }) => expect(Math.hypot(x - CAVE.position[0], z - CAVE.position[2])).toBeGreaterThan(2));
+  });
+});
+
+describe("the snow that slips off a tree", () => {
+  const [birch, fir, , sapling] = trees;
+
+  it("comes down from its own crown in several small loads", () => {
+    for (const tree of [birch, fir]) {
+      const grains = snowOf(tree);
+      expect(new Set(grains.map(({ phase }) => phase)).size).toBeGreaterThan(4);
+      grains.forEach(({ x, z, from }) => {
+        expect(from).toBeGreaterThan(2.6);
+        expect(Math.hypot(x - tree.position[0], z - tree.position[2])).toBeLessThan(2);
+      });
+    }
+    expect(snowOf(sapling)).toHaveLength(0);
+  });
+
+  it("is only there in winter, when no leaf falls any more", () => {
+    const [parent, snow, leaves] = [new Object3D(), { value: 0 }, { value: 1 }];
+    const litter = createLitter(parent, snow, leaves, false);
+    litter.show([birch], true);
+    const seen = () => {
+      litter.tend(true);
+      return parent.children.filter(({ visible }) => visible).map(({ name }) => name);
+    };
+    expect(seen()).toEqual(["leaves"]);
+    [snow.value, leaves.value] = [0.45, 0.4];
+    expect(seen()).toEqual(["leaves", "snow"]);
+    [snow.value, leaves.value] = [1, 0];
+    expect(seen()).toEqual(["snow"]);
+    litter.dispose();
   });
 });
 

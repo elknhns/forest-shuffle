@@ -6,14 +6,16 @@ import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import { useForestSound } from "./use-forest-sound";
 
-const forest = vi.hoisted(() => ({ cue: vi.fn(), season: vi.fn(), suspense: vi.fn(), greet: vi.fn() }));
+const forest = vi.hoisted(() => ({ cue: vi.fn(), season: vi.fn(), spring: vi.fn(), suspense: vi.fn(), greet: vi.fn() }));
 vi.mock("../../sound/sound-provider", () => ({ useSound: () => ({ forest, settle: () => () => undefined }) }));
 
 const viewIn = (winterCards: number) => ({ players: [], winterCards }) as unknown as GameView;
 const event = (id: number, more: object) => ({ id, version: id, playerId: "ana", ...more }) as EventView;
-const quiet = { world: { current: null }, view: viewIn(0) as GameView | null, visitedId: "ana", watching: null as EventView | null, turnedWinter: null, suspense: false, ownTurn: null, still: false };
+const quiet = { world: { current: null }, view: viewIn(0) as GameView | null, visitedId: "ana", watching: null as EventView | null, turnedWinter: null, suspense: false, ownTurn: null, spring: false, still: false };
+let leave = () => undefined as void;
 const listen = (first: Partial<typeof quiet> = {}) => {
-  const { rerender } = renderHook((props: typeof quiet) => useForestSound(props), { initialProps: { ...quiet, ...first } });
+  const { rerender, unmount } = renderHook((props: typeof quiet) => useForestSound(props), { initialProps: { ...quiet, ...first } });
+  leave = unmount;
   return (next: Partial<typeof quiet>) => rerender({ ...quiet, ...next });
 };
 const cues = () => forest.cue.mock.calls.map(([cue]) => cue);
@@ -59,5 +61,15 @@ describe("what is heard in the game", () => {
     go({ watching: storm, suspense: true });
     go({ watching: storm });
     expect(forest.suspense).toHaveBeenLastCalledWith(false, false);
+  });
+
+  it("lets the strings play from the moment the winner is known until the player leaves the room", () => {
+    const go = listen({ view: viewIn(3) });
+    expect(forest.spring).not.toHaveBeenCalled();
+    go({ view: viewIn(3), spring: true });
+    go({ view: viewIn(3), spring: true, visitedId: "budi" });
+    expect(forest.spring.mock.calls).toEqual([[true]]);
+    leave();
+    expect(forest.spring.mock.calls).toEqual([[true], [false]]);
   });
 });

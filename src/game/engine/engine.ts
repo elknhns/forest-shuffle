@@ -12,6 +12,7 @@ import {
   type GameAction,
   type GamePlayer,
   type GameState,
+  type LoggedCards,
   type PlayAs,
   type Step
 } from "./state";
@@ -19,7 +20,7 @@ import {
 /** Returns an integer from 0 up to, but not including, the limit. */
 export type RandomInt = (limit: number) => number;
 
-const LOG_LENGTH = 80;
+const LOG_LENGTH = 100;
 const removedCards: Record<number, number> = { 2: 30, 3: 20, 4: 10, 5: 0 };
 
 /** Bots never look at a hand without a tree for long: they swap it at once. */
@@ -66,7 +67,7 @@ function redraw(state: GameState, player: GamePlayer): void {
   const old = player.hand;
   player.hand = state.deck.splice(0, STARTING_HAND);
   record(state, { type: "redraw", old, cards: [...player.hand] }, player.id);
-  log(state, "had no tree and drew 6 new cards", player);
+  log(state, "had no tree and drew 6 new cards", { cards: [...player.hand], secret: true }, player);
 }
 
 /** Once, before the first turn. All players without a tree decide at the same time. */
@@ -79,7 +80,7 @@ function chooseHand(state: GameState, playerId: string, swaps: boolean): void {
   if (swaps) {
     redraw(state, player);
   } else {
-    log(state, "kept a hand without a tree", player);
+    log(state, "kept a hand without a tree", {}, player);
   }
 }
 
@@ -177,9 +178,11 @@ function currentPlayer(state: GameState): GamePlayer {
   return state.players[state.currentPlayer];
 }
 
-function log(state: GameState, text: string, { id }: GamePlayer = currentPlayer(state)): void {
-  state.log = [...state.log, { version: state.version, playerId: id, text }].slice(-LOG_LENGTH);
+function log(state: GameState, text: string, shown: LoggedCards = {}, { id }: GamePlayer = currentPlayer(state)): void {
+  state.log = [...state.log, { version: state.version, playerId: id, text, ...shown }].slice(-LOG_LENGTH);
 }
+
+const countOf = (cards: string[]) => `${cards.length} card${cards.length === 1 ? "" : "s"}`;
 
 function removeFrom(cards: string[], cardId: string, message: string): void {
   const index = cards.indexOf(cardId);
@@ -213,7 +216,7 @@ function drawAction(state: GameState, action: Extract<GameAction, { type: "draw"
     removeFrom(state.clearing, cardId, "That card is no longer in the clearing");
     player.hand.push(cardId);
     taken.push({ cardId, from: "clearing" });
-    log(state, `took ${describeCard(cardId)} from the clearing`);
+    log(state, `took ${describeCard(cardId)} from the clearing`, { cards: [cardId] });
   }
   takeFromDeck(state, action.from.length - open.length, "turn", taken);
   if (state.status !== "active") {
@@ -271,7 +274,7 @@ function takeTopCard(state: GameState, turned: Required<Turned>, { slot, turn }:
     }
 
     state.winterCards += 1;
-    log(state, `revealed winter card ${state.winterCards} of 3`);
+    log(state, `revealed winter card ${state.winterCards} of 3`, { cards: [cardId] });
     turned.winters.push({ slot, stage: state.winterCards });
     if (state.winterCards === LAST_WINTER) {
       finishGame(state);
@@ -312,7 +315,7 @@ function takeFromDeck(state: GameState, count: number, cause: DrawCause, taken: 
   }
   storm(state);
   if (drawn > 0) {
-    log(state, `drew ${drawn} card${drawn === 1 ? "" : "s"} from the deck`);
+    log(state, `drew ${drawn} card${drawn === 1 ? "" : "s"} from the deck`, { cards: cards.slice(taken.length).map(({ cardId }) => cardId), secret: true });
   }
 }
 
@@ -379,6 +382,7 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
 
   if (action.payment.length > 0) {
     record(state, { type: "pay", cards: action.payment });
+    log(state, `paid with ${countOf(action.payment)}`, { cards: action.payment });
   }
 
   const isTree = action.as === "tree" || action.as === "sapling";
@@ -408,7 +412,7 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
   }
   const treeId = isTree ? player.forest[player.forest.length - 1].id : (action.treeId ?? "");
   record(state, { type: "plant", cardId: action.cardId, as: action.as, treeId });
-  log(state, sapling ? "planted a sapling" : `played ${definition?.name}${free ? " for free" : ""}`);
+  log(state, sapling ? "planted a sapling" : `played ${definition?.name}${free ? " for free" : ""}`, { cards: [sapling ? null : action.cardId], as: action.as });
 
   const steps: Step[] = isTree ? [{ type: "reveal" }] : [];
   const mushroomDraws = countMushroomDraws(state, action.cardId, action.as);
@@ -451,7 +455,7 @@ function raccoonAction(state: GameState, cardIds: string[]): void {
   }
   if (cardIds.length > 0) {
     record(state, { type: "cave", count: cardIds.length, from: "hand" });
-    log(state, `put ${cardIds.length} card${cardIds.length === 1 ? "" : "s"} in the cave`);
+    log(state, `put ${countOf(cardIds)} in the cave`, { cards: cardIds, secret: true });
   }
   state.steps[0] = { type: "ability", ability: { type: "draw", count: cardIds.length } };
 }
@@ -472,6 +476,7 @@ function resolveSteps(state: GameState): void {
       const cardId = takeTopCard(state, turned, { slot: 0, turn: 0 });
       if (cardId !== null) {
         state.clearing.push(cardId);
+        log(state, `turned over ${describeCard(cardId)} for the clearing`, { cards: [cardId] });
       }
       if (cardId !== null || turned.winters.length > 0) {
         record(state, { type: "reveal", cardId, ...told(turned) });
@@ -504,7 +509,7 @@ function resolveAbility(state: GameState, ability: Ability): Step | null {
       if (state.clearing.length > 0) {
         record(state, { type: "cave", count: state.clearing.length, from: "clearing", cards: state.clearing });
       }
-      log(state, `moved ${state.clearing.length} clearing cards to the cave`);
+      log(state, `moved ${state.clearing.length} clearing cards to the cave`, { cards: state.clearing });
       player.cave.push(...state.clearing);
       state.clearing = [];
       return null;
@@ -522,8 +527,8 @@ function endTurn(state: GameState): void {
   delete state.drawn;
   if (state.clearing.length >= CLEARING_LIMIT) {
     record(state, { type: "clear", cards: state.clearing });
+    log(state, "emptied the clearing", { cards: state.clearing });
     state.clearing = [];
-    log(state, "emptied the clearing");
   }
 
   if (state.extraTurns > 0) {

@@ -29,6 +29,8 @@ const falls: Record<TreeSpecies, Fall> = {
 const LEAVES = { lying: 170, falling: 9 };
 const NEEDLES = { lying: 240, falling: 12 };
 const CONES = { lying: 7, falling: 1 };
+/** In winter small loads of snow slip off the crown instead, and come down as grains. How far they spread, the seconds between two of the same place, and how fast one sinks. */
+const SNOW = { loads: 8, grains: 28, wide: 0.2, round: [7, 15], sinks: [1.5, 2.7] };
 /** Seconds between two falls of the same leaf, and for the fall itself. */
 const [ROUND, FALL] = [[17, 34], 5.2];
 /** Seconds for which a leaf stays in the crown before it lets go. */
@@ -147,6 +149,40 @@ export function piecesOf({ id, face, position: [x, , z] }: PlacedTree, kind: "le
   });
 }
 
+/** The grains of snow that slip off one tree. Here `phase` belongs to the whole load, `sway` is how far a grain drifts, and `tilt` how fast it sinks. */
+export function snowOf({ id, face, position: [x, , z] }: PlacedTree): Piece[] {
+  const fall = face && falls[face.species as TreeSpecies];
+  if (!fall) {
+    return [];
+  }
+  const seed = [...id].reduce((sum, character) => (sum * 31 + character.charCodeAt(0)) % 997, 3) + x;
+  return Array.from({ length: SNOW.loads * SNOW.grains }, (_, index) => {
+    const load = Math.floor(index / SNOW.grains);
+    const [side, out, high, pace, first] = [1, 2, 3, 4, 5].map((salt) => hash(seed + salt * 19, load * 1.7 + salt));
+    const [a, b, c, d] = [1, 2, 3, 4].map((salt) => hash(seed + salt * 23, index * 1.1 + salt));
+    const [around, apart] = [((load + side * 0.7) / SNOW.loads) * Math.PI * 2, Math.sqrt(a) * SNOW.wide];
+    // It slips off the outer twigs, where it can be seen.
+    const away = fall.reach * (0.68 + out * 0.34);
+    const size = 0.009 + c ** 2 * 0.024;
+    return {
+      x: x + Math.cos(around) * away + Math.cos(b * Math.PI * 2) * apart,
+      y: 0.02,
+      z: z + Math.sin(around) * away + Math.sin(b * Math.PI * 2) * apart,
+      width: size,
+      length: size,
+      from: fall.from + 0.1 + high * 0.8 + (d - 0.5) * 0.14,
+      round: SNOW.round[0] + pace * (SNOW.round[1] - SNOW.round[0]),
+      phase: 0.45 + first * 0.5,
+      sway: 0.1 + b * 0.22,
+      // Light snow only loses a few loads.
+      rank: load / SNOW.loads,
+      turn: b * Math.PI * 2,
+      tilt: SNOW.sinks[0] + (c * 0.65 + d * 0.35) * (SNOW.sinks[1] - SNOW.sinks[0]),
+      color: "#ffffff"
+    };
+  });
+}
+
 /** Two halves that are folded a little along the middle. Both sides are lit from above. */
 function leafShape(): BufferGeometry {
   const geometry = new BufferGeometry();
@@ -215,6 +251,29 @@ vLeaf = vec3(position.x, position.z + 0.5, step(0.01, aPlace.w));
 }
 `;
 
+/** A grain is lit like a ball, so its corners do not show. */
+function grainShape(): BufferGeometry {
+  const geometry = new IcosahedronGeometry(1, 0);
+  geometry.setAttribute("normal", geometry.getAttribute("position").clone());
+  return geometry;
+}
+
+const slipping = /* glsl */ `
+#include <begin_vertex>
+{
+  float age = aSince < -1.5 ? -1.0 : aSince < 0.0 ? 1000.0 : mod(uTime - aSince + 5.0, ${CLOCK.toFixed(1)}) - 5.0;
+  float since = fract(uTime / aFall.y + aFall.z) * aFall.y;
+  // The fine ones trail behind the load, because the air holds them back.
+  float time = max(0.0, since - (1.0 - smoothstep(0.009, 0.03, aShape.x)) * 0.25);
+  float height = aFall.x - aShape.w * (time - (1.0 - exp(-3.0 * time)) / 3.0);
+  float shown = smoothstep(0.0, 0.18, time) * smoothstep(-0.05, 0.05, height) * step(aFall.w, uSlips - 0.01);
+  shown *= step(4.0, age - since) * smoothstep(aFall.w * 0.8, aFall.w * 0.8 + 0.2, uShown);
+  transformed *= aShape.x * shown;
+  float spread = 1.0 - exp(-1.2 * time);
+  transformed += vec3(aPlace.x + cos(aShape.z) * aPlace.w * spread + 0.16 * spread, max(aPlace.y, height), aPlace.z + sin(aShape.z) * aPlace.w * spread + 0.07 * spread);
+}
+`;
+
 const veined = /* glsl */ `
 #include <normal_fragment_maps>
 if (vLeaf.z > 0.5) {
@@ -222,7 +281,7 @@ if (vLeaf.z > 0.5) {
 }
 `;
 
-/** The leaves, needles and cones on one island, in two draw calls. `amount` is 1 in autumn and 0 once snow lies on everything. */
+/** The leaves, needles and cones on one island, and the snow that slips off its trees, in three draw calls. `amount` is 1 in autumn and 0 once snow lies on everything. */
 export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: boolean) {
   const present = { value: 1 };
   const material = new MeshStandardMaterial({ roughness: 1 });
@@ -232,10 +291,17 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
     shader.fragmentShader = `uniform float uPhotos;\nvarying vec3 vLeaf;\n${leafShader}\n${shader.fragmentShader.replace("#include <normal_fragment_maps>", veined)}`;
   };
   snowOn(material, snow, "litter");
-  const cone = new IcosahedronGeometry(1, 0);
+  // A little light of its own, because snow is never quite dark in the shade of a tree.
+  const powder = new MeshStandardMaterial({ roughness: 1, emissive: "#c3d0de", emissiveIntensity: 0.5 });
+  powder.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uTime: clock, uSlips: snow, uShown: present });
+    shader.vertexShader = `uniform float uSlips;\n${head}${shader.vertexShader.replace("#include <begin_vertex>", slipping)}`;
+  };
+  powder.customProgramCacheKey = () => "powder";
   const kinds = [
-    { kind: "leaves" as const, shape: leafShape() },
-    { kind: "cones" as const, shape: cone }
+    { kind: "leaves" as const, shape: leafShape(), material },
+    { kind: "cones" as const, shape: new IcosahedronGeometry(1, 0), material },
+    { kind: "snow" as const, shape: grainShape(), material: powder }
   ];
   /** When each tree came up, in seconds. */
   const since = new Map<string, number>();
@@ -280,8 +346,8 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
       }
       isFirst = false;
       clear();
-      meshes = kinds.flatMap(({ kind, shape }) => {
-        const pieces = trees.flatMap((tree) => [...piecesOf(tree, kind), ...(kind === "leaves" && isNew(tree.id) ? throwOf(tree) : [])].map((piece) => ({ ...piece, tree: tree.id })));
+      meshes = kinds.flatMap(({ kind, shape, material: dress }) => {
+        const pieces = trees.flatMap((tree) => [...(kind === "snow" ? snowOf(tree) : piecesOf(tree, kind)), ...(kind === "leaves" && isNew(tree.id) ? throwOf(tree) : [])].map((piece) => ({ ...piece, tree: tree.id })));
         if (pieces.length === 0) {
           return [];
         }
@@ -292,7 +358,7 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
         attribute("aShape", 4, ({ width, length, turn, tilt }) => [width, length, turn, tilt]);
         attribute("aThrow", 4, ({ thrown }) => (thrown ? [thrown.x, thrown.y, thrown.z, thrown.lands] : [0, 0, 0, 0]));
         attribute("aSince", 1, ({ tree }) => [since.get(tree)!]);
-        const mesh = new InstancedMesh(geometry, material, pieces.length);
+        const mesh = new InstancedMesh(geometry, dress, pieces.length);
         mesh.instanceMatrix.array.fill(0);
         const color = new Color();
         pieces.forEach((piece, index) => {
@@ -328,7 +394,7 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
       }
       // A tree throws its leaves in winter, too.
       const isThrowing = [...since.values()].some((at) => at >= 0);
-      meshes.forEach((mesh) => (mesh.visible = tended && (amount.value > 0 || isThrowing)));
+      meshes.forEach((mesh) => (mesh.visible = tended && (mesh.name === "snow" ? snow.value > 0 && !still : amount.value > 0 || isThrowing)));
     },
     /** Leaves go along with the tree that they belong to, from 1 to 0. */
     fade(share: number) {
@@ -338,6 +404,7 @@ export function createLitter(parent: Object3D, snow: Snow, amount: Snow, still: 
       clear();
       kinds.forEach(({ shape }) => shape.dispose());
       material.dispose();
+      powder.dispose();
     }
   };
 }

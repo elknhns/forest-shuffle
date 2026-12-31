@@ -1,11 +1,12 @@
 import type { SpeciesId } from "../../game/engine/cards";
 import { createChorus, type Singer } from "./chorus";
-import { breath, noiseOf, pluck, tone, type Curve, type Stage } from "./instruments";
+import { breath, inD, noiseOf, pluck, tone, type Curve, type Stage } from "./instruments";
 import type { SoundSettings } from "./settings";
+import { createStrings } from "./strings";
 import { voices } from "./voices";
 
 /** Where something is heard: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
-export type Bearing = { pan: number; near: number };
+export type Bearing = { pan: number; near: number; /** It is on its wings, or has not arrived yet. */ flies?: boolean };
 /** An animal starts to call in so many seconds, and needs so many for it. */
 export type OnCall = (id: string, startsIn: number, lasts: number) => void;
 export type Cue = "leaves" | "card" | "winter" | "turn" | "gust" | "freeze";
@@ -15,6 +16,8 @@ export type ForestSound = {
   gather(singers: Singer[]): void;
   /** How many winter cards were turned over. */
   season(winter: number): void;
+  /** The points are counted and everything blooms: strings accompany the music, and it is as mild as before the winter, until it is called with false. */
+  spring(on: boolean): void;
   /** Something happens in the game, `delay` seconds from now. */
   cue(cue: Cue, delay?: number): void;
   /** Everybody holds their breath, until it is called with false. `isRelief`: it was nothing, and the music comes back with a sigh. */
@@ -38,11 +41,8 @@ const HUSHED = 0.16;
 /** No card keeps anybody waiting for longer than this, in seconds. */
 const LONGEST_BREATH = 7;
 
-/** Everything with a pitch belongs to D major, so the music and what rings in the game always go together. */
-const D3 = 146.83;
-const inD = (semitones: number) => D3 * 2 ** (semitones / 12);
 /** Slow notes in any order: D, F sharp, A and B, and the same again higher up. */
-const melody = [0, 4, 7, 9, 12, 16, 19].map(inD);
+export const melody = [0, 4, 7, 9, 12, 16, 19];
 /** "Your turn" goes up from A to D. */
 const call = [19, 24].map(inD);
 /** Winter itself: D, A, F sharp and A, and with the second card the same an octave higher. */
@@ -249,21 +249,43 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
   let wind: ReturnType<typeof createWind> | null = null;
   let singers: Singer[] = [];
   let winter = 0;
+  let isSpring = false;
+  let strings: ReturnType<typeof createStrings> | null = null;
   let hidden = false;
   let nextNote = 0;
   let held: ReturnType<typeof holdBreath> | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   const chorus = createChorus();
 
+  /** How many winter cards can still be felt. */
+  const cold = () => (isSpring ? 0 : winter);
+
+  function rejoice() {
+    if (mixer && isSpring && settings.music) {
+      if (!strings) {
+        strings = createStrings(mixer.context, mixer.music);
+        // Both begin at once, and do not wait for the melody to have rested.
+        nextNote = Math.min(nextNote, mixer.context.currentTime + 0.2);
+      }
+    } else {
+      strings?.end();
+      strings = null;
+    }
+  }
+
   function tick() {
     if (!mixer || mixer.context.state !== "running") {
       return;
     }
     const until = mixer.context.currentTime + AHEAD;
-    wind?.blow(until, winter);
+    wind?.blow(until, cold());
     for (const { singer, at } of chorus.advance(until)) {
+      const bearing = hear(singer.id);
+      if (bearing.flies && voices[singer.species]!.seated) {
+        continue;
+      }
       const from = Math.max(at, mixer.context.currentTime + 0.02);
-      sing(mixer, singer.species, from, hear(singer.id));
+      sing(mixer, singer.species, from, bearing);
       onCall(singer.id, from - mixer.context.currentTime, voices[singer.species]!.lasts);
     }
     if (settings.music && nextNote < until) {
@@ -271,18 +293,22 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
     }
   }
 
-  /** One to three notes, and then a long rest. */
+  /** One to three notes, and then a long rest. In spring the strings hold a chord below them until the next ones. */
   function play({ context, music }: Mixer) {
-    const octave = octaveOf(winter);
+    const octave = octaveOf(cold());
     let step = Math.floor(Math.random() * melody.length);
-    let at = Math.max(nextNote, context.currentTime + 0.05);
-    const notes = 1 + Math.floor(Math.random() * 3);
-    for (let note = 0; note < notes; note += 1) {
-      pluck({ context, out: music, at, random: Math.random }, melody[step] * octave, (0.075 + Math.random() * 0.035) * softer(octave), 4.5);
+    const from = Math.max(nextNote, context.currentTime + 0.05);
+    let at = from;
+    const notes: number[] = [];
+    const count = 1 + Math.floor(Math.random() * 3);
+    while (notes.length < count) {
+      notes.push(melody[step]);
+      pluck({ context, out: music, at, random: Math.random }, inD(melody[step]) * octave, (0.075 + Math.random() * 0.035) * softer(octave), 4.5);
       step = Math.max(0, Math.min(melody.length - 1, step + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2))));
       at += 0.55 + Math.random() * 0.75;
     }
-    nextNote = at + (4 + Math.random() * 6) * (winter > 0 ? 1.4 : 1);
+    nextNote = at + (4 + Math.random() * 6) * (cold() > 0 ? 1.4 : 1);
+    strings?.accompany(notes, from, nextNote);
   }
 
   /** Falls silent softly, and lets the device rest while nothing is to be heard. */
@@ -311,6 +337,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
   return {
     settings(next) {
       settings = next;
+      rejoice();
       listen();
     },
     gather(next) {
@@ -325,7 +352,12 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
         nextNote = Math.min(nextNote, mixer.context.currentTime + 4);
       }
       winter = next;
-      chorus.quieten(1 + winter * 0.7);
+      chorus.quieten(1 + cold() * 0.7);
+    },
+    spring(on) {
+      isSpring = on;
+      chorus.quieten(1 + cold() * 0.7);
+      rejoice();
     },
     cue(cue, delay = 0) {
       if (mixer?.context.state === "running") {
@@ -365,6 +397,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
       mixer.out.gain.value = 0;
       wind = createWind(mixer);
       nextNote = 2.5;
+      rejoice();
       chorus.gather(singers, context.currentTime);
       listen();
     },
@@ -379,7 +412,7 @@ export function createForestSound(first: SoundSettings, hear: (id: string) => Be
         onHeard(false);
       }
       void mixer?.context.close().catch(() => undefined);
-      [mixer, held] = [null, null];
+      [mixer, held, strings] = [null, null, null];
     }
   };
 }

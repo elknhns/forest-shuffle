@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { species, treeSpecies, type SpeciesId } from "../../../../game/engine/cards";
 import { flying, TREE_SPACING } from "../../../../game/engine/forest-layout";
 import { DEPTH } from "./burrow";
-import { arrivalAt, arrivalTime, HOWL, howlAt, motions, poseAt, type Place, type Pose } from "./motion";
+import { DRUM_SECONDS, knockAt, KNOCKS } from "../../../sound/drum";
+import { arrivalAt, arrivalTime, HOWL, howlAt, motions, PECK, peckAt, poseAt, type Place, type Pose } from "./motion";
 
 const ids = Object.keys(species) as SpeciesId[];
 const STEP = 1 / 30;
@@ -197,6 +198,18 @@ describe("how something new arrives", () => {
       const motion = motions[id];
       expect(swings(id) * (motion.kind === "walk" ? motion.step : 0)).toBeCloseTo(1, 1);
     }
+  });
+
+  it("lets a woodpecker touch the wood with every knock that is heard, and lift its beak in between", () => {
+    expect(peckAt(-PECK.rises)).toEqual({ lean: 0, knock: 0 });
+    for (let knock = 0; knock < KNOCKS; knock += 1) {
+      expect(peckAt(knockAt(knock)).lean).toBeCloseTo(1);
+      expect(peckAt(knockAt(knock)).knock).toBeCloseTo(1);
+      if (knock > 0) {
+        expect(peckAt((knockAt(knock - 1) + knockAt(knock)) / 2).knock).toBeCloseTo(0);
+      }
+    }
+    expect(peckAt(DRUM_SECONDS + PECK.sinks)).toEqual({ lean: 0, knock: 0 });
   });
 
   it("lifts the head before a howl begins, and sinks it when it ends", () => {

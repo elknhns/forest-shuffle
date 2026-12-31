@@ -1,9 +1,8 @@
 import React, { useRef, type CSSProperties } from "react";
 
-import { saplingImage } from "../../../game/engine/cards";
 import type { EventView } from "../../../game/engine/events";
 import { MOST_CARDS, openingsOf, rowsOf, slotsOf, TURN, WINTER, type Opening } from "../../../game/scene-time";
-import { CardArt } from "./card-art";
+import { CardArt, CardBack } from "./card-art";
 import styles from "./game-table.module.css";
 
 /** One place among the shown cards. Null is a card that stays secret. */
@@ -26,11 +25,6 @@ function placesOf(event: EventView): Shown[][] {
     const here = openings.filter((opening) => opening.slot === slot);
     return here.length > 0 ? here.map((opening) => ({ opening, cardId: opening.winter === null ? cardIn(slot) : `winter-${opening.winter}` })) : [{ cardId: cardIn(slot) }];
   });
-}
-
-function CardBack() {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <span className={styles.art} data-back=""><img alt="" src={saplingImage} /></span>;
 }
 
 /** When a card that is turned over does what; the scene and its animations begin together. */
