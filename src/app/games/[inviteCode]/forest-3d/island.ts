@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Sphere, Vector3, type Camera, type Frustum } from "three";
+import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, Sphere, Vector3, type Camera, type Frustum, type MeshStandardMaterial } from "three";
 
 import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
 import type { Environment } from "../../../../game/engine/environment";
@@ -24,10 +24,10 @@ import { nestShape } from "./nest";
 import { zoneOutline, ZONE_MIDDLE, ZONE_RADIUS } from "./meadow-zone";
 import { outlineOf } from "./outline";
 import { encircles } from "./plant-ring";
-import { createRocks } from "./rocks";
+import { caveStone, createRocks, nestStone } from "./rocks";
 import { createSeasonGround } from "./season-ground";
 import { isInTheWay, saplingShape, treeShape, type Sight } from "./sight";
-import { snowOn, type Season } from "./snow";
+import type { Season } from "./snow";
 import { perchOf, turnOf } from "./tree-turn";
 
 const bats: ReadonlySet<SpeciesId> = new Set(["greater-horseshoe-bat", "brown-long-eared-bat", "barbastelle-bat", "bechsteins-bat"]);
@@ -134,7 +134,9 @@ export type Island = ReturnType<typeof createIsland>;
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
 export function createIsland({ name, biome, seat, season, environment, still, closeUp, onLoaded }: IslandOptions) {
   const group = new Group();
+  // Nothing yet, but with all that a model has, or it would need shaders of its own.
   const waiting = new BufferGeometry();
+  ["position", "normal", "color"].forEach((name) => waiting.setAttribute(name, new Float32BufferAttribute([], 3)));
   const isMeadow = environment === "meadow";
   const outline = isMeadow ? zoneOutline : outlineOf(seat);
   const { snow } = season;
@@ -154,7 +156,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
   bounds.visible = false;
   group.add(banner, tag, bounds);
 
-  const rock = snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide }), snow, "cave");
+  const rock = caveStone(snow);
   const cave = new Mesh(waiting, rock);
   cave.castShadow = true;
   cave.receiveShadow = true;
@@ -166,7 +168,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
   den.position.copy(cave.position);
   den.rotation.copy(cave.rotation);
   group.add(den);
-  const cobble = snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), snow, "nest");
+  const cobble = nestStone(snow);
   let nestStones: BufferGeometry | null = null;
   /** The stones of the toads, by tree. */
   const nests = new Map<string, { mesh: Mesh; since: number | null }>();

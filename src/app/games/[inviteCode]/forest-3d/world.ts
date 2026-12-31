@@ -51,6 +51,7 @@ import { createCover, createSeason, snowDepth, type Season } from "./snow";
 import { createSpotMarks } from "./spot-marks";
 import { createSunbeams } from "./sunbeams";
 import { createSunlight } from "./sunlight";
+import { warmUp } from "./warm-up";
 import { blownAway } from "./wind";
 
 /** Ground around the place of a next tree. */
@@ -272,6 +273,8 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
   let frame = 0;
   let disposed = false;
   let ready = false;
+  /** Shaders for what is still to come, from the first picture on. */
+  let warm: ReturnType<typeof warmUp> | null = null;
   let visible = true;
   const pacer = createPacer();
   const auto = createAutoLevel(coarse ? "medium" : "high");
@@ -670,6 +673,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     air.look(camera.position.distanceTo(controls.target));
     makeRoom();
     renderer.render(scene, camera);
+    prepare();
     // Whatever else asks for the camera sees it where the rig has put it.
     sink?.();
     relax?.();
@@ -682,6 +686,23 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     if (!still && visible && (!above || travelling || fading || sliding || !ready || isUnderWay())) {
       requestRender();
     }
+  }
+
+  /** After the first picture, prepares everything that comes later. A showcase begins with all that it shows. */
+  function prepare() {
+    if (warm || showcase || berths.size === 0) {
+      return;
+    }
+    const fadeAll = (share: number) => {
+      berths.forEach(({ island }) => island.fade(share));
+      middle?.fade(share);
+    };
+    // Whatever fades behind the cards needs other shaders while it does.
+    warm = warmUp(renderer, scene, camera, (compile) => {
+      fadeAll(0.5);
+      compile();
+      fadeAll(presence);
+    });
   }
 
   /** Keeps the camera out of the hills of the meadow. Returns what puts it back. */
@@ -1501,6 +1522,7 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
       planting.clear();
       stacks?.dispose();
       flakes.dispose();
+      warm?.dispose();
       sunlight.dispose();
       renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
       renderer.dispose();

@@ -14,7 +14,7 @@ import { MIDDLE } from "./middle";
 import { createMiddleIsland } from "./middle-island";
 import { createForestWorld, type ForestWorld, type Showcase } from "./world";
 
-const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0, fov: 0 }));
+const drawn = vi.hoisted(() => ({ camera: null as unknown, scene: null as unknown, times: 0, pixels: 0, fov: 0, prepared: [] as unknown[] }));
 
 // jsdom has no WebGL, so only the drawing itself is replaced.
 vi.mock("three", async (importOriginal) => ({
@@ -22,11 +22,16 @@ vi.mock("three", async (importOriginal) => ({
   WebGLRenderer: class {
     domElement = document.createElement("canvas");
     shadowMap = {};
+    info = { programs: [] };
     setPixelRatio(pixels: number) {
       drawn.pixels = pixels;
     }
     setSize() {}
     dispose() {}
+    setRenderTarget() {}
+    compile(root: Object3D) {
+      drawn.prepared.push(root);
+    }
     render(scene: unknown, camera: unknown) {
       Object.assign(drawn, { scene, camera, fov: (camera as PerspectiveCamera).fov, times: drawn.times + 1 });
     }
@@ -83,6 +88,7 @@ beforeEach(() => {
   onTake.mockClear();
   onPace.mockClear();
   localStorage.clear();
+  drawn.prepared = [];
   // Things that jsdom leaves out: drawing text and following a pointer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   Object.assign(HTMLCanvasElement.prototype, { setPointerCapture() {}, releasePointerCapture() {} });
@@ -140,6 +146,28 @@ describe("the forest camera", () => {
     expect(cameraAt()).not.toEqual(whole);
     draw(2000);
     expect(cameraAt()).toEqual(whole);
+  });
+
+  it("prepares the shaders of what is still to come once, and looks as before", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    start();
+    draw(100);
+    show(forest(1), 0, true);
+    draw(3000);
+    vi.advanceTimersByTime(3000);
+    const count = drawn.prepared.length;
+    // The scene as it is, and as it looks while it fades.
+    expect(drawn.prepared.slice(-2)).toEqual([drawn.scene, drawn.scene]);
+    expect(drawn.prepared.indexOf(drawn.scene)).toBe(count - 2);
+    const seen: Material[] = [];
+    (drawn.scene as Scene).getObjectByName("t0")!.parent!.traverse((child) => seen.push(...[(child as Mesh).material ?? []].flat()));
+    expect(seen.filter(({ userData }) => userData.look).length).toBeGreaterThan(2);
+    expect(seen.every(({ userData, opacity }) => !userData.look || opacity === 1)).toBe(true);
+    show(forest(2), 0, false);
+    draw(3000);
+    vi.advanceTimersByTime(3000);
+    expect(drawn.prepared).toHaveLength(count);
+    vi.useRealTimers();
   });
 
   it("reports its first complete picture once", () => {
