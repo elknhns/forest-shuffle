@@ -11,7 +11,7 @@ import { askedCard } from "../../../game/tutorial";
 import type { TableSummary } from "../../../game/table-store";
 import { Slide } from "../../components/slide";
 import { Mist } from "../../components/mist";
-import { GameCode } from "./biome-context";
+import { Table } from "./biome-context";
 import { rememberCount, wasCounted } from "./count-timeline";
 import { FinalCount } from "./final-count";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
@@ -148,16 +148,20 @@ export function World({ table, user, present, game, header, teaches = false }: W
   useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, suspense: mood.suspense, ownTurn: splash?.name === null ? splash.turn : null, spring: isSpring, still });
   const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) && (teaches ? askedCard(view.version) : true) } : undefined), [teaches, view, visited, watching]);
 
+  /** The host may still change it in the waiting room; a new world is made then. */
+  const environment = view?.environment ?? table.settings.environment;
+  const place = useMemo(() => ({ game: table.inviteCode, environment }), [environment, table.inviteCode]);
+
   function openBoards() {
     setShowingBoards(true);
     setVisitedId(ownId ?? null);
   }
 
   return (
-    <GameCode.Provider value={table.inviteCode}>
+    <Table.Provider value={place}>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} turnId={turnId} visitedId={visited} winter={view?.winterCards} worldRef={world} />
+          <ForestScene key={environment} homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} turnId={turnId} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
@@ -186,7 +190,7 @@ export function World({ table, user, present, game, header, teaches = false }: W
       <ConnectionNotice connection={game.connection} sending={game.sending} top={Math.max(insets?.top ?? 0, HEADER)} />
       <WinterOverlay frameRate={graphics?.frameRate} level={pace?.level} stage={watching?.type === "winter" ? watching.stage : mood.winter} still={still} />
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>{teaches ? "Your first trees are waiting" : `Entering ${table.inviteCode}`}</p></Mist>
-    </GameCode.Provider>
+    </Table.Provider>
   );
 }
 

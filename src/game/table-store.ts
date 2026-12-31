@@ -4,6 +4,7 @@ import type { Sql, TransactionSql } from "postgres";
 
 import type { AvatarCardId } from "../avatar/cards";
 import { pickBot } from "./bots";
+import type { Environment } from "./engine/environment";
 import type { ExpansionId, RoomSettings } from "./room";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -79,6 +80,7 @@ type TableSummaryRow = {
   expansions: unknown;
   turn_seconds: number | null;
   show_points: boolean;
+  environment: Environment;
   players: SeatedPlayer[];
 };
 
@@ -101,7 +103,7 @@ export class PostgresTableStore implements TableStore {
     return withInviteCode((inviteCode) =>
       this.sql.begin(async (transaction) => {
         const [game] = await transaction<CreatedTableRow[]>`
-          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points)
+          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points, environment)
           VALUES (
             ${inviteCode},
             ${input.host.id},
@@ -110,7 +112,8 @@ export class PostgresTableStore implements TableStore {
             ${input.settings.maxPlayers},
             ${transaction.json(input.settings.expansions)},
             ${input.settings.turnSeconds},
-            ${input.settings.showPoints}
+            ${input.settings.showPoints},
+            ${input.settings.environment}
           )
           RETURNING invite_code
         `;
@@ -137,6 +140,7 @@ export class PostgresTableStore implements TableStore {
         games.expansions,
         games.turn_seconds,
         games.show_points,
+        games.environment,
         JSON_AGG(
           JSON_BUILD_OBJECT(
             'userId', seated.id,
@@ -169,6 +173,7 @@ export class PostgresTableStore implements TableStore {
         games.expansions,
         games.turn_seconds,
         games.show_points,
+        games.environment,
         JSON_AGG(
           JSON_BUILD_OBJECT(
             'userId', seated.id,
@@ -258,6 +263,7 @@ export class PostgresTableStore implements TableStore {
           expansions = ${this.sql.json(settings.expansions)},
           turn_seconds = ${settings.turnSeconds},
           show_points = ${settings.showPoints},
+          environment = ${settings.environment},
           updated_at = now()
       WHERE invite_code = ${inviteCode.toUpperCase()}
         AND host_user_id = ${hostId}
@@ -379,8 +385,8 @@ export class PostgresTableStore implements TableStore {
         }
 
         const [next] = await transaction<Array<{ id: string }>>`
-          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points, rematch_of)
-          SELECT ${nextCode}, ${player.id}, 'waiting', visibility, max_players, expansions, turn_seconds, show_points, id
+          INSERT INTO games (invite_code, host_user_id, status, visibility, max_players, expansions, turn_seconds, show_points, environment, rematch_of)
+          SELECT ${nextCode}, ${player.id}, 'waiting', visibility, max_players, expansions, turn_seconds, show_points, environment, id
           FROM games
           WHERE id = ${finished.id}
           RETURNING id
@@ -491,7 +497,8 @@ function toSummary(table: TableSummaryRow): TableSummary {
       maxPlayers: table.max_players,
       expansions: parseStoredExpansions(table.expansions),
       turnSeconds: table.turn_seconds,
-      showPoints: table.show_points
+      showPoints: table.show_points,
+      environment: table.environment
     },
     players: table.players
   };

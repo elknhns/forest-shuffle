@@ -27,8 +27,8 @@ const EDGE_ROOM = 0.5;
 
 const spots = Array.from({ length: MAX_SPOTS }, (_, spot) => placeOf(spot));
 
-/** Rocks of all sizes, some with small ones beside them. A larger island only gets more of them, and a new tree only takes some away. */
-export function rocksOn(radius: number, outline: Outline, trees: ReadonlyArray<Pick<PlacedTree, "position">>): Rock[] {
+/** Rocks of all sizes, some with small ones beside them. A larger island only gets more of them, and a new tree only takes some away. Up to `thinsOut` from the first tree there are ever fewer. */
+export function rocksOn(radius: number, outline: Outline, trees: ReadonlyArray<Pick<PlacedTree, "position">>, thinsOut = Infinity): Rock[] {
   const reach = Math.ceil((radius * 1.42) / CELL);
   const isFree = (x: number, z: number, size: number) =>
     Math.hypot(x, z) + size < radius * outline(Math.atan2(z, x)) - EDGE_ROOM &&
@@ -42,7 +42,7 @@ export function rocksOn(radius: number, outline: Outline, trees: ReadonlyArray<P
       const [x, z] = [(column + hash(column, row + 0.3)) * CELL, (row + hash(row, column + 0.7)) * CELL];
       // Most are small, a few are boulders.
       const size = 0.1 + hash(column + 5, row - 3) ** 2.4 * 0.62;
-      if (hash(column - 8, row + 2) > 0.5 || !isFree(x, z, size)) {
+      if (hash(column - 8, row + 2) > 0.5 * Math.max(0, 1 - Math.hypot(x, z) / thinsOut) || !isFree(x, z, size)) {
         continue;
       }
       rocks.push({ x, z, size, high: 0.55 + hash(column, row + 40) * 0.4, turn: hash(column, row + 50) * 6 });
@@ -99,7 +99,7 @@ const stonePaint = /* glsl */ `
 }
 `;
 
-export function createRocks(parent: Object3D, biome: Biome, outline: Outline, snow: Snow) {
+export function createRocks(parent: Object3D, biome: Biome, outline: Outline, snow: Snow, thinsOut?: number) {
   const shape = boulder();
   const stone = new MeshStandardMaterial({ roughness: 1 });
   stone.onBeforeCompile = (shader) => {
@@ -125,7 +125,7 @@ export function createRocks(parent: Object3D, biome: Biome, outline: Outline, sn
       }
       shown = next;
       clear();
-      const rocks = rocksOn(radius, outline, trees);
+      const rocks = rocksOn(radius, outline, trees, thinsOut);
       const [place, color] = [new Object3D(), new Color()];
       const laid = new InstancedMesh(shape, material, Math.max(1, rocks.length));
       laid.name = "rocks";

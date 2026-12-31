@@ -1,6 +1,7 @@
 import { baseCards, cardFace, earnsBonus, getCard, getSpecies, sides, winterCardIds, type Ability, type Card, type Side, type Tag } from "./cards";
 import { record, type DrawCause, type DrawnCard, type Turned } from "./events";
 import { canOccupy, countSpecies, countTag, dwellersIn, hasTag } from "./forest";
+import { FIRST_ENVIRONMENT, type Environment } from "./environment";
 import { openSpots, spotsOf } from "./forest-spots";
 import { seededRandom } from "./random";
 import {
@@ -24,7 +25,7 @@ const LOG_LENGTH = 100;
 const removedCards: Record<number, number> = { 2: 30, 3: 20, 4: 10, 5: 0 };
 
 /** Bots never look at a hand without a tree for long: they swap it at once. */
-export function createGame(seats: Array<{ id: string; name: string; isBot?: boolean }>, random: RandomInt): GameState {
+export function createGame(seats: Array<{ id: string; name: string; isBot?: boolean }>, random: RandomInt, environment: Environment = FIRST_ENVIRONMENT): GameState {
   const removed = removedCards[seats.length];
   if (removed === undefined) {
     throw new RuleError("Forest Shuffle needs 2 to 5 players");
@@ -33,6 +34,7 @@ export function createGame(seats: Array<{ id: string; name: string; isBot?: bool
   const deck = buildDeck(removed, random);
   const state: GameState = {
     rules: "base",
+    environment,
     status: "active",
     version: 1,
     turn: 1,
@@ -387,7 +389,7 @@ function placeCard(state: GameState, action: Extract<GameAction, { type: "play" 
 
   const isTree = action.as === "tree" || action.as === "sapling";
   if (action.as === "tree" || action.as === "sapling") {
-    const open = openSpots(spotsOf(player.forest));
+    const open = openSpots(spotsOf(player.forest), state.environment);
     const spot = action.spot ?? open[0];
     if (!open.includes(spot)) {
       throw new RuleError("Plant next to your forest");

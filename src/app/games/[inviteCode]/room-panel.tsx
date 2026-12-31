@@ -3,6 +3,7 @@
 import React, { useActionState, useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 
 import type { SignedInUser } from "../../../auth/service";
+import { environments, type Environment } from "../../../game/engine/environment";
 import { playerCounts, turnLimits, type RoomSettings } from "../../../game/room";
 import type { TableSummary } from "../../../game/table-store";
 import { CardAvatar } from "../../components/card-avatar";
@@ -178,6 +179,11 @@ function NameForm({ action, label, name, submit, main = false, readOnly = false 
   );
 }
 
+const places: Record<Environment, { label: string; hint: string }> = {
+  canyon: { label: "Canyon", hint: "Every forest stands on an island of rock above the mist." },
+  meadow: { label: "Meadow", hint: "Forests spread over dull grassland between streams, and bring it to life." }
+};
+
 type SettingsProps = { settings: RoomSettings; seated: number; editable: boolean; inviteCode: string };
 
 /** Every change is saved at once, so everybody in the room sees what they will play. */
@@ -185,6 +191,10 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
   const [shown, show] = useOptimistic(settings);
   const [saving, startSaving] = useTransition();
   const [problem, setProblem] = useState<Problem>(null);
+  // Before the page listens, a pressed choice would look chosen without being saved.
+  const [listens, setListens] = useState(false);
+  useEffect(() => setListens(true), []);
+  const isLocked = !editable || !listens;
 
   function change(changed: Partial<RoomSettings>) {
     const next = { ...shown, ...changed };
@@ -193,6 +203,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
     formData.set("maxPlayers", String(next.maxPlayers));
     formData.set("turnSeconds", String(next.turnSeconds ?? ""));
     formData.set("showPoints", next.showPoints ? "shown" : "hidden");
+    formData.set("environment", next.environment);
     next.expansions.forEach((id) => formData.append("expansions", id));
     startSaving(async () => {
       show(next);
@@ -203,14 +214,22 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
   return (
     <div aria-busy={saving} className={styles.settings}>
       <Choice
-        disabled={!editable}
+        disabled={isLocked}
+        hint={places[shown.environment].hint}
+        label="Environment"
+        onChange={(environment) => change({ environment })}
+        options={environments.map((value) => ({ value, label: places[value].label }))}
+        value={shown.environment}
+      />
+      <Choice
+        disabled={isLocked}
         label="Seats"
         onChange={(maxPlayers) => change({ maxPlayers })}
         options={playerCounts.map((count) => ({ value: count, label: String(count), disabled: count < seated }))}
         value={shown.maxPlayers}
       />
       <Choice
-        disabled={!editable}
+        disabled={isLocked}
         hint={shown.visibility === "public" ? "Listed under Rooms, so anyone can join." : "Only people with the link or the code can join."}
         label="Who can join"
         onChange={(visibility) => change({ visibility })}
@@ -218,7 +237,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
         value={shown.visibility}
       />
       <Choice
-        disabled={!editable}
+        disabled={isLocked}
         hint={shown.turnSeconds === null ? "Everyone takes as long as they like." : "When time runs out, the player draws two cards and the turn passes."}
         label="Time per turn"
         onChange={(turnSeconds) => change({ turnSeconds })}
@@ -226,7 +245,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
         value={shown.turnSeconds}
       />
       <Choice
-        disabled={!editable}
+        disabled={isLocked}
         hint={shown.showPoints ? "Everyone sees everyone's total." : "Totals stay secret until the final count."}
         label="Points during the game"
         onChange={(points) => change({ showPoints: points === "shown" })}

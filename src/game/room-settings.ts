@@ -1,3 +1,4 @@
+import { isEnvironment } from "./engine/environment";
 import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from "./room";
 
 const expansionIds = ["alpine", "woodland-edge", "exploration"] as const satisfies readonly ExpansionId[];
@@ -29,12 +30,18 @@ export function parseRoomSettings(formData: FormData): RoomSettings {
     throw new Error("Choose whether points are shown or hidden");
   }
 
+  const environment = formValue(formData, "environment");
+  if (!isEnvironment(environment)) {
+    throw new Error("Choose one of the listed environments");
+  }
+
   return {
     visibility,
     maxPlayers: maxPlayers as RoomSettings["maxPlayers"],
     expansions: [...new Set(submittedExpansions)],
     turnSeconds,
-    showPoints: points === "shown"
+    showPoints: points === "shown",
+    environment
   };
 }
 

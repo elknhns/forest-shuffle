@@ -1,6 +1,7 @@
 import { BufferGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Sphere, Vector3, type Camera, type Frustum } from "three";
 
 import type { CardFace, SpeciesId } from "../../../../game/engine/cards";
+import type { Environment } from "../../../../game/engine/environment";
 import { CAVE, type PlacedDweller, type PlacedTree, type Position } from "../../../../game/engine/forest-layout";
 import { groupOfSide, type ScoreGroup } from "../../../../game/engine/scoring";
 import { placeOf } from "../../../../game/engine/forest-spots";
@@ -20,6 +21,7 @@ import { arrivalAt, arrivalTime, fluttering, HOWL, howlAt, huntAt, motions, peck
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { nestShape } from "./nest";
+import { zoneOutline, ZONE_MIDDLE, ZONE_RADIUS } from "./meadow-zone";
 import { outlineOf } from "./outline";
 import { encircles } from "./plant-ring";
 import { createRocks } from "./rocks";
@@ -41,6 +43,8 @@ const CAVE_GROWS = 900;
 const NEST_MS = 700;
 /** Bare soil between the last tree and the edge, where the edge is nearest. */
 const MARGIN = 5;
+/** In the meadow no rocks lie further away than this, or they would show where the land of a player ends. */
+const ROCKY = 19;
 /** At the front, between the first trees and clear of their dwellers, where no crown hides it. */
 const BANNER: Position = [-0.4, 0, 5.4];
 const TAG_HEIGHT = 9.5;
@@ -119,6 +123,7 @@ type IslandOptions = {
   /** Decides the shape of the island. */
   seat: number;
   season: Season;
+  environment: Environment;
   still: boolean;
   /** Models nearer than this show all their detail; it changes with the graphics settings. */
   closeUp: () => number;
@@ -127,13 +132,14 @@ type IslandOptions = {
 export type Island = ReturnType<typeof createIsland>;
 
 /** One player's forest with its ground, cave and banner. Everything in it uses the island's own map. */
-export function createIsland({ name, biome, seat, season, still, closeUp, onLoaded }: IslandOptions) {
+export function createIsland({ name, biome, seat, season, environment, still, closeUp, onLoaded }: IslandOptions) {
   const group = new Group();
   const waiting = new BufferGeometry();
-  const outline = outlineOf(seat);
+  const isMeadow = environment === "meadow";
+  const outline = isMeadow ? zoneOutline : outlineOf(seat);
   const { snow } = season;
-  const ground = createGround(group, biome, outline, season, CAVE.position);
-  const rocks = createRocks(group, biome, outline, snow);
+  const ground = createGround(group, biome, outline, season, CAVE.position, !isMeadow);
+  const rocks = createRocks(group, biome, outline, snow, isMeadow ? ROCKY : undefined);
   const litter = createLitter(group, snow, season.litter, still);
   const seasonGround = createSeasonGround(group, outline, season);
   const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, season, undefined, "grass");
@@ -436,7 +442,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
         aside: current.aside,
         turn: heading - rotation,
         tilt: current.tilt,
-        since: !item.arrived ? null : still ? 0 : (now - item.bornAt) / 1000,
+        since: !item.arrived ? null : still ? 0 : Math.max(0, now - item.bornAt) / 1000,
         coming: Math.min(1, age / arrivalTime(motion)),
         place
       });
@@ -645,12 +651,28 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     paintMeadow();
     layNests();
     litter.show(trees, calm);
-    radius = Math.max(reach, Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + MARGIN);
+    radius = isMeadow ? ZONE_RADIUS : Math.max(reach, Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...forest.map(({ position: [x, , z] }) => Math.hypot(x, z))) + MARGIN);
     ground.resize(radius);
     rocks.show(trees, radius);
     seasonGround.show({ trees, radius });
-    bounds.scale.set(radius, 1, radius);
+    const { x, z, radius: wide } = heart();
+    bounds.position.set(x, 3.1, z);
+    bounds.scale.set(wide, 1, wide);
     bounds.updateMatrixWorld();
+  }
+
+  /** The largest circle of bare ground: a whole island, or the middle of a player's land in the meadow. */
+  const heart = () => (isMeadow ? ZONE_MIDDLE : { x: 0, z: 0, radius });
+
+  /** The circle that needs shadows. In the meadow a forest covers only a part of its land. */
+  function shaded(): { x: number; z: number; radius: number } {
+    if (!isMeadow) {
+      return heart();
+    }
+    const places = [[0, 0, 0], CAVE.position, ...trees.map(({ position }) => position), ...marked];
+    const [xs, zs] = [places.map(([x]) => x), places.map(([, , z]) => z)];
+    const [x, z] = [xs, zs].map((all) => (Math.min(...all) + Math.max(...all)) / 2);
+    return { x, z, radius: Math.max(...places.map((place) => Math.hypot(place[0] - x, place[2] - z))) + MARGIN };
   }
 
   /** Out of the picture the blades change at once, because nobody can see them grow. */
@@ -766,6 +788,8 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     },
     /** Of the ground the forest needs; capes reach further. */
     radius: () => radius,
+    heart,
+    shaded,
     /** Within which all trees and the cave stand. */
     forestRadius: () => Math.max(Math.hypot(CAVE.position[0], CAVE.position[2]), ...trees.map(({ position: [x, , z] }) => Math.hypot(x, z))) + 2,
     /** Makes sure that these spots are in every view of the island. */

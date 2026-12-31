@@ -21,7 +21,7 @@ export type PlayOption = {
 export function playOptions(view: GameView, cardId: string): PlayOption[] {
   const card = getCard(cardId);
   const forest = view.players.find(({ id }) => id === view.viewerId)?.forest ?? [];
-  const spots = openSpots(spotsOf(forest));
+  const spots = openSpots(spotsOf(forest), view.environment);
   const step = view.pending?.type === "play" ? view.pending : null;
   const free = step?.reason === "free";
   const payable = view.hand.length - 1;

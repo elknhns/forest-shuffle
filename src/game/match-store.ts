@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type { Sql, TransactionSql } from "postgres";
 
 import { chooseAction } from "./engine/bot";
+import type { Environment } from "./engine/environment";
 import { applyAction, createGame, runOutOfTime } from "./engine/engine";
 import { RuleError, type GameAction, type GameState } from "./engine/state";
 import { viewGame, type GameView } from "./engine/view";
@@ -46,6 +47,7 @@ type GameRow = {
   state: GameState | null;
   turn_seconds: number | null;
   show_points: boolean;
+  environment: Environment;
   /** Measured by the clock of the database, which also set the end of the turn. */
   seconds_left: number | null;
   /** How long ago the last move was made. */
@@ -145,7 +147,7 @@ export class PostgresMatchStore implements MatchStore {
       if (game.status !== "waiting" || parseStoredExpansions(game.expansions).length > 0 || !isEverybodyReady(seats)) {
         return;
       }
-      const state = createGame(seats.map(({ id, display_name, is_bot }) => ({ id, name: display_name, isBot: is_bot })), randomInt);
+      const state = createGame(seats.map(({ id, display_name, is_bot }) => ({ id, name: display_name, isBot: is_bot })), randomInt, game.environment);
       const host = seats.find(({ user_id }) => user_id === game.host_user_id) ?? seats[0];
       // The initial state makes the later actions replayable.
       await saveGame(transaction, game, host.id, state, "started", state);
@@ -213,7 +215,7 @@ function selectGame(sql: Sql | TransactionSql, inviteCode: string, lock = false)
   // clock_timestamp() moves on while a transaction waits for its lock; now() does not.
   return sql<GameRow[]>`
     SELECT
-      id, host_user_id, status, expansions, state, turn_seconds, show_points,
+      id, host_user_id, status, expansions, state, turn_seconds, show_points, environment,
       EXTRACT(EPOCH FROM turn_ends_at - clock_timestamp())::float8 AS seconds_left,
       EXTRACT(EPOCH FROM clock_timestamp() - updated_at)::float8 AS seconds_since,
       EXISTS (SELECT 1 FROM game_players WHERE id = games.current_player_id AND is_bot) AS bot_turn

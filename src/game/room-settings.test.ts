@@ -9,6 +9,7 @@ describe("table settings", () => {
     formData.set("maxPlayers", "4");
     formData.set("turnSeconds", "86400");
     formData.set("showPoints", "hidden");
+    formData.set("environment", "meadow");
     formData.append("expansions", "alpine");
     formData.append("expansions", "exploration");
 
@@ -17,7 +18,8 @@ describe("table settings", () => {
       maxPlayers: 4,
       expansions: ["alpine", "exploration"],
       turnSeconds: 86_400,
-      showPoints: false
+      showPoints: false,
+      environment: "meadow"
     });
   });
 
@@ -27,6 +29,7 @@ describe("table settings", () => {
     formData.set("maxPlayers", "2");
     formData.set("turnSeconds", "");
     formData.set("showPoints", "shown");
+    formData.set("environment", "canyon");
     expect(parseRoomSettings(formData).turnSeconds).toBeNull();
     formData.set("turnSeconds", "1");
     expect(() => parseRoomSettings(formData)).toThrow("turn limits");
@@ -36,6 +39,12 @@ describe("table settings", () => {
     const formData = new FormData();
     Object.entries({ visibility: "public", maxPlayers: "2", showPoints: "maybe" }).forEach(([name, value]) => formData.set(name, value));
     expect(() => parseRoomSettings(formData)).toThrow("points");
+  });
+
+  it("rejects an unknown environment", () => {
+    const formData = new FormData();
+    Object.entries({ visibility: "public", maxPlayers: "2", showPoints: "shown", environment: "moon" }).forEach(([name, value]) => formData.set(name, value));
+    expect(() => parseRoomSettings(formData)).toThrow("environments");
   });
 
   it("rejects settings outside the supported options", () => {

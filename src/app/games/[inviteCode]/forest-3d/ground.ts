@@ -118,15 +118,15 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
 /** No pebbles hang over the way down into a cave, however large it gets. */
 const CAVE_CLEAR = 1.95;
 
-/** The ground of one island, with its cliffs and pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }, cave: readonly [x: number, y: number, z: number] | null = null) {
+/** The ground of one island, with its cliffs, if it has any, and pebbles. It is bare until `paint` lays grass on it. */
+export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }, cave: readonly [x: number, y: number, z: number] | null = null, hasCliffs = true) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
   const den: Den = { uDen: { value: new Vector3() }, uDenSize: { value: 0 } };
   const material = snowOn(soilMaterial(biome, meadow, spring, den), snow, "soil");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   const ground = new Mesh(new BufferGeometry(), material);
-  const cliffs = createCliffs(scene, biome, snow);
+  const cliffs = hasCliffs ? createCliffs(scene, biome, snow) : null;
   ground.receiveShadow = true;
   const stone = new IcosahedronGeometry(1, 0);
   const stoneMaterial = snowOn(new MeshStandardMaterial({ roughness: 1, flatShading: true }), snow, "pebbles");
@@ -163,7 +163,7 @@ export function createGround(scene: Object3D, biome: Biome, outline: Outline, { 
       const edge = edgeOf(outline, radius);
       ground.geometry.dispose();
       ground.geometry = plateauOf(edge);
-      cliffs.follow(edge);
+      cliffs?.follow(edge);
       clearPebbles();
       const count = Math.floor(((radius * WIDEST) / 0.75) ** 2);
       pebbles = new InstancedMesh(stone, stoneMaterial, count);
@@ -192,7 +192,7 @@ export function createGround(scene: Object3D, biome: Biome, outline: Outline, { 
     dispose() {
       meadow.uPatches.value.dispose();
       ground.geometry.dispose();
-      cliffs.dispose();
+      cliffs?.dispose();
       clearPebbles();
       stone.dispose();
       stoneMaterial.dispose();

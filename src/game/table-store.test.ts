@@ -21,6 +21,7 @@ describe("stored table settings", () => {
         expansions: ["alpine"],
         turn_seconds: 180,
         show_points: false,
+        environment: "meadow",
         players
       }
     ]);
@@ -30,7 +31,7 @@ describe("stored table settings", () => {
       inviteCode: "MOSS42",
       hostDisplayName: "Moss",
       players,
-      settings: { visibility: "public", maxPlayers: 3, expansions: ["alpine"], turnSeconds: 180, showPoints: false }
+      settings: { visibility: "public", maxPlayers: 3, expansions: ["alpine"], turnSeconds: 180, showPoints: false, environment: "meadow" }
     });
   });
 });

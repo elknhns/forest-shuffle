@@ -3,6 +3,7 @@ import { BoxGeometry, Vector3, type DirectionalLight, type FogExp2, type Instanc
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { baseCards } from "../../../../game/engine/cards";
+import type { Environment } from "../../../../game/engine/environment";
 import type { EventView } from "../../../../game/engine/events";
 import { layoutForest, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { cardPicker, testTree } from "../../../../game/engine/testing";
@@ -42,6 +43,7 @@ vi.mock("./model-library", () => ({
     }
     return { geometry: box, smooth: true, scale: species === "peacock-butterfly" ? 0.1 : 1 };
   },
+  memberLook: () => box,
   caveLook: () => box
 }));
 
@@ -65,11 +67,11 @@ let now: number;
 let frames: FrameRequestCallback[];
 let setVisible: (visible: boolean) => void;
 
-function start(reducedMotion = false, showcase?: Showcase) {
+function start(reducedMotion = false, showcase?: Showcase, environment?: Environment) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduced-motion") }));
   container = document.createElement("div");
   document.body.append(container);
-  world = createForestWorld(container, { onPick, onVisit, onReady, onTake, onSpot, onPace }, showcase);
+  world = createForestWorld(container, { onPick, onVisit, onReady, onTake, onSpot, onPace }, showcase, environment);
 }
 
 beforeEach(() => {
@@ -1509,5 +1511,59 @@ describe("an animal or tree that is pressed", () => {
     show(layoutForest([testTree("t1", pick.tree("oak"))]), 0, false);
     draw(100);
     expect(onPick).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("a mole", () => {
+  it("is already there on the home page, before its own time begins", () => {
+    start(false, { onReady: vi.fn() });
+    const cards = cardPicker();
+    show(layoutForest(["t1", "t2"].map((id) => testTree(id, cards.tree("oak"), { bottom: [cards.dweller("mole", "bottom")] }))), 0, true);
+    expect(() => draw(2000)).not.toThrow();
+  });
+});
+
+describe("the meadow", () => {
+  const players = (trees: number) => ["Ana", "Budi"].map((id) => ({ id, name: id, trees: forest(trees).map((tree) => ({ ...tree, id: `${id}-${tree.id}` })), caveCount: 0 }));
+  const inScene = (name: string) => (drawn.scene as Scene).children.filter((child) => child.name === name) as InstancedMesh[];
+  /** How many tufts have a tree nearby. */
+  const lively = () =>
+    inScene("meadow-own-grass").reduce((sum, { geometry }) => {
+      const near = geometry.getAttribute("aNear");
+      return sum + Array.from({ length: near.count }, (_, index) => near.getY(index)).filter((away) => away < 5).length;
+    }, 0);
+
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  });
+
+  it("has hills, streams and grass instead of a canyon", () => {
+    start(false, undefined, "meadow");
+    world.show(players(1), "Ana");
+    draw(200);
+    expect(["meadow-hills", "meadow-water", "meadow-bushes"].map((name) => inScene(name).length)).toEqual([1, 1, 1]);
+    expect(inScene("meadow-own-grass").length).toBeGreaterThan(1);
+    expect(inScene("stacks")).toEqual([]);
+  });
+
+  it("stays as it is when a tree is planted, except for the grass around it", () => {
+    start(false, undefined, "meadow");
+    world.show(players(1), "Ana");
+    draw(200);
+    const [[hills], at] = [inScene("meadow-hills"), (drawn.scene as Scene).getObjectByName("Ana-t0")!.parent!.position.toArray()];
+    const before = lively();
+    expect(before).toBeGreaterThan(0);
+    world.show(players(3), "Ana");
+    draw(200);
+    expect(inScene("meadow-hills")[0]).toBe(hills);
+    expect(lively()).toBeGreaterThan(before);
+    expect((drawn.scene as Scene).getObjectByName("Ana-t0")!.parent!.position.toArray()).toEqual(at);
+  });
+
+  it("never lets the camera sink into a hill", () => {
+    start(false, undefined, "meadow");
+    world.show(players(1), "Ana");
+    draw(3000);
+    expect((drawn.camera as PerspectiveCamera).position.y).toBeGreaterThan(1);
   });
 });

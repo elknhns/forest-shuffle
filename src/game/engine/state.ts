@@ -1,3 +1,4 @@
+import type { Environment } from "./environment";
 import type { Ability, Side, SpeciesId, Tag } from "./cards";
 import type { DrawnCard, GameEvent } from "./events";
 
@@ -50,6 +51,8 @@ export type LogEntry = { version: number; playerId: string; text: string } & Log
 
 export type GameState = {
   rules: "base";
+  /** Missing in games from before there was a choice. */
+  environment?: Environment;
   status: "active" | "finished";
   version: number;
   turn: number;
