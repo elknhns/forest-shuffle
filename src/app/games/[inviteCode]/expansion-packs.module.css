@@ -1,0 +1,7 @@
+.expansions h3 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; font-size: 1rem; }
+.expansions h3 span { padding: 1px 10px; border-radius: 9px 7px 10px 6px; color: #2b2105; background: var(--sun-light); font-size: .88rem; }
+.expansions ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.expansions li { display: grid; align-content: start; line-height: 1.2; text-align: center; }
+.expansions svg { display: block; width: 100%; aspect-ratio: 5 / 6; margin-bottom: 6px; border-radius: 9px 7px 10px 6px; box-shadow: 0 2px 7px rgb(23 48 44 / .3), inset 0 0 0 1px rgb(23 48 44 / .2); }
+.expansions li span { color: var(--muted); font-size: .82rem; }
+.expansions li button { min-height: 38px; margin-top: 6px; padding: 0 6px; font-size: .85rem; }

@@ -15,6 +15,13 @@ export function insetOf({ top, right, bottom, left, width }: Pick<DOMRect, "top"
   return left < screen.width - right ? { left: right } : { right: screen.width - left };
 }
 
+/** Where a panel comes to rest, also while it still slides in. */
+function restOf(element: HTMLElement) {
+  const { top, right, bottom, left, width } = element.getBoundingClientRect();
+  const [x = 0, y = 0] = (getComputedStyle(element).translate ?? "").split(" ").map((length) => Number.parseFloat(length) || 0);
+  return { top: top - y, right: right - x, bottom: bottom - y, left: left - x, width };
+}
+
 /** How much of the world these panels cover, kept current while they fold, grow or the window changes. */
 export function useInsets(...panels: Array<RefObject<HTMLElement | null>>): Insets {
   const [insets, setInsets] = useState(none);
@@ -22,7 +29,7 @@ export function useInsets(...panels: Array<RefObject<HTMLElement | null>>): Inse
     const elements = panels.flatMap(({ current }) => current ?? []);
     const measure = () => {
       const screen = { width: window.innerWidth, height: window.innerHeight };
-      const next: Insets = Object.assign({}, none, ...elements.map((element) => insetOf(element.getBoundingClientRect(), screen)));
+      const next: Insets = Object.assign({}, none, ...elements.map((element) => insetOf(restOf(element), screen)));
       setInsets((known) => ((Object.keys(next) as Array<keyof Insets>).every((side) => known[side] === next[side]) ? known : next));
     };
     const observer = new ResizeObserver(measure);

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 
 import { HAND_LIMIT } from "../../../game/engine/state";
+import { useCardReading } from "./card-details";
 import { CardArt, cardName } from "./card-art";
 import styles from "./game-table.module.css";
 import { HandCount } from "./hand-count";
@@ -26,6 +27,8 @@ type HandProps = {
   hidden?: boolean;
   /** Always tells how a pull ended, also when no card may be pulled any more. */
   onDrag: (cardId: string, at: DragPoint, phase: DragPhase) => void;
+  /** Works at any time, also while no card can be played. */
+  onRead: (cardId: string) => void;
 };
 
 /** A card leaves the hand once it is pulled this far; a finger has to go up, because sideways the hand scrolls. */
@@ -35,13 +38,18 @@ const PULL_PX = 8;
 type Pull = { cardId: string; pointerId: number; x: number; y: number; mouse: boolean; pulled: boolean };
 
 /** The player's cards, fanned out at the bottom wherever the camera is. */
-export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulledId, loose, hidden = false, onDrag }: HandProps) {
+export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulledId, loose, hidden = false, onDrag, onRead }: HandProps) {
   const held = cards.filter((cardId) => !laidOut.includes(cardId));
   const section = useRef<HTMLElement>(null);
   const pull = useRef<Pull | null>(null);
   /** The browser still reports a click after a pull, which must not choose the card as well. */
   const justPulled = useRef(false);
   const before = useRef(cards);
+  const reading = useCardReading((cardId) => {
+    // The finger that still holds it does not pull it out as well.
+    pull.current = null;
+    onRead(cardId);
+  });
 
   // On a phone the hand is wider than the picture, so a new card may lie beyond its edge.
   // Before `Gliding` looks where the cards are now, so that this movement is part of theirs.
@@ -136,8 +144,11 @@ export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulle
       {held.map((cardId, index) => {
         const role = roleOf(cardId);
         const parts = allowed?.(cardId);
+        const read = reading(cardId);
         return (
           <button
+            key={cardId}
+            {...read}
             aria-disabled={!enabled}
             aria-label={`${cardName(cardId)}${role ? `, ${role}` : ""}${parts?.length === 0 ? ", not allowed now" : ""}`}
             aria-pressed={role !== null}
@@ -146,9 +157,11 @@ export function Hand({ cards, laidOut, roleOf, allowed, enabled, onSelect, pulle
             data-pulled={cardId === pulledId || undefined}
             data-role={role}
             data-waiting={!enabled}
-            key={cardId}
             onClick={() => enabled && !justPulled.current && onSelect(cardId)}
-            onPointerDown={(event) => begin(event, cardId)}
+            onPointerDown={(event) => {
+              read.onPointerDown(event);
+              begin(event, cardId);
+            }}
             style={{ "--fan": index - (held.length - 1) / 2 } as React.CSSProperties}
             title={cardName(cardId)}
             type="button"

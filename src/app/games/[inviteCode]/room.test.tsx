@@ -18,7 +18,7 @@ import { Room } from "./room";
 const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), pathname: "/games/MOSS42" }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => navigation.pathname }));
 vi.mock("../actions", () => ({ createRoom: vi.fn() }));
-vi.mock("./actions", () => ({ addBot: vi.fn(), removeBot: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renameGuest: vi.fn(), startMatch: vi.fn(), updateSettings: vi.fn() }));
+vi.mock("./actions", () => ({ addBot: vi.fn(), playAgain: vi.fn(), removePlayer: vi.fn(), setReady: vi.fn(), joinFromInvite: vi.fn(), leaveRoom: vi.fn(), renameGuest: vi.fn(), updateSettings: vi.fn() }));
 vi.mock("./forest-3d/world", () => ({ createForestWorld: vi.fn() }));
 
 beforeAll(() => {
@@ -41,8 +41,8 @@ afterEach(() => {
 });
 
 const players = [
-  { userId: "user-1", name: "Ana", avatarCard: "birch" as const, isHost: true, isBot: false },
-  { userId: "user-2", name: "Budi", avatarCard: "oak" as const, isHost: false, isBot: false }
+  { userId: "user-1", name: "Ana", avatarCard: "birch" as const, isHost: true, isBot: false, isReady: false },
+  { userId: "user-2", name: "Budi", avatarCard: "oak" as const, isHost: false, isBot: false, isReady: false }
 ];
 const table = { inviteCode: "MOSS42", hostDisplayName: "Ana", players, settings: defaultSettings };
 const user = (id: string) => ({ id, displayName: "Ana", avatarCard: "birch" as const, isGuest: true });
@@ -294,13 +294,19 @@ describe("room", () => {
     expect(navigation.push).toHaveBeenCalledWith("/games");
   });
 
-  it("keeps looking for a start only while waiting", () => {
+  it("keeps looking for a start only while waiting", async () => {
     vi.useFakeTimers();
+    const answers = vi.fn(async () => Response.json({ view: viewGame(testGame(), "ana") }));
+    vi.stubGlobal("fetch", answers);
     const { rerender } = render(room());
-    act(() => vi.advanceTimersByTime(4000));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(navigation.refresh).toHaveBeenCalledTimes(1);
+    // Without a connection a refresh would lead to an error page of the browser.
+    answers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
     expect(navigation.refresh).toHaveBeenCalledTimes(1);
     rerender(room({ view: viewGame(testGame(), "ana") }));
-    act(() => vi.advanceTimersByTime(8000));
+    await act(() => vi.advanceTimersByTimeAsync(8000));
     expect(navigation.refresh).toHaveBeenCalledTimes(1);
   });
 });

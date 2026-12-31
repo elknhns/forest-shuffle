@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 
+import { useSlide } from "../../components/slide";
 import type { CardFace } from "../../../game/engine/cards";
 import type { LogEntry } from "../../../game/engine/state";
 import type { GameView } from "../../../game/engine/view";
@@ -11,10 +12,12 @@ type LogPanelProps = { view: GameView; onClose: () => void; /** Shows a card lar
 /** Everything that happened with its cards, the newest first. */
 export function LogPanel({ view, onClose, onInspect }: LogPanelProps) {
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => close.current?.focus(), []);
+  const panel = useRef<HTMLElement>(null);
+  useSlide(panel, "sheet");
+  useEffect(() => close.current?.focus({ preventScroll: true }), []);
   const nameOf = (playerId: string) => view.players.find(({ id }) => id === playerId)?.name ?? "Someone";
   return (
-    <aside aria-label="Log" className={styles.panel} onKeyDown={({ key }) => key === "Escape" && onClose()}>
+    <aside aria-label="Log" className={styles.panel} onKeyDown={({ key }) => key === "Escape" && onClose()} ref={panel}>
       <div className={styles.panelTitle}>
         <h2>Log</h2>
         <button className={`button ${styles.small}`} data-plain="" onClick={onClose} ref={close} type="button">Close</button>

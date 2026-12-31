@@ -1487,6 +1487,21 @@ describe("an animal or tree that is pressed", () => {
     expect(eye().distanceTo(before)).toBeLessThan(0.01);
   });
 
+  it("is seen from the same place, whether its card came before or after the camera left", () => {
+    const beside = { top: 0, right: 600, bottom: 0, left: 0 };
+    open();
+    world.frame(beside);
+    press("t1");
+    draw(3000);
+    const wanted = eye();
+    press("t1");
+    world.frame({ top: 90, right: 0, bottom: 160, left: 0 });
+    draw(3000);
+    world.frame(beside);
+    draw(3000);
+    expect(eye().distanceTo(wanted)).toBeLessThan(0.01);
+  });
+
   it("is let go when it is gone", () => {
     open();
     press(hare);

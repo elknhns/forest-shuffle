@@ -1,8 +1,8 @@
-import Link from "next/link";
 import React from "react";
 
 import type { TreeSpecies } from "../../../game/engine/cards";
 import type { GameView, PlayerView } from "../../../game/engine/view";
+import { RulesButton } from "../../components/rules-button";
 import { FullscreenButton } from "./fullscreen-button";
 import { useBiomes } from "./biome-context";
 import { MIDDLE } from "./forest-3d/middle";
@@ -32,7 +32,7 @@ export function TopBar({ view, visitedId, turnId, onVisit, lit = [], logOpen, on
   const visited = view.players.find(({ id }) => id === visitedId);
   return (
     <header className={styles.top} ref={ref}>
-      {view.status === "finished" ? <span className="brand">Final boards</span> : <Link className="brand" href="/games">Forest Shuffle 3D</Link>}
+      <span className="brand">{view.status === "finished" ? "Final boards" : "Forest Shuffle 3D"}</span>
       <nav aria-label="Islands" className={styles.places}>
         {view.players.map((player, seat) => (
           <button
@@ -64,6 +64,7 @@ export function TopBar({ view, visitedId, turnId, onVisit, lit = [], logOpen, on
       {view.status === "active" && view.winterCards === 2 ? <p className={styles.warning}><span aria-hidden="true">❄</span> The next winter card ends the game</p> : null}
       <div className={styles.tools}>
         <FullscreenButton />
+        <RulesButton className={`button ${styles.small} ${styles.iconButton}`}><span aria-hidden="true">?</span></RulesButton>
         {settings}
         <button aria-expanded={logOpen} className={`button ${styles.small}`} onClick={onLog} type="button">Log</button>
       </div>

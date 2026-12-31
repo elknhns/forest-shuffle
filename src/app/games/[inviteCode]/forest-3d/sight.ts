@@ -12,6 +12,19 @@ export const saplingShape = { stem: 0.2, crown: 0.45, from: 0.5, height: 1.4 };
 const OWN_REACH = 1;
 const STEPS = 32;
 
+/** This far to the side of a trunk, whoever sits on it is still in plain sight. */
+const BESIDE = Math.PI / 3;
+
+/** How far a camera that looks from the direction `from` has to turn until the trunk no longer stands before what is `outwards` of it. */
+export function turnAround(from: Vector3, outwards: Vector3): number {
+  if (Math.hypot(outwards.x, outwards.z) < 0.1) {
+    return 0;
+  }
+  const angle = Math.atan2(outwards.x, outwards.z) - Math.atan2(from.x, from.z);
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+  return Math.sign(turn) * Math.max(0, Math.abs(turn) - BESIDE);
+}
+
 /** Whether something hides a part of what everybody looks at. */
 export function isInTheWay({ x, z, stem, crown, from, height }: Obstacle, { eye, focus, reach }: Sight): boolean {
   if (Math.hypot(x - focus.x, z - focus.z) < OWN_REACH) {

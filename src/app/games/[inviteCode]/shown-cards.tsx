@@ -1,5 +1,6 @@
 import React, { useRef, type CSSProperties } from "react";
 
+import { useSlide } from "../../components/slide";
 import type { EventView } from "../../../game/engine/events";
 import { MOST_CARDS, openingsOf, rowsOf, slotsOf, TURN, WINTER, type Opening } from "../../../game/scene-time";
 import { CardArt, CardBack } from "./card-art";
@@ -37,8 +38,14 @@ export function ShownCards({ event }: { event: EventView }) {
   const shown = event.type === "winter" && (before.current.type === "draw" || before.current.type === "reveal") ? before.current : event;
   before.current = shown;
   const places = placesOf(shown).slice(0, MOST_CARDS);
-  return places.length === 0 ? null : (
-    <div aria-hidden="true" className={styles.shown} key={shown.id} style={{ "--count": Math.ceil(places.length / rowsOf(places.length)) } as CSSProperties}>
+  return places.length === 0 ? null : <Places key={shown.id} places={places} />;
+}
+
+function Places({ places }: { places: Shown[][] }) {
+  const cards = useRef<HTMLDivElement>(null);
+  useSlide(cards, "near", { enters: false });
+  return (
+    <div aria-hidden="true" className={styles.shown} ref={cards} style={{ "--count": Math.ceil(places.length / rowsOf(places.length)) } as CSSProperties}>
       {places.map((cards, place) => (
         <span className={styles.shownPlace} key={place}>
           {cards.map(({ cardId, opening }, index) => (

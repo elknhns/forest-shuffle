@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { scoreGroups, type ScoreGroup } from "../../../game/engine/scoring";
@@ -8,9 +9,12 @@ import { SubmitButton } from "../../components/submit-button";
 import { createRoom } from "../actions";
 import { count, countAt, groupLabels, pointsOf, ranked, verdict, winnersOf } from "./count-timeline";
 import styles from "./final-count.module.css";
+import { useSlide } from "../../components/slide";
+import { playAgain } from "./actions";
 import { useBiomes } from "./biome-context";
 import { islandOf } from "./forest-3d/middle";
 import type { ForestWorld, Insets } from "./forest-3d/world";
+import { useRematch } from "./use-rematch";
 import { useInsets } from "./use-insets";
 
 const colors: Record<ScoreGroup, string> = { cave: "#8c8374", trees: "#3d8b4c", above: "#5a8fc6", below: "#a7658c", beside: "#cb762c" };
@@ -30,12 +34,12 @@ type FinalCountProps = {
   onCounted: () => void;
   onBoards: () => void;
   onCover: (insets: Insets) => void;
-  /** What the button for the next game says. */
-  nextGame?: string;
+  /** The game whose players may go on together; absent when there is nobody to go on with. */
+  inviteCode?: string;
 };
 
 /** Counts one group after another for everybody at once, and then shows who won. */
-export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onDecided, onCounted, onBoards, onCover, nextGame = "New room" }: FinalCountProps) {
+export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onDecided, onCounted, onBoards, onCover, inviteCode }: FinalCountProps) {
   const [startsAtTable] = useState(counted);
   const { seconds, skip, replay } = useSeconds(ready, startsAtTable || still ? count.table : 0);
   const scores = useMemo(() => players.map(pointsOf), [players]);
@@ -108,20 +112,22 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
       </ol>
       </div>
 
-      {phase === "table" ? <Results nextGame={nextGame} onBoards={onBoards} onReplay={replay} players={players} title={title} /> : null}
+      {phase === "table" ? <Results inviteCode={inviteCode} onBoards={onBoards} onReplay={replay} players={players} title={title} /> : null}
     </main>
   );
 }
 
-type ResultsProps = { players: GameView["players"]; title: string; nextGame: string; onBoards: () => void; onReplay: () => void };
+type ResultsProps = { players: GameView["players"]; title: string; inviteCode?: string; onBoards: () => void; onReplay: () => void };
 
-function Results({ players, title, nextGame, onBoards, onReplay }: ResultsProps) {
+function Results({ players, title, inviteCode, onBoards, onReplay }: ResultsProps) {
   const biomeOf = useBiomes();
   const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  useSlide(panel, "near", { enters: false });
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const ranking = ranked(players);
   return (
-    <section aria-label="Results" className={styles.results}>
+    <section aria-label="Results" className={styles.results} ref={panel}>
       <h2 className="display" ref={heading} tabIndex={-1}>{title}</h2>
       <div className={styles.scroll}>
         <table data-many={players.length > 3}>
@@ -148,11 +154,24 @@ function Results({ players, title, nextGame, onBoards, onReplay }: ResultsProps)
         </table>
       </div>
       <div className={styles.next}>
-        <form action={createRoom}><SubmitButton main mist="enter" pending="Creating the room…">{nextGame}</SubmitButton></form>
+        {inviteCode ? <Rematch inviteCode={inviteCode} /> : null}
+        <form action={createRoom}><SubmitButton main={!inviteCode} mist="enter" pending="Creating the room…">{inviteCode ? "New room" : "Create a room"}</SubmitButton></form>
         <button className="button" onClick={onBoards} type="button">View final boards</button>
-        <button className="button" onClick={onReplay} type="button">Replay</button>
+        <button className="button" onClick={onReplay} type="button">Watch the count again</button>
+        <Link className="button" href="/">Home</Link>
       </div>
     </section>
+  );
+}
+
+/** Everybody who presses it is ready for the next game, which starts with the last of them. */
+function Rematch({ inviteCode }: { inviteCode: string }) {
+  const room = useRematch(inviteCode);
+  return (
+    <form action={playAgain.bind(null, inviteCode)} className={styles.rematch}>
+      <SubmitButton main mist="enter" pending="Going on…">{room ? "Join the rematch" : "Rematch"}</SubmitButton>
+      <p aria-live="polite">{room ? `Ready: ${room.ready.join(", ")} (${room.ready.length} of ${room.players})` : "Same players, same settings. It starts once everybody is ready."}</p>
+    </form>
   );
 }
 

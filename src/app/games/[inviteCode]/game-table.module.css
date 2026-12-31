@@ -6,8 +6,8 @@
 .empty { max-width: 40ch; margin: 0; font-size: 1.05rem; }
 
 /* While a card may be the last winter there is nothing else to look at; what is under them keeps its place. After the storm the final count comes. */
-.table > :is(.top, .bottom, .panel, .caption) { transition: opacity .3s; }
-.table:is([data-suspense="true"], [data-ending="true"]) > :is(.top, .bottom, .panel, .caption) { visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; }
+.table > :is(.top, .bottom, .panel), .table > .live > .caption { transition: opacity .3s; }
+.table:is([data-suspense="true"], [data-ending="true"]) > :is(.top, .bottom, .panel, .live) , .table:is([data-suspense="true"], [data-ending="true"]) > .live > .caption { visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; }
 
 .top { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: 8px 18px; padding: 10px 18px; pointer-events: none; }
 .top > a, .top button { pointer-events: auto; }
@@ -85,7 +85,8 @@
 .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 14px; border-radius: 10px 8px 11px 7px; background: rgb(248 251 250 / .97); }
 .offer p { margin: 0; font-weight: 700; }
 /* What everybody is watching. */
-.caption { position: fixed; z-index: 4; top: max(66px, var(--cover-top, 0px) + 4px); left: 50%; width: max-content; max-width: calc(100vw - 24px); margin: 0; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; transform: translateX(-50%); pointer-events: none; }
+.live { display: contents; }
+.caption { position: fixed; z-index: 4; top: max(66px, var(--cover-top, 0px) + 4px); right: 0; left: 0; width: max-content; max-width: calc(100vw - 24px); margin: 0 auto; padding: 7px 18px; border-radius: 11px 8px 12px 7px; color: var(--white); background: rgb(23 48 44 / .88); font-size: 1.05rem; font-weight: 700; text-align: center; pointer-events: none; }
 /* The cards of a scene, for whoever looks at cards instead of the 3D world. */
 .shown { --card-w: min(160px, 78vw / max(var(--count), 2)); position: fixed; z-index: 4; top: 46%; left: 50%; display: grid; grid-template-columns: repeat(var(--count), auto); gap: 12px; padding: 14px; border-radius: 18px; background: rgb(23 48 44 / .82); transform: translate(-50%, -50%); pointer-events: none; animation: rise .5s cubic-bezier(.2, .8, .3, 1.1); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 0) scale(.7); } }
@@ -104,8 +105,7 @@
 @keyframes arrive { from { opacity: 0; transform: translateX(-60vw) scale(.5); } }
 @keyframes tremble { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { box-shadow: 0 0 0 6px rgb(230 245 255 / .5); } 10% { transform: rotate(-2.5deg) scale(1.02); } 20% { transform: rotate(2.5deg) scale(1.04); } 30% { transform: rotate(-2.5deg) scale(1.06); } 40% { transform: rotate(2.5deg) scale(1.08); } 50% { transform: rotate(-2.5deg) scale(1.1); } 60% { transform: rotate(2.5deg) scale(1.12); } 70% { transform: rotate(-2.5deg) scale(1.14); } 80% { transform: rotate(2.5deg) scale(1.16); } 90% { transform: rotate(-2.5deg) scale(1.18); } }
 @keyframes reveal { to { transform: rotateY(90deg); visibility: hidden; } }
-.caption[hidden] { display: none; }
-.prompt[hidden] { display: none; }
+.live[hidden] { display: none; }
 .prompt span { display: block; color: var(--muted); font-weight: 400; }
 .prompt span[data-warning] { color: var(--danger); font-weight: 700; }
 
@@ -202,14 +202,19 @@
 .scene:is([data-winter="2"], [data-winter="3"])::before { opacity: 1; }
 .scene canvas { position: relative; display: block; touch-action: none; }
 
-/* The part of a card that belongs to what the camera stays with. It hangs at the side, so the animal itself stays in sight. */
-.followed { position: fixed; z-index: 4; top: calc(max(60px, var(--cover-top, 0px)) + 10px); left: 18px; animation: rise .35s ease-out; }
-.followed img { display: block; max-width: 210px; max-height: min(300px, 40dvh); border-radius: 10px; box-shadow: 0 6px 22px rgb(23 48 44 / .4); }
-.followed button { position: absolute; top: -7px; right: -42px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; font-size: 0; cursor: pointer; }
-.followed button::before { content: "×"; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--white); background: rgb(23 48 44 / .92); font-size: 1.25rem; line-height: 1; }
-.inspect { display: flex; gap: 16px; }
-.inspect img { max-width: 50%; max-height: 320px; border-radius: 8px; object-fit: contain; }
-.inspect p { margin: 4px 0 0; }
+/* While the camera stays with an animal, only its card is to be seen beside it. */
+.top, .bottom { transition: opacity .35s, translate .45s ease-out, visibility .45s; }
+.table[data-reading="true"] > :is(.top, .bottom) { visibility: hidden; opacity: 0; }
+.table[data-reading="true"] > .top { translate: 0 -40px; }
+.table[data-reading="true"] > .bottom { translate: 0 60px; }
+.inspect { display: flex; align-items: center; gap: 16px; }
+.inspect + .inspect { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.inspect img { flex: 0 0 auto; max-width: 46%; max-height: min(300px, 38dvh); border-radius: 8px; object-fit: contain; }
+.inspect strong { font-size: 1.25rem; }
+.inspect p { margin: 5px 0 0; line-height: 1.35; }
+.symbol { --size: 24px; display: flex; align-items: center; gap: 7px; }
+.lying { flex: 0 0 auto; touch-action: pan-x pan-y; user-select: none; -webkit-touch-callout: none; }
+.lying > :disabled { pointer-events: none; }
 
 
 /* A full table needs the room of the title. */
@@ -219,8 +224,6 @@
 
 @media (max-width: 760px) {
   .caption { top: calc(var(--cover-top, 96px) + 4px); }
-  .followed { left: 12px; }
-  .followed img { max-width: 34vw; max-height: 24dvh; }
   .hand > .held { margin-right: 6px; padding: 4px 6px; font-size: .88rem; }
   .settingsButton, .iconButton { min-width: 44px; padding: 0 10px; }
   .settingsButton span { display: none; }
@@ -291,7 +294,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hand, .hand[data-hidden], .hand .card { transition: none; }
-  .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .followed, .clearing .card { animation: none; }
+  .clearing[data-alone], .planted, .planted[data-arriving] > *, .shown, .clearing .card { animation: none; }
   .fading { transition: none; }
   .warning { animation: none; }
 }

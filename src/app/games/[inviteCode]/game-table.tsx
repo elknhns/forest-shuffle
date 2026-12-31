@@ -1,6 +1,5 @@
 "use client";
 
-import { Modal } from "@mantine/core";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getCard, getSpecies, type CardFace, type Tag } from "../../../game/engine/cards";
@@ -13,7 +12,9 @@ import { drawCount, HAND_LIMIT } from "../../../game/engine/state";
 import { suggestPayment } from "../../../game/engine/suggest-payment";
 import type { GameView } from "../../../game/engine/view";
 import { askedOptions, isLearners, lastMove, nextMove, type Move, type Phase } from "../../../game/tutorial";
-import { CardArt, cardName } from "./card-art";
+import { Slide, useSlide } from "../../components/slide";
+import { CardArt, cardFaces, cardName } from "./card-art";
+import { CardDetails, useReadingHint } from "./card-details";
 import { CardsView, type Target } from "./cards-view";
 import { Clearing } from "./clearing";
 import { Coach } from "./coach";
@@ -30,8 +31,9 @@ import { isReady, missesBonus } from "./play-panel";
 import { isOverPayment, PlayStage } from "./play-stage";
 import { ShownCards } from "./shown-cards";
 import { TopBar } from "./top-bar";
-import { TurnClock } from "./turn-clock";
+import { TimeWarning, TurnClock } from "./turn-clock";
 import type { Game } from "./use-game";
+import { FollowedCard, useCover } from "./followed-card";
 import { useInsets } from "./use-insets";
 
 /** The card that lies in the middle of the screen. `near` is the tree on which it was dropped. */
@@ -62,7 +64,7 @@ type GameTableProps = {
   hasPicture: boolean;
   world: React.RefObject<ForestWorld | null>;
   scene: React.RefObject<SceneHandlers>;
-  onCover: (insets: Insets) => void;
+  onCover: (insets: Insets, isBarHidden?: boolean) => void;
   /** From the final boards back to the results; there is no hand any more. */
   onResults: () => void;
   /** Somebody learns the game: a coach says what to do, and only that can be done. */
@@ -115,8 +117,9 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
 
   const top = useRef<HTMLElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  useSlide(top, "top");
+  useSlide(bottom, "bottom");
   const insets = useInsets(top, bottom);
-  useEffect(() => onCover(insets), [insets, onCover]);
 
   const ownId = view.viewerId ?? view.players[0].id;
   const finished = view.status === "finished";
@@ -128,6 +131,11 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
   const holderId = turnId ?? view.currentPlayerId;
   const pending = myTurn ? view.pending : null;
   const busy = sending || watching !== null;
+  const { hint: readingHint, learned } = useReadingHint(myTurn && !teaches ? view.turn : null);
+  const readCard = useCallback((cardId: string) => {
+    learned();
+    setInspected(cardFaces(cardId));
+  }, [learned]);
   /** What a tutorial wants now, and while something is watched, what led to it. */
   const asked = teaches ? nextMove(view.version) : null;
   const [told, setTold] = useState<Move | null>(null);
@@ -168,6 +176,10 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
   /** Everybody watches in 3D, and afterwards the cards come back to whoever had them open. */
   const borrowed = playing && settings.movesIn3d;
   const showingCards = !hasPicture || (prefersCards && !borrowed);
+  /** The camera is with an animal or a tree, and its card is all there is beside it. */
+  const reading = followed !== null && !showingCards && watching === null;
+  const cover = useCover(reading, insets);
+  useEffect(() => onCover(cover, reading), [cover, onCover, reading]);
   /** What the switch offers. While nothing moves but more is to come, it leads straight back to the cards. */
   const offersCards = !prefersCards || (borrowed && !watching);
   const dragged = pulled && canPlay && !watching && view.hand.includes(pulled.cardId) ? pulled : null;
@@ -256,8 +268,16 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
     }
     setPicked(null);
   }
+  const closeSettings = useRef(settings.onToggle);
+  closeSettings.current = settings.onToggle;
   useEffect(() => {
-    scene.current.onInspect = setFollowed;
+    scene.current.onInspect = (face) => {
+      setFollowed(face);
+      if (face) {
+        setShowingLog(false);
+        closeSettings.current(false);
+      }
+    };
   }, [scene]);
   useEffect(() => {
     scene.current.onTake = choose;
@@ -441,15 +461,17 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
   const symbols = deer && own ? countSymbol(own.forest, deer) + 1 : 0;
   const phase: Phase = draft ? (ready ? "ready" : bill ? "pay" : !draft.option ? "half" : "start") : inMiddle ? (toTake ? "picked" : "middle") : "start";
   const oneFits = !teaches && !draft && !drewOne && canDraw && view.hand.length === HAND_LIMIT - 1;
+  /** Where it would not lie above something more important. */
+  const showsReading = readingHint !== null && !hidesHand && !draft && !dragged && !starting && !watching;
   const clock = finished || deadline === null ? null : <TurnClock className={styles.clock} deadline={deadline} />;
 
   return (
     <Gliding onLeave={(cardId, from) => world.current?.leave(cardId, from)} still={still}>
-    <main className={styles.table} data-ending={watching?.type === "winter" && watching.stage === 3} data-suspense={suspense} data-watching={watching !== null} style={{ "--cover-top": insets.top > 0 ? `${insets.top}px` : undefined, "--cover-bottom": insets.bottom > 0 ? `${insets.bottom}px` : undefined } as React.CSSProperties}>
+    <main className={styles.table} data-reading={reading} data-ending={watching?.type === "winter" && watching.stage === 3} data-suspense={suspense} data-watching={watching !== null} style={{ "--cover-top": insets.top > 0 ? `${insets.top}px` : undefined, "--cover-bottom": insets.bottom > 0 ? `${insets.bottom}px` : undefined } as React.CSSProperties}>
       <h1 className={styles.unseen}>{finished ? "Final boards" : "Forest Shuffle 3D"}</h1>
       <Fading>
         {!showingCards ? null : cardsOf === MIDDLE ? (
-          <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} only={toLearn?.take} onTake={choose} view={view} />
+          <Clearing alone canDraw={canDraw} chosen={toTake} grounded={hasPicture} only={toLearn?.take} onRead={readCard} onTake={choose} view={view} />
         ) : (
           <CardsView
             arriving={watching?.type === "plant" ? watching : null}
@@ -464,7 +486,7 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
           />
         )}
       </Fading>
-      {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded only={toLearn?.take} onTake={choose} view={view} /> : null}
+      {!showingCards && inMiddle ? <Clearing alone={false} canDraw={canDraw} chosen={toTake} grounded only={toLearn?.take} onRead={readCard} onTake={choose} view={view} /> : null}
 
       <TopBar
         settings={<SettingsButton onClick={() => { settings.onToggle(!settings.open); setShowingLog(false); }} open={settings.open} />}
@@ -473,15 +495,12 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
         lit={visitedId === ownId ? wanted : []} onVisit={onVisit} ref={top} turnId={turnId} view={view} visitedId={visitedId} />
       {showingLog ? <LogPanel onClose={() => setShowingLog(false)} onInspect={setInspected} view={view} /> : null}
 
-      <p aria-live="polite" className={styles.caption} hidden={!watching || watching.type === "winter"}>{watching && watching.type !== "winter" ? describe(watching, view) : null}</p>
+      <div aria-live="polite" className={styles.live}>
+        {watching && watching.type !== "winter" ? <Slide as="p" className={styles.caption} key={watching.id} way="top">{describe(watching, view)}</Slide> : null}
+      </div>
+      {deadline !== null && !watching && (myTurn || swapping) ? <TimeWarning deadline={deadline} key={view.turn} /> : null}
 
-      {followed && !showingCards ? (
-        <aside aria-label={getSpecies(followed.species).name} className={styles.followed}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img alt={`${getSpecies(followed.species).name}: ${getSpecies(followed.species).text}`} key={followed.image} src={followed.image} />
-          <button aria-label="Back to the forest" onClick={() => world.current?.letGo()} type="button">×</button>
-        </aside>
-      ) : null}
+      {reading ? <FollowedCard face={followed} key={followed.image} onClose={() => world.current?.letGo()} /> : null}
 
       {watching && showingCards ? <ShownCards event={watching} /> : null}
 
@@ -494,6 +513,7 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
           fitting={fitting(draft)}
           movable={seeksTree || (!showingCards && (draft.option?.spots?.length ?? 0) > 1)}
           onChoose={chooseOption}
+          onRead={readCard}
           onTakeBack={pay}
           options={ways}
           over={Boolean(dragged?.paying && isOverPayment(dragged.x, dragged.y))}
@@ -505,76 +525,71 @@ export function GameTable({ game, visitedId, onVisit, turnId, watching, playing,
       <div className={styles.bottom} ref={bottom}>
         <div className={styles.prompts}>
           {lesson && !finished ? <Coach move={lesson} phase={phase} watching={playing || watching !== null} /> : null}
-          {error ? <p className={`problem ${styles.prompt}`} role="alert">{error}</p> : null}
+          {error ? <Slide as="p" className={`problem ${styles.prompt}`} key={error} role="alert">{error}</Slide> : null}
           {settings.struggling && !offered && hasPicture && !prefersCards ? (
-            <div className={styles.offer} role="status">
+            <Slide as="div" className={styles.offer} role="status">
               <p>The 3D picture is slow on this device. Cards view is lighter.</p>
               <button className={`button ${styles.small}`} data-main="" onClick={() => { setOffered(true); setWantsCards(true); settings.onLighten(); }} type="button">Use cards view</button>
               <button className={`button ${styles.small}`} data-plain="" onClick={() => setOffered(true)} type="button">Stay in 3D</button>
-            </div>
+            </Slide>
           ) : null}
           {swapping && !watching ? (
-            <section aria-label="Your first cards" className={styles.swap}>
+            <Slide as="section" aria-label="Your first cards" className={styles.swap}>
               <h2 className="display">No tree in your hand</h2>
               <p>Swap all 6 cards once. The old ones leave the game.</p>
               <div>
                 <button className="button" data-main="" disabled={busy} onClick={() => void send({ type: "redraw" })} type="button">Draw 6 new cards</button>
                 <button className="button" disabled={busy} onClick={() => void send({ type: "keep" })} type="button">Keep hand</button>
               </div>
-            </section>
+            </Slide>
           ) : null}
-          <p aria-live="polite" className={styles.prompt} hidden={!hint && !oneFits}>
-            {hint}
-            {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
-          </p>
+          <div aria-live="polite" className={styles.live} hidden={!hint && !oneFits && !showsReading}>
+            {hint || oneFits || showsReading ? (
+              <Slide as="p" className={styles.prompt}>
+                {hint}
+                {oneFits ? <span data-warning="">You hold {HAND_LIMIT - 1} of {HAND_LIMIT} cards, so you can draw only 1</span> : null}
+                {showsReading ? <span>{readingHint}</span> : null}
+              </Slide>
+            ) : null}
+          </div>
         </div>
         <div className={styles.moves}>
-          {finished ? <button className={`button ${styles.small}`} data-main="" onClick={onResults} type="button">Back to results</button> : null}
+          {finished ? <Slide as="button" className={`button ${styles.small}`} data-main="" onClick={onResults} type="button">Back to results</Slide> : null}
           {draft ? (
             <>
-              <button className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</button>
-              {sapling ? <button className={`button ${styles.small}`} disabled={busy} onClick={() => flip(sapling)} type="button">{draft.option?.as === "sapling" ? "Flip back" : "Flip to sapling"}</button> : null}
-              <button className={`button ${styles.small}`} data-main="" disabled={!ready || busy} onClick={() => void confirmPlay()} type="button">{draft.option?.as === "sapling" ? "Plant sapling" : missesBonus(draft) && ready ? "Play without bonus" : "Play card"}</button>
+              <Slide as="button" className={`button ${styles.small}`} onClick={() => setDraft(null)} type="button">Cancel</Slide>
+              {sapling ? <Slide as="button" className={`button ${styles.small}`} disabled={busy} onClick={() => flip(sapling)} type="button">{draft.option?.as === "sapling" ? "Flip back" : "Flip to sapling"}</Slide> : null}
+              <Slide as="button" className={`button ${styles.small}`} data-main="" disabled={!ready || busy} onClick={() => void confirmPlay()} type="button">{draft.option?.as === "sapling" ? "Plant sapling" : missesBonus(draft) && ready ? "Play without bonus" : "Play card"}</Slide>
             </>
           ) : null}
-          {!draft && inMiddle ? <button className={`button ${styles.small}`} onClick={() => { setPicked(null); onVisit(ownId); }} type="button">Back</button> : null}
-          {!draft && inMiddle && drawsNow ? <button className={`button ${styles.small}`} data-main="" disabled={!canDraw || !toTake} onClick={() => toTake && void takeCard(toTake)} type="button">{takesBoth ? "Take 2 cards" : "Take card"}</button> : null}
+          {!draft && inMiddle ? <Slide as="button" className={`button ${styles.small}`} onClick={() => { setPicked(null); onVisit(ownId); }} type="button">Back</Slide> : null}
+          {!draft && inMiddle && toTake && toTake !== "deck" ? <Slide as="button" className={`button ${styles.small}`} onClick={() => readCard(toTake)} type="button">Card details</Slide> : null}
+          {!draft && inMiddle && drawsNow ? <Slide as="button" className={`button ${styles.small}`} data-main="" disabled={!canDraw || !toTake} onClick={() => toTake && void takeCard(toTake)} type="button">{takesBoth ? "Take 2 cards" : "Take card"}</Slide> : null}
           {!draft && !inMiddle && drawsNow ? (
-            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : toDraw === 1 ? "Draw 1 card" : "Draw cards"}</button>
+            <Slide as="button" className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => onVisit(MIDDLE)} type="button">{drewOne ? "Draw second card" : toDraw === 1 ? "Draw 1 card" : "Draw cards"}</Slide>
           ) : null}
           {!draft && pending?.type === "play" ? (
-            <button className={`button ${styles.small}`} disabled={busy} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</button>
+            <Slide as="button" className={`button ${styles.small}`} disabled={busy} onClick={() => void send({ type: "done" })} type="button">{pending.many ? "Done playing cards" : "Skip"}</Slide>
           ) : null}
           {choosingCave ? (
-            <button className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
+            <Slide as="button" className={`button ${styles.small}`} data-main="" disabled={busy} onClick={() => void send({ type: "raccoon", cardIds: caveCards })} type="button">
               {caveCards.length === 0 ? "Keep all cards" : `Put ${caveCards.length} in the cave`}
-            </button>
+            </Slide>
           ) : null}
           {finished ? null : (
             <p className={styles.turn}>{swapping ? "Choose your cards" : !starting && holderId === view.viewerId ? "Your turn" : `Waiting for ${starting ? view.choosing.map((id) => playerName(view, id)).join(", ") : playerName(view, holderId)}`} {clock}{view.extraTurns > 0 ? <span>Another turn follows</span> : null}</p>
           )}
         </div>
-        {finished ? null : <Hand allowed={onlySome || (teaches && canPlay && !watching) ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
+        {finished ? null : <Hand allowed={onlySome || (teaches && canPlay && !watching) ? allowedParts : undefined} cards={view.hand} hidden={hidesHand} enabled={!watching && (canPlay || choosingCave) && (!bill || owes)} laidOut={draft && !watching ? [draft.cardId, ...draft.payment] : []} loose={canPlay && !watching && (!draft?.option || owes)} onDrag={dragHandCard} onSelect={selectHandCard} onRead={readCard} pulledId={dragged?.cardId} roleOf={roleOf} />}
         <div className={styles.views}>
-          {finished || myTurn || starting ? null : <button className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</button>}
+          {finished || myTurn || starting ? null : <Slide as="button" className={`button ${styles.small}`} onClick={() => setPeeks(!peeks)} type="button">{peeks ? "Hide hand" : "Show hand"}</Slide>}
           {hasPicture ? <button className={`button ${styles.small}`} onClick={() => { onLeave?.(); setWantsCards(offersCards); }} type="button">{offersCards ? "Cards view" : "3D view"}</button> : null}
         </div>
       </div>
 
       {dragged ? <div className={styles.dragged} data-card={dragged.cardId} data-carried="" data-over={dragged.paying ? isOverPayment(dragged.x, dragged.y) : dragged.spot !== null && playable?.length !== 0} data-refused={playable?.length === 0} style={{ left: dragged.x, top: dragged.y }}><CardArt cardId={dragged.cardId} playable={playable} /></div> : null}
 
-      <Modal centered onClose={() => setInspected([])} opened={inspected.length > 0} title="Card details">
-        {inspected.map((face) => (
-          <div className={styles.inspect} key={face.image}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt="" src={face.image} />
-            <div>
-              <strong>{getSpecies(face.species).name}</strong>
-              <p>{getSpecies(face.species).text}</p>
-            </div>
-          </div>
-        ))}
-      </Modal>
+      <CardDetails faces={inspected} onClose={() => setInspected([])} />
     </main>
     </Gliding>
   );

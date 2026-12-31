@@ -3,21 +3,17 @@
 import React, { useActionState, useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 
 import type { SignedInUser } from "../../../auth/service";
-import { playerCounts, turnLimits, type ExpansionId, type RoomSettings } from "../../../game/room";
+import { playerCounts, turnLimits, type RoomSettings } from "../../../game/room";
 import type { TableSummary } from "../../../game/table-store";
 import { CardAvatar } from "../../components/card-avatar";
+import { Slide, useSlide } from "../../components/slide";
 import { SubmitButton } from "../../components/submit-button";
-import { addBot, joinFromInvite, leaveRoom, removeBot, renameGuest, startMatch, updateSettings, type Problem } from "./actions";
+import { addBot, joinFromInvite, leaveRoom, removePlayer, renameGuest, setReady, updateSettings, type Problem } from "./actions";
 import { useBiomes } from "./biome-context";
+import { ExpansionPacks } from "./expansion-packs";
 import type { Insets } from "./forest-3d/world";
 import styles from "./room-panel.module.css";
 import { useInsets } from "./use-insets";
-
-const expansions: Array<{ id: ExpansionId; name: string }> = [
-  { id: "alpine", name: "Alpine" },
-  { id: "woodland-edge", name: "Woodland Edge" },
-  { id: "exploration", name: "Exploration" }
-];
 
 type RoomPanelProps = { table: TableSummary; user: SignedInUser | null };
 type FrameProps = { onCover: (insets: Insets) => void };
@@ -25,6 +21,7 @@ type FrameProps = { onCover: (insets: Insets) => void };
 /** Who is here and what will be played, floating above the world. Folded, only the next step stays. */
 export function RoomPanel({ table, user, onCover }: RoomPanelProps & FrameProps) {
   const panel = useRef<HTMLElement>(null);
+  useSlide(panel, "drawer", { enters: false });
   const insets = useInsets(panel);
   useEffect(() => onCover(insets), [insets, onCover]);
   const { inviteCode, players, settings } = table;
@@ -49,15 +46,16 @@ export function RoomPanel({ table, user, onCover }: RoomPanelProps & FrameProps)
           <h2 className={styles.heading}>Players <span>{players.length} of {settings.maxPlayers}</span></h2>
           <ul className={styles.seats}>
             {players.map((player, seat) => (
-              <li key={player.userId} style={{ "--island": biomeOf(seat).color } as React.CSSProperties}>
+              <Slide as="li" key={player.userId} style={{ "--island": biomeOf(seat).color } as React.CSSProperties}>
                 <CardAvatar card={player.avatarCard} name={player.name} />
                 <span>
                   <strong>{player.name}</strong> {[player.isHost && "host", player.isBot && "bot", player.userId === user?.id && "you"].filter(Boolean).join(", ")}
                 </span>
-                {me?.isHost && player.isBot ? (
-                  <form action={removeBot.bind(null, inviteCode, player.userId)}><SubmitButton label={`Remove ${player.name}`} pending="Removing…" plain>Remove</SubmitButton></form>
+                <span className={styles.ready} data-ready={player.isReady}>{player.isReady ? "Ready" : "Not ready"}</span>
+                {me?.isHost && !player.isHost ? (
+                  <form action={removePlayer.bind(null, inviteCode, player.userId)}><SubmitButton label={`Remove ${player.name}`} pending="Removing…" plain>Remove</SubmitButton></form>
                 ) : null}
-              </li>
+              </Slide>
             ))}
             {Array.from({ length: Math.max(0, settings.maxPlayers - players.length) }, (_, index) => (
               <li className={styles.open} key={index}>
@@ -104,19 +102,28 @@ function NextStep({ table, me, user, full }: RoomPanelProps & { me: TableSummary
       <SubmitButton mist="leave" pending="Leaving…" plain>{me.isHost ? "Close room" : "Leave room"}</SubmitButton>
     </form>
   );
-  if (!me.isHost) {
-    return <><p aria-live="polite" className={styles.wait}>Waiting for {table.hostDisplayName} to start the game.</p>{leave}</>;
-  }
   const obstacle = players.length < 2 ? "Waiting for a second player" : settings.expansions.length > 0 ? "Turn off the expansions to start" : null;
+  const missing = players.filter(({ isReady, userId }) => !isReady && userId !== me.userId).map(({ name }) => name);
+  const isLast = missing.length === 0;
   return (
     <>
-      <form action={startMatch.bind(null, inviteCode)}>
-        <SubmitButton disabled={obstacle !== null} main pending="Shuffling the cards…">{obstacle ?? `Start with ${players.length} players`}</SubmitButton>
+      <p aria-live="polite" className={styles.wait}>
+        {obstacle ? "The game starts once everybody is ready." : isLast ? "Everybody else is ready." : `${me.isReady ? "You are ready. " : ""}Waiting for ${inWords(missing)}.`}
+      </p>
+      <form action={setReady.bind(null, inviteCode, !me.isReady)}>
+        {me.isReady ? (
+          <SubmitButton pending="One moment…">Not ready yet</SubmitButton>
+        ) : (
+          <SubmitButton disabled={obstacle !== null} main pending={isLast ? "Shuffling the cards…" : "One moment…"}>{obstacle ?? (isLast ? `Start with ${players.length} players` : "I’m ready")}</SubmitButton>
+        )}
       </form>
       {leave}
     </>
   );
 }
+
+/** "Ana", "Ana and Budi", "Ana, Budi and Cici". */
+const inWords = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function Invitation({ inviteCode }: { inviteCode: string }) {
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
@@ -207,7 +214,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
         hint={shown.visibility === "public" ? "Listed under Rooms, so anyone can join." : "Only people with the link or the code can join."}
         label="Who can join"
         onChange={(visibility) => change({ visibility })}
-        options={[{ value: "private", label: "Invited only" }, { value: "public", label: "Anyone" }]}
+        options={[{ value: "private", label: "Private" }, { value: "public", label: "Public" }]}
         value={shown.visibility}
       />
       <Choice
@@ -226,22 +233,7 @@ function Settings({ settings, seated, editable, inviteCode }: SettingsProps) {
         options={[{ value: "shown", label: "Shown" }, { value: "hidden", label: "Hidden" }]}
         value={shown.showPoints ? "shown" : "hidden"}
       />
-      <fieldset>
-        <legend>Expansions</legend>
-        <div className={styles.choices}>
-          {expansions.map(({ id, name }) => {
-            const on = shown.expansions.includes(id);
-            return (
-              <label key={id}>
-                {/* An older room may still have one switched on, which then has to be switched off. */}
-                <input checked={on} disabled={!editable || !on} onChange={() => change({ expansions: shown.expansions.filter((other) => other !== id) })} type="checkbox" />
-                <span>{name}</span>
-              </label>
-            );
-          })}
-        </div>
-        <p className="hint">Not playable yet. For now every room plays the base game.</p>
-      </fieldset>
+      <ExpansionPacks editable={editable} on={shown.expansions} onTurnOff={(id) => change({ expansions: shown.expansions.filter((other) => other !== id) })} />
       {problem ? <p className="problem" role="alert">{problem}</p> : null}
     </div>
   );

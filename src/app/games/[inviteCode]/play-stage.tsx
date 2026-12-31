@@ -1,5 +1,6 @@
 import React from "react";
 
+import { Slide } from "../../components/slide";
 import { getCard, getSpecies, saplingImage, type Side } from "../../../game/engine/cards";
 import type { PlayOption } from "../../../game/engine/options";
 import { CardArt, cardName } from "./card-art";
@@ -28,10 +29,11 @@ type PlayStageProps = {
   over: boolean;
   onChoose: (option: PlayOption) => void;
   onTakeBack: (cardId: string) => void;
+  onRead: (cardId: string) => void;
 };
 
 /** The card that is being played, large in the middle of the screen. Its halves are pressed directly, and below it is where it is paid. */
-export function PlayStage({ cardId, options, fitting, chosen, payment, aside, movable, worth, busy, over, onChoose, onTakeBack }: PlayStageProps) {
+export function PlayStage({ cardId, options, fitting, chosen, payment, aside, movable, worth, busy, over, onChoose, onTakeBack, onRead }: PlayStageProps) {
   const card = getCard(cardId);
   const flipped = chosen?.as === "sapling";
   const halves = card.kind === "split" ? options.filter(({ as }) => as !== "sapling") : [];
@@ -61,6 +63,7 @@ export function PlayStage({ cardId, options, fitting, chosen, payment, aside, mo
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img alt="" className={styles.back} src={saplingImage} />
         </div>
+        <button aria-label={`Details of ${cardName(cardId)}`} className={styles.read} onClick={() => onRead(cardId)} title="Card details" type="button">i</button>
       </div>
       <Info chosen={chosen} movable={movable} open={open} options={options} payment={payment} worth={worth} />
       {paying ? <PaymentZone onTakeBack={onTakeBack} option={chosen} over={over} payment={payment} /> : null}
@@ -79,10 +82,10 @@ function Info({ chosen, open, options, payment, movable, worth }: InfoProps) {
   if (!chosen) {
     const ways = open.map((option) => `${nameOf(option)} ${places[option.as as Side]}`);
     return (
-      <div aria-live="polite" className={styles.info}>
+      <Slide as="div" aria-live="polite" className={styles.info}>
         <h2>{open.length > 0 ? "Press a half to choose it" : "This card cannot be played now"}</h2>
         <p>{open.length > 0 ? ways.join(", or ") : (options.find(({ blocked }) => blocked)?.blocked ?? "There is no room for it at this tree")}</p>
-      </div>
+      </Slide>
     );
   }
   const { cost, face, blocked } = chosen;
@@ -93,7 +96,7 @@ function Info({ chosen, open, options, payment, movable, worth }: InfoProps) {
   const result = lights.includes("missed") ? "lost" : lit === cost ? "earned" : "open";
   const leaves = ribbon && `${cost} ${ribbon.name} ${cost === 1 ? "leaf" : "leaves"}`;
   return (
-    <div aria-live="polite" className={styles.info} style={{ "--ribbon": ribbon?.color, "--ribbon-ink": ribbon?.ink } as React.CSSProperties}>
+    <Slide as="div" aria-live="polite" className={styles.info} style={{ "--ribbon": ribbon?.color, "--ribbon-ink": ribbon?.ink } as React.CSSProperties}>
       <h2>{nameOf(chosen)}</h2>
       <p>{blocked ?? (face ? (cost === 0 ? "Free" : `Costs ${cardsOf(cost)}`) : "Free, face down")}</p>
       {worth ? <p className={styles.worth}><strong>{worth.points} points if played now</strong><span>{worth.reason}</span></p> : null}
@@ -110,7 +113,7 @@ function Info({ chosen, open, options, payment, movable, worth }: InfoProps) {
       ) : null}
       {chosen.treeIds && movable ? <p className={styles.next}>Now press the tree it belongs to</p> : null}
       {chosen.spots && movable ? <p className={styles.next}>Press the ground to choose another place</p> : null}
-    </div>
+    </Slide>
   );
 }
 
@@ -120,7 +123,7 @@ type PaymentZoneProps = { option: PlayOption; payment: string[]; over: boolean; 
 function PaymentZone({ option, payment, over, onTakeBack }: PaymentZoneProps) {
   const missing = option.cost - payment.length;
   return (
-    <section aria-label="Pay for a card" className={styles.zone} data-full={missing <= 0} data-over={over} style={{ "--count": option.cost } as React.CSSProperties}>
+    <Slide as="section" aria-label="Pay for a card" className={styles.zone} data-full={missing <= 0} data-over={over} style={{ "--count": option.cost } as React.CSSProperties}>
       <p aria-live="polite">{missing > 0 ? `Drop ${missing}${payment.length > 0 ? " more" : ""} card${missing === 1 ? "" : "s"} here to pay` : `${payment.length === 1 ? "This card goes" : "These cards go"} to the clearing`}</p>
       <div className={styles.slots}>
         {payment.map((paid) => (
@@ -128,7 +131,7 @@ function PaymentZone({ option, payment, over, onTakeBack }: PaymentZoneProps) {
         ))}
         {Array.from({ length: Math.max(0, missing) }, (_, index) => <span aria-hidden="true" className={styles.empty} key={index}>+</span>)}
       </div>
-    </section>
+    </Slide>
   );
 }
 

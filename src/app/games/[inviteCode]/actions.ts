@@ -72,11 +72,38 @@ export async function addBot(inviteCode: string): Promise<void> {
   await changeSeats(inviteCode, (hostId) => getTableStore().addBot({ inviteCode, hostId }));
 }
 
-export async function removeBot(inviteCode: string, botId: string): Promise<void> {
-  await changeSeats(inviteCode, (hostId) => getTableStore().removeBot({ inviteCode, hostId, botId }));
+/** A bot, or somebody who does not come. The others may all be ready by now. */
+export async function removePlayer(inviteCode: string, playerId: string): Promise<void> {
+  await changeSeats(inviteCode, async (hostId) => {
+    await getTableStore().removePlayer({ inviteCode, hostId, playerId });
+    await getMatchStore().startIfReady(inviteCode);
+  });
 }
 
-async function changeSeats(inviteCode: string, change: (hostId: string) => Promise<void>): Promise<void> {
+/** The last one who is ready starts the game. */
+export async function setReady(inviteCode: string, ready: boolean): Promise<void> {
+  await changeSeats(inviteCode, async (playerId) => {
+    await getTableStore().setReady({ inviteCode, playerId, ready });
+    await getMatchStore().startIfReady(inviteCode);
+  });
+}
+
+/** From a finished game to the room in which the same players go on. */
+export async function playAgain(inviteCode: string): Promise<void> {
+  const user = await getCurrentUser();
+  let next = inviteCode;
+  try {
+    if (user) {
+      next = (await getTableStore().rematch({ inviteCode, player: { id: user.id, displayName: user.displayName } })).inviteCode;
+      await getMatchStore().startIfReady(next);
+    }
+  } catch (error) {
+    console.error("Playing again failed", error);
+  }
+  redirect(pathOf(next));
+}
+
+async function changeSeats(inviteCode: string, change: (userId: string) => Promise<void>): Promise<void> {
   const user = await getCurrentUser();
   try {
     if (user) {
@@ -94,24 +121,13 @@ export async function leaveRoom(inviteCode: string): Promise<void> {
   try {
     if (user) {
       await getTableStore().leave({ inviteCode, playerId: user.id });
+      await getMatchStore().startIfReady(inviteCode);
     }
   } catch (error) {
     console.error("Leaving a room failed", error);
     redirect(pathOf(inviteCode));
   }
   redirect("/games");
-}
-
-export async function startMatch(inviteCode: string): Promise<void> {
-  const user = await getCurrentUser();
-  try {
-    if (user) {
-      await getMatchStore().start(inviteCode, user.id);
-    }
-  } catch (error) {
-    console.error("Starting a game failed", error);
-  }
-  redirect(pathOf(inviteCode));
 }
 
 function explain(error: unknown, otherwise: string): string {

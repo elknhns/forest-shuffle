@@ -9,13 +9,14 @@ import type { Biome } from "./biomes";
 import { createCrowd, type Crowd } from "./crowd";
 import { caveSize, createDen, createEyes } from "./den";
 import { fadeMaterial, fadeTo } from "./fade";
+import { gazeOf, GLANCE_SECONDS, glanceAt, sharedTurn, turnTowards, wrapped } from "./gaze";
 import { createGround } from "./ground";
 import { createLeafDetail, detailAt, type LeafDetail } from "./leaf-detail";
 import { throatOf } from "./limbs";
 import { createLitter } from "./litter";
 import { bladesOf, patchesFor, type Patch } from "./meadow";
 import { caveLook, lookOf, memberLook } from "./model-library";
-import { arrivalAt, arrivalTime, fluttering, HOWL, howlAt, huntAt, motions, peckAt, poseAt, saplingMotion, type Arrival, type Limbs, type Motion, type Place } from "./motion";
+import { arrivalAt, arrivalTime, fluttering, HOWL, howlAt, huntAt, motions, peckAt, poseAt, saplingMotion, type Arrival, type Limbs, type Motion, type Place, type Pose } from "./motion";
 import { createMovingMaterial, type MovingMaterial } from "./moving-material";
 import { createBanner, createNameTag } from "./name-sign";
 import { nestShape } from "./nest";
@@ -96,6 +97,8 @@ export type Item = {
   leaves: LeafDetail;
   /** When it is heard, in milliseconds; "soon" until the next picture tells the time. */
   calling: { startsIn: number; lasts: number; from: number | null } | null;
+  /** It looks at the camera for a moment; `from` is null until it has the time for it, and `turn` how far it turned last. */
+  glancing: { from: number | null; turn: number | null } | null;
   /** When it was drawn last. */
   drawnAt: number;
   /** The light that calls a newcomer to life, and since when. */
@@ -312,6 +315,55 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     return { limbs: { howl }, held: howl };
   }
 
+  /** How far it looks at the camera now, from 0 to 1. Nobody does it in the air or in the middle of a hop. */
+  function glanceOf(item: Item, now: number, own: Pose): number {
+    const { glancing, motion } = item;
+    if (!glancing || still || !item.arrived) {
+      return 0;
+    }
+    if (glancing.from === null) {
+      if (item.calling || own.airborne || (motion.kind === "hop" && (own.limbs.stretch !== 0 || own.limbs.hind !== 0))) {
+        return 0;
+      }
+      glancing.from = now;
+    }
+    const since = (now - glancing.from) / 1000;
+    if (since >= GLANCE_SECONDS) {
+      item.glancing = null;
+      return 0;
+    }
+    return glanceAt(since);
+  }
+
+  /** Turns it so that one of its eyes faces the camera, with its head as far as that goes. */
+  function lookBack({ glancing, face, mesh, place }: Item, current: Pose, heading: number, share: number, eye: Vector3): { pose: Pose; heading: number } {
+    const gaze = face && gazeOf[face.species];
+    if (!glancing || !gaze || share === 0) {
+      return { pose: current, heading };
+    }
+    const to = eye.clone().sub(mesh.position);
+    const angle = Math.atan2(-to.z, to.x) - heading;
+    // Once it has chosen a side it stays with it, also when the camera is moved.
+    const turn = turnTowards(angle, gaze.aside);
+    glancing.turn = glancing.turn === null ? turn : glancing.turn + wrapped(turn - glancing.turn);
+    // Up on a branch there is not much room to turn around.
+    const { neck, body } = sharedTurn(glancing.turn, gaze.most, place.height > 0.5 ? 0.5 : Math.PI);
+    const up = Math.max(-0.35, Math.min(0.5, Math.atan2(to.y - (gaze.head?.[1] ?? 0.4), Math.hypot(to.x, to.z)))) * Math.cos(gaze.aside);
+    const { limbs, stride, strideAt } = current;
+    const rest = 1 - share;
+    const stepping = body === 0 ? 0 : Math.min(1, Math.abs(body)) * Math.sin(share * Math.PI) * 0.5;
+    return {
+      heading: heading + body * share,
+      pose: {
+        ...current,
+        stride: Math.max(stride, stepping),
+        strideAt: strideAt + share * Math.PI * 2 * Math.ceil(Math.abs(body)),
+        // The head turns the other way around than the whole animal does, because the model is measured from its front to its side.
+        limbs: { ...limbs, look: limbs.look * rest - neck * share, nod: limbs.nod * rest + up * share, lean: limbs.lean * rest, knock: limbs.knock * rest, croak: limbs.croak * rest }
+      }
+    };
+  }
+
   /** Puts an item where it is at this moment and returns whether its model is here. */
   function animate(item: Item, now: number, started: number, eye: Vector3): boolean {
     const { mesh, moving, motion, place, home, rotation } = item;
@@ -344,12 +396,18 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       // Whoever calls stands still, and goes on afterwards where it stopped.
       item.bornAt += Math.min(100, now - item.drawnAt) * call.held;
     }
+    const ownNow = () => (done && !still ? poseAt(motion, place, Math.max(0, now - (item.bornAt as number)) / 1000) : pose);
+    const glance = item.glancing ? glanceOf(item, now, ownNow()) : 0;
+    if (item.glancing?.from != null) {
+      // Walking comes to rest little by little; whoever sits just stays as it is.
+      item.bornAt += Math.min(100, now - item.drawnAt) * (motion.kind === "walk" ? glance : 1);
+    }
     item.drawnAt = now;
-    const own = done && !still ? poseAt(motion, place, Math.max(0, now - item.bornAt) / 1000) : pose;
-    const current = call ? { ...own, stride: own.stride * (1 - call.held), limbs: { ...own.limbs, ...call.limbs } } : own;
+    const own = ownNow();
+    const posed: Pose = call ? { ...own, stride: own.stride * (1 - call.held), limbs: { ...own.limbs, ...call.limbs } } : glance > 0 ? { ...own, stride: own.stride * (1 - glance) } : own;
     const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
-    const target = new Vector3(home[0] + current.out * cos + current.aside * sin, home[1] + current.up + hopOf(item.counted, now, place.seed), home[2] - current.out * sin + current.aside * cos);
-    let heading = hunt(item, target, rotation + current.turn, now);
+    const target = new Vector3(home[0] + posed.out * cos + posed.aside * sin, home[1] + posed.up + hopOf(item.counted, now, place.seed), home[2] - posed.out * sin + posed.aside * cos);
+    let heading = hunt(item, target, rotation + posed.turn, now);
     if (item.shift === "due") {
       const turn = mesh.rotation.y - heading;
       item.shift = { from: mesh.position.clone().sub(target), turn: Math.atan2(Math.sin(turn), Math.cos(turn)), since: now };
@@ -362,6 +420,8 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       item.shift = left > 0 ? item.shift : null;
     }
     mesh.position.copy(target);
+    const { pose: current, heading: turned } = lookBack(item, posed, heading, glance, eye);
+    heading = turned;
     mesh.rotation.set(0, heading, current.tilt);
     moving.turn(heading);
     mesh.scale.set(look.scale * across, look.scale * high, look.scale * across);
@@ -501,7 +561,7 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
     if (light) {
       group.add(light.group);
     }
-    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, leaves: createLeafDetail(still), calling: null, drawnAt: 0, awakening: light && { light, since: null } };
+    return { mesh, moving, crowd, key, tree, face, counted, motion, place, home, rotation: 0, delay, bornAt: "waiting", arrived: settled, airborne: false, grass: null, shift: null, shown: 1, inPicture: true, leaves: createLeafDetail(still), calling: null, glancing: null, drawnAt: 0, awakening: light && { light, since: null } };
   }
 
   function remove(item: Item) {
@@ -690,6 +750,13 @@ export function createIsland({ name, biome, seat, season, still, closeUp, onLoad
       const item = items.get(key);
       if (item?.face && (throatOf[item.face.species] || drums(item.face.species))) {
         item.calling = { startsIn, lasts, from: null };
+      }
+    },
+    /** An animal that uses its eyes looks at the camera for a moment, as soon as it can. */
+    glance(key: string) {
+      const item = items.get(key);
+      if (item?.face && gazeOf[item.face.species] && !still) {
+        item.glancing = { from: null, turn: null };
       }
     },
     /** Whether it is on its wings, or still on its way here. */

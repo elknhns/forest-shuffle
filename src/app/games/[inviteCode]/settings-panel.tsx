@@ -1,4 +1,7 @@
+import Link from "next/link";
 import React, { useEffect, useRef } from "react";
+
+import { useSlide } from "../../components/slide";
 
 import type { Graphics, Level } from "./forest-3d/graphics";
 import styles from "./game-table.module.css";
@@ -16,14 +19,18 @@ type SettingsPanelProps = {
   level: Level | null;
   onChange: (graphics: Graphics) => void;
   onClose: () => void;
+  /** Somebody plays, and may want to do something else meanwhile. */
+  canLeave?: boolean;
 };
 
 /** What this device plays and how it draws the world. Nobody else at the table notices. */
-export function SettingsPanel({ sound, onSound, graphics, level, onChange, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ sound, onSound, graphics, level, onChange, onClose, canLeave = false }: SettingsPanelProps) {
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => close.current?.focus(), []);
+  const panel = useRef<HTMLElement>(null);
+  useSlide(panel, "sheet");
+  useEffect(() => close.current?.focus({ preventScroll: true }), []);
   return (
-    <aside aria-label="Settings" className={styles.panel} onKeyDown={({ key }) => key === "Escape" && onClose()}>
+    <aside aria-label="Settings" className={styles.panel} onKeyDown={({ key }) => key === "Escape" && onClose()} ref={panel}>
       <div className={styles.panelTitle}>
         <h2>Settings</h2>
         <button className={`button ${styles.small}`} data-plain="" onClick={onClose} ref={close} type="button">Close</button>
@@ -48,6 +55,13 @@ export function SettingsPanel({ sound, onSound, graphics, level, onChange, onClo
         ) : null}
         <p>The animals of the forest you look at call to each other.</p>
         {graphics ? <GraphicsChoices graphics={graphics} level={level} onChange={onChange} /> : null}
+        {canLeave ? (
+          <>
+            <h3>This game</h3>
+            <p>Your seat stays yours. You find this game again under Rooms.</p>
+            <Link className={`button ${styles.small}`} href="/games">Go to Rooms</Link>
+          </>
+        ) : null}
       </div>
     </aside>
   );

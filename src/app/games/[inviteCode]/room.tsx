@@ -9,6 +9,7 @@ import type { EventView } from "../../../game/engine/events";
 import type { GameView } from "../../../game/engine/view";
 import { askedCard } from "../../../game/tutorial";
 import type { TableSummary } from "../../../game/table-store";
+import { Slide } from "../../components/slide";
 import { Mist } from "../../components/mist";
 import { GameCode } from "./biome-context";
 import { rememberCount, wasCounted } from "./count-timeline";
@@ -22,6 +23,8 @@ import { SettingsButton, SettingsPanel } from "./settings-panel";
 import { ForestScene } from "./load-forest-scene";
 import { RoomPanel } from "./room-panel";
 import styles from "./room.module.css";
+import { ConnectionNotice } from "./connection-notice";
+import { fetchWithin } from "./use-connection";
 import { useGame, type Game } from "./use-game";
 import { useForestSound } from "./use-forest-sound";
 import { useGraphics } from "./use-graphics";
@@ -47,7 +50,8 @@ type RoomProps = {
 };
 
 export function Room({ view: firstView, ...room }: RoomProps) {
-  const { view, ...game } = useGame(room.table.inviteCode, firstView);
+  const { view, heard, ...game } = useGame(room.table.inviteCode, firstView);
+  useRefreshWhile(view === null, room.table.inviteCode, heard);
   return <World game={game} present={view} {...room} />;
 }
 
@@ -67,7 +71,8 @@ export function World({ table, user, present, game, header, teaches = false }: W
   const [picture, setPicture] = useState<"growing" | "ready" | "late" | "missing">("growing");
   const [visitedId, setVisitedId] = useState<string | null>(null);
   const [insets, setInsets] = useState<Insets>();
-  const cover = useCallback((panel: Insets) => setInsets({ ...panel, top: Math.max(panel.top, HEADER) }), []);
+  /** The bar at the top always takes its place, except while it is out of sight. */
+  const cover = useCallback((panel: Insets, isBarHidden = false) => setInsets(isBarHidden ? panel : { ...panel, top: Math.max(panel.top, HEADER) }), []);
   const showWorld = useCallback(() => setPicture("ready"), []);
   const showCards = useCallback(() => setPicture("missing"), []);
   const inspect = useCallback((face: CardFace | null) => scene.current.onInspect?.(face), []);
@@ -134,7 +139,6 @@ export function World({ table, user, present, game, header, teaches = false }: W
   }, [busy, canSee, isMine, playerId, playerName, turn]);
   const { graphics, pace, change, onPace } = useGraphics(world);
   const [showingSettings, setShowingSettings] = useState(false);
-  useRefreshWhile(view === null);
 
   const { players: seated } = table;
   const players = useMemo(() => view?.players ?? seated.map(({ userId, name }) => ({ id: userId, name, forest: noTrees, caveCount: 0 })), [seated, view]);
@@ -157,16 +161,16 @@ export function World({ table, user, present, game, header, teaches = false }: W
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
-        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} nextGame={teaches ? "Create a room" : undefined} onBoards={openBoards} onCounted={finishCount} onCover={cover} onDecided={bloom} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} inviteCode={teaches ? undefined : table.inviteCode} onBoards={openBoards} onCounted={finishCount} onCover={cover} onDecided={bloom} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
       ) : view ? (
         <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} teaches={teaches} turnId={turnId} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
-          <div className={styles.header}>
+          <Slide as="div" className={styles.header} way="top">
             {header}
             <span className={styles.wide}><FullscreenButton /></span>
             <SettingsButton onClick={() => setShowingSettings(!showingSettings)} open={showingSettings} />
-          </div>
+          </Slide>
           {picture === "missing" || picture === "late" ? (
             <section aria-label="Cards view" className={styles.cards}>
               <p>This browser cannot show the 3D forest. You can still play: every forest is shown as cards.</p>
@@ -175,10 +179,11 @@ export function World({ table, user, present, game, header, teaches = false }: W
           <RoomPanel onCover={cover} table={table} user={user} />
         </>
       )}
-      {showingSettings && graphics && sounds?.settings ? <SettingsPanel graphics={picture === "missing" ? null : graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingSettings(false)} onSound={sounds.change} sound={sounds.settings} /> : null}
+      {showingSettings && graphics && sounds?.settings ? <SettingsPanel canLeave={view?.status === "active" && !teaches} graphics={picture === "missing" ? null : graphics} level={pace?.level ?? null} onChange={change} onClose={() => setShowingSettings(false)} onSound={sounds.change} sound={sounds.settings} /> : null}
       {graphics?.showRate && pace && picture !== "missing" ? <output className={styles.rate}>{pace.rate} fps</output> : null}
       {view?.status === "active" && view.winterCards >= 2 ? <Frost /> : null}
       {watching ? null : <TurnSplash splash={splash} />}
+      <ConnectionNotice connection={game.connection} sending={game.sending} top={Math.max(insets?.top ?? 0, HEADER)} />
       <WinterOverlay frameRate={graphics?.frameRate} level={pace?.level} stage={watching?.type === "winter" ? watching.stage : mood.winter} still={still} />
       <Mist parted={picture !== "growing"} title="Growing the forest"><p>{teaches ? "Your first trees are waiting" : `Entering ${table.inviteCode}`}</p></Mist>
     </GameCode.Provider>
@@ -192,18 +197,33 @@ function useStillness(): boolean | null {
   return still;
 }
 
-/** Keeps the room current, so everyone enters the game once the host starts it. */
-function useRefreshWhile(waiting: boolean) {
+/** Keeps the room current, so everyone enters the game once it starts. */
+function useRefreshWhile(waiting: boolean, inviteCode: string, heard: () => void) {
   const router = useRouter();
   useEffect(() => {
     if (!waiting) {
       return;
     }
-    const timer = setInterval(() => {
-      if (!document.hidden) {
-        router.refresh();
+    let isOver = false;
+    // Without a connection a refresh would leave the room for an error page of the browser, so the table is asked first.
+    const ask = async () => {
+      if (document.hidden) {
+        return;
       }
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router, waiting]);
+      try {
+        const answer = await fetchWithin(REFRESH_MS, `/games/${encodeURIComponent(inviteCode)}/state`, { cache: "no-store" });
+        if (!isOver && answer.status < 500) {
+          heard();
+          router.refresh();
+        }
+      } catch {
+        // It asks again soon, and whoever waits is told.
+      }
+    };
+    const timer = setInterval(() => void ask(), REFRESH_MS);
+    return () => {
+      isOver = true;
+      clearInterval(timer);
+    };
+  }, [heard, inviteCode, router, waiting]);
 }
