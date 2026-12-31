@@ -1,4 +1,5 @@
 import type { SpeciesId } from "../../../../game/engine/cards";
+import { DRUM_SECONDS, knockAt } from "../../../sound/drum";
 import { burrowAt, DEPTH } from "./burrow";
 import { between, clamp, ease, through, vary, type Keys } from "./easing";
 
@@ -115,6 +116,9 @@ export type Limbs = {
   croak: number;
   /** How far its muzzle is raised to the sky, from 0 to 1. */
   howl: number;
+  /** How far a bird bends its neck down to the wood in front of it, and how near its beak is to it, both from 0 to 1. */
+  lean: number;
+  knock: number;
 };
 
 /** Seen from its place: `out` leads away from the trunk, `aside` to the side, and a turn of 0 faces outwards. */
@@ -154,7 +158,7 @@ const isOnBranch = ({ height }: Place) => height > 0.5;
 const TOO_NARROW = 0.3;
 /** Rising from a seat and settling on it, and how long wings take to open or close there, in seconds. */
 const [LIFT, UNFOLD] = [0.65, 0.42];
-const relaxed: Limbs = { press: 0, stretch: 0, hind: 0, front: 0, nod: 0, look: 0, ears: 0, rear: 0, croak: 0, howl: 0 };
+const relaxed: Limbs = { press: 0, stretch: 0, hind: 0, front: 0, nod: 0, look: 0, ears: 0, rear: 0, croak: 0, howl: 0, lean: 0, knock: 0 };
 const resting: Pose = { out: 0, up: 0, aside: 0, turn: 0, tilt: 0, airborne: false, stride: 0, strideAt: 0, flap: 0, flapAt: 0, fold: 1, limbs: relaxed };
 
 /** A drop-shaped round: at 0 and 1 it is home, at 0.5 it is furthest away. */
@@ -504,6 +508,23 @@ export function poseAt(motion: Motion, place: Place, time: number): Pose {
 export const HOWL = { rises: 0.55, sinks: 0.9 };
 /** How far an animal has raised its head for a call that lasts so long, `since` seconds after it began; below 0 the call is still to come. */
 export const howlAt = (since: number, lasts: number): number => ease((since + HOWL.rises) / HOWL.rises) * (1 - ease((since - lasts + 0.2) / HOWL.sinks));
+
+/** A bird bends down before it drums, and straightens up after the last knock, in seconds. */
+export const PECK = { rises: 0.4, sinks: 0.6 };
+/** How it drums, `since` seconds after the first knock: its beak touches the wood exactly when a knock is heard, and is furthest away between two. */
+export function peckAt(since: number): Pick<Limbs, "lean" | "knock"> {
+  const lean = ease((since + PECK.rises) / PECK.rises) * (1 - ease((since - DRUM_SECONDS) / PECK.sinks));
+  if (since < 0 || since >= DRUM_SECONDS) {
+    // It strikes out for the first knock, and rests after the last one.
+    return { lean, knock: since < 0 ? ease(1 + since / 0.06) : 1 - ease((since - DRUM_SECONDS) / 0.1) };
+  }
+  let knock = 0;
+  while (knockAt(knock + 1) <= since) {
+    knock += 1;
+  }
+  const share = (since - knockAt(knock)) / (knockAt(knock + 1) - knockAt(knock));
+  return { lean, knock: (1 + Math.cos(share * TAU)) / 2 };
+}
 
 /** How often a bat visits a swarm of gnats, how fast it gets there, and how long it hunts in it, in seconds. */
 const HUNT = { every: [18, 38], speed: 2.4, least: 1.4, lasts: 4.5 };

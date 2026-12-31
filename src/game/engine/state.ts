@@ -37,7 +37,16 @@ export type Step =
       deferred: Step[];
     };
 
-export type LogEntry = { version: number; playerId: string; text: string };
+/** The cards that a line of the log is about; a null is one that nobody may know. */
+export type LoggedCards = {
+  cards?: Array<string | null>;
+  /** Only the player themself may see them. */
+  secret?: boolean;
+  /** How the card was played, if it was. */
+  as?: PlayAs;
+};
+/** Entries from before cards were shown have only their text. */
+export type LogEntry = { version: number; playerId: string; text: string } & LoggedCards;
 
 export type GameState = {
   rules: "base";

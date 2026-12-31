@@ -25,6 +25,8 @@ type FinalCountProps = {
   arrived: boolean;
   /** Whoever saw the count before starts with the table. */
   counted: boolean;
+  /** The winner is known. */
+  onDecided?: () => void;
   onCounted: () => void;
   onBoards: () => void;
   onCover: (insets: Insets) => void;
@@ -33,7 +35,7 @@ type FinalCountProps = {
 };
 
 /** Counts one group after another for everybody at once, and then shows who won. */
-export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onCounted, onBoards, onCover, nextGame = "New room" }: FinalCountProps) {
+export function FinalCount({ view: { players }, still, world, ready, arrived, counted, onDecided, onCounted, onBoards, onCover, nextGame = "New room" }: FinalCountProps) {
   const [startsAtTable] = useState(counted);
   const { seconds, skip, replay } = useSeconds(ready, startsAtTable || still ? count.table : 0);
   const scores = useMemo(() => players.map(pointsOf), [players]);
@@ -50,6 +52,11 @@ export function FinalCount({ view: { players }, still, world, ready, arrived, co
   }, [onCounted, phase]);
 
   const decided = phase === "winner" || phase === "table";
+  useEffect(() => {
+    if (decided && ready) {
+      onDecided?.();
+    }
+  }, [decided, onDecided, ready]);
   useEffect(() => {
     const winners = winnersOf(players).map((player) => islandOf(players.indexOf(player)));
     world.current?.lookDown(false);

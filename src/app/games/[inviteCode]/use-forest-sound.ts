@@ -7,11 +7,14 @@ import { layoutForest } from "../../../game/engine/forest-layout";
 import type { GameView } from "../../../game/engine/view";
 import { DEAL, openingsOf, SHOW_AFTER_MS, WIND } from "../../../game/scene-time";
 import { useSound } from "../../sound/sound-provider";
+import { voices } from "../../sound/voices";
 import { islandOf, MIDDLE } from "./forest-3d/middle";
 import type { ForestWorld } from "./forest-3d/world";
 
 /** An animal comes from the edge of the forest before it calls, in seconds. */
 const ARRIVES = 1.1;
+/** Whoever needs a seat for it has to land first. */
+const LANDS = 3;
 /** The leaves fly as the crown opens. */
 const BURSTS = 0.4;
 /** More at once are not heard as single cards. */
@@ -34,6 +37,8 @@ type Options = {
   suspense: boolean;
   /** The number of a turn that has just been announced to the player as their own. */
   ownTurn: number | null;
+  /** The winner is known, and the forest blooms. */
+  spring: boolean;
   still: boolean;
 };
 
@@ -61,7 +66,7 @@ function swishesOf(event: EventView, still: boolean): number[] {
 }
 
 /** Lets the forest be heard that is looked at, and what happens in it. */
-export function useForestSound({ world, view, visitedId, watching, turnedWinter, suspense, ownTurn, still }: Options) {
+export function useForestSound({ world, view, visitedId, watching, turnedWinter, suspense, ownTurn, spring, still }: Options) {
   const sounds = useSound();
   const forest = sounds?.forest;
   const settle = sounds?.settle;
@@ -93,7 +98,7 @@ export function useForestSound({ world, view, visitedId, watching, turnedWinter,
       if ([...now.trees].some((id) => !before.trees.has(id))) {
         forest?.cue("leaves", still ? 0 : BURSTS);
       }
-      singers.filter(({ id }) => !before.dwellers.has(id)).slice(0, 2).forEach(({ id, species }) => forest?.greet(id, species, still ? 0 : ARRIVES));
+      singers.filter(({ id }) => !before.dwellers.has(id)).slice(0, 2).forEach(({ id, species }) => forest?.greet(id, species, still ? 0 : voices[species]?.seated ? LANDS : ARRIVES));
     }
   }, [focus, forest, players, settle, still, world]);
 
@@ -102,6 +107,12 @@ export function useForestSound({ world, view, visitedId, watching, turnedWinter,
     forest?.season(winter);
     return () => forest?.season(0);
   }, [forest, winter]);
+  useEffect(() => {
+    if (spring) {
+      forest?.spring(true);
+      return () => forest?.spring(false);
+    }
+  }, [forest, spring]);
   useEffect(() => {
     if (watching) {
       swishesOf(watching, still).slice(0, MOST_SWISHES).forEach((delay) => forest?.cue("card", delay));

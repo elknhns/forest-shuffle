@@ -29,7 +29,7 @@ function Lesson() {
   const [visitedId, visit] = useState("learner");
   const scene = useRef<SceneHandlers>({});
   const settings = { open: false, onToggle: vi.fn(), struggling: false, movesIn3d: true, onLighten: vi.fn() };
-  return <GameTable game={game} hasPicture={false} onCover={vi.fn()} onResults={vi.fn()} onVisit={visit} playing={false} scene={scene} settings={settings} teaches visitedId={visitedId} watching={null} world={useRef(null)} />;
+  return <GameTable game={game} hasPicture={false} onCover={vi.fn()} onResults={vi.fn()} onVisit={visit} playing={false} scene={scene} settings={settings} teaches turnId={game.view.currentPlayerId} visitedId={visitedId} watching={null} world={useRef(null)} />;
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;

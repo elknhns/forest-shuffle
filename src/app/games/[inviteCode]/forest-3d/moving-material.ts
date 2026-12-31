@@ -27,6 +27,7 @@ uniform float uFold;  // how far the spread wings of a bird are folded
 uniform vec4 uChest;  // its middle, where the wings leave the body, and the slope of the body on its seat
 uniform vec2 uNeck;   // from the chest to the head while it sits
 uniform vec2 uShoulder;
+uniform vec2 uPeck;   // how far a sitting bird bends down to the wood, and how near its beak is to it
 uniform float uGrown;  // how far the sprouts of a plant have come out of the ground
 attribute vec2 aGait;  // of one among many that walk at their own pace: how far its legs swing, and their phase
 attribute vec3 aSprout; // where this one stands, and how late it comes
@@ -50,6 +51,15 @@ vec2 seated(vec2 point) {
   vec2 neck = turned(uNeck, -uChest.w * (1.0 - uFold));
   return uChest.xy + mix(turned(from, uChest.w * uFold), from - level + neck, head);
 }
+/** Its feet stay where they are, the body sways back a little for each blow, and the head strikes the wood in front of them. */
+void peck(inout vec2 point, inout vec2 facing) {
+  float head = smoothstep(0.3, 0.9, dot(point - uChest.xy, uNeck) / dot(uNeck, uNeck));
+  float strike = -head * uPeck.x * mix(0.6, 1.06, uPeck.y);
+  point = uChest.xy + turned(point - uChest.xy, strike);
+  float tip = uPeck.x * mix(0.08, 0.0, uPeck.y) * smoothstep(0.02, 0.16, point.y);
+  point = turned(point, tip);
+  facing = turned(facing, strike + tip);
+}
 ${limbUniforms}${throatShader}`;
 /** Light falls on folded wings from another side. */
 const turning = /* glsl */ `
@@ -68,6 +78,10 @@ if (uLimber > 0.0) {
 if (uMuzzle.z > 0.0) {
   vec3 at = position;
   howl(at, objectNormal);
+}
+if (uPeck.x > 0.0) {
+  vec2 at = position.xy;
+  peck(at, objectNormal.xy);
 }
 `;
 const bending = /* glsl */ `
@@ -90,11 +104,13 @@ const bending = /* glsl */ `
     float tall = smoothstep(0.4, 4.0, uWind.y);
     float pace = mix(2.1, 0.8, tall);
     float phase = uWind.z + (here.x * 0.55 + here.z * 0.35) * (1.0 - tall);
+    // Wood stands still, and only the leaves around it are moved. Thin stems still bend.
+    float free = 1.0 - tall * step(0.001, aGrain);
     float gust = 0.35 + sin(uTime * pace + phase) * 0.55 + sin(uTime * pace * 0.42 + phase * 1.7) * 0.4;
-    transformed.xz += uWindTo * gust * uWind.x * pow(lift, 1.6);
-    // The branches of a crown rise and sink one after the other, the more the further out.
-    transformed.y += uWind.x * 0.35 * tall * smoothstep(0.42, 0.62, lift) * length(here.xz) * sin(uTime * 1.05 + uWind.z + here.x * 0.9 + here.z * 0.7);
-    transformed += uWind.w * smoothstep(0.36, 0.55, lift) * sin(uTime * 3.6 + vec3(here.y + here.z, here.x * 1.3, here.y + here.x) * 5.0);
+    transformed.xz += uWindTo * gust * uWind.x * pow(lift, 1.6) * mix(1.0, 0.4, tall) * free;
+    // The leaves of a crown rise and sink one after the other, the more the further out.
+    transformed.y += free * uWind.x * 0.35 * tall * smoothstep(0.42, 0.62, lift) * length(here.xz) * sin(uTime * 1.05 + uWind.z + here.x * 0.9 + here.z * 0.7);
+    transformed += free * uWind.w * smoothstep(0.36, 0.55, lift) * sin(uTime * 3.6 + vec3(here.y + here.z, here.x * 1.3, here.y + here.x) * 5.0);
   }
   vec2 gait = uLegs.yz;
   #ifdef USE_INSTANCING
@@ -168,6 +184,10 @@ const bending = /* glsl */ `
   if (uMuzzle.z > 0.0) {
     vec3 unused = vec3(0.0);
     howl(transformed, unused);
+  }
+  if (uPeck.x > 0.0) {
+    vec2 unused = vec2(0.0);
+    peck(transformed.xy, unused);
   }
 }
 `;
@@ -326,6 +346,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
     uLeafy: { value: leafy[leaves] },
     uBody: { value: [motion.kind === "sway" || motion.kind === "hover" ? 0 : joints ? 0.4 : 1, phase, walking?.wriggle ?? 0] },
     uFold: { value: 0 },
+    uPeck: { value: [0, 0] },
     uGrown: { value: 1 },
     uAwake: { value: 0 },
     uDetail: { value: 1 },
@@ -360,6 +381,7 @@ export function createMovingMaterial(motion: Motion, height: number, phase: numb
       uniforms.uSac.value[3] = limbs.croak;
       uniforms.uMuzzle.value[2] = throat ? limbs.howl : 0;
       uniforms.uFold.value = body && spread ? fold : 0;
+      uniforms.uPeck.value = body && !spread ? [limbs.lean, limbs.knock] : [0, 0];
       // Large numbers lose their precision on phones, so only the angle within one turn is passed on.
       uniforms.uLegs.value[1] = stride;
       uniforms.uLegs.value[2] = strideAt % (Math.PI * 2);

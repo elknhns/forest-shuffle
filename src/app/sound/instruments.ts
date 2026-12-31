@@ -3,6 +3,10 @@ export type Stage = { context: BaseAudioContext; out: AudioNode; at: number; ran
 /** Values over time, in seconds from the beginning of the sound. */
 export type Curve = Array<[seconds: number, value: number]>;
 
+/** Everything with a pitch belongs to D major, so the music and what rings in the game always go together. */
+const D3 = 146.83;
+export const inD = (semitones: number) => D3 * 2 ** (semitones / 12);
+
 const endOf = (curve: Curve) => curve[curve.length - 1][0];
 
 function follow(param: AudioParam, curve: Curve, at: number, kind: "pitch" | "level") {
@@ -133,4 +137,41 @@ export function pluck(stage: Stage, pitch: number, loud: number, seconds = 2.6) 
   ring(1, 1, seconds);
   ring(0.22, 2.01, seconds * 0.5);
   ring(0.1, 5.4, 0.18);
+}
+
+type Pad = { loud: number; /** How long it is held before it fades, and how long it takes to be at its loudest. */ seconds: number; swell: number; /** What is higher is dull. */ warm: number; pan: number };
+
+const LAYERS = 3;
+const FADES = 2.8;
+
+/** A warm, soft sound like many strings far away: a few layers that drift slowly apart and together again, with everything sharp taken off. */
+export function pad(stage: Stage, pitch: number, { loud, seconds, swell, warm, pan }: Pad) {
+  const { context, at, random } = stage;
+  const until = seconds + FADES;
+  const rises = Math.min(swell, seconds * 0.5);
+  const gain = fader(stage, [[0, 0], [rises * 0.5, loud * 0.4], [rises, loud], [seconds, loud * 0.9], [seconds + FADES * 0.5, loud * 0.35], [until, 0]]);
+  const [first, second] = [context.createBiquadFilter(), context.createBiquadFilter()];
+  for (const filter of [first, second]) {
+    // Without any peak, so nothing whistles.
+    filter.Q.value = -3;
+    follow(filter.frequency, [[0, warm * 0.6], [rises, warm], [until, warm * 0.6]], at, "pitch");
+  }
+  first.connect(second).connect(gain);
+  for (let layer = 0; layer < LAYERS; layer += 1) {
+    const side = layer - (LAYERS - 1) / 2;
+    const [voice, drift, depth, place] = [context.createOscillator(), context.createOscillator(), context.createGain(), context.createStereoPanner()];
+    // The one in the middle is round and carries the note; the two around it make it wide.
+    voice.type = side === 0 ? "triangle" : "sawtooth";
+    voice.frequency.value = pitch;
+    voice.detune.value = side * 7;
+    drift.frequency.value = 0.12 + random() * 0.2;
+    depth.gain.value = 3;
+    drift.connect(depth).connect(voice.detune);
+    place.pan.value = Math.max(-1, Math.min(1, pan + side * 0.35));
+    voice.connect(place).connect(first);
+    voice.start(at);
+    drift.start(at);
+    play(voice, stage, until, [place]);
+    play(drift, stage, until, layer === 0 ? [depth, first, second, gain] : [depth]);
+  }
 }

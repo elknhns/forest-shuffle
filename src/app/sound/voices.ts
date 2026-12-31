@@ -1,4 +1,5 @@
 import type { SpeciesId } from "../../game/engine/cards";
+import { KNOCKS, knockAt } from "./drum";
 import { breath, throat, tone, type Curve, type Stage } from "./instruments";
 
 /** Whoever belongs to the same choir may answer a voice that is not of its own kind. */
@@ -13,6 +14,8 @@ export type Voice = {
   lasts: number;
   /** Brings all voices to about the same strength; 1 when left out. */
   loud?: number;
+  /** It needs wood below its beak, so it is silent while it flies. */
+  seated?: boolean;
   call(stage: Stage): void;
 };
 
@@ -58,13 +61,11 @@ function jay(stage: Stage) {
 
 function woodpecker(stage: Stage) {
   const wood = between(stage, 850, 1150);
-  let at = 0;
-  const knocks = 13 + Math.floor(stage.random() * 5);
-  for (let index = 0; index < knocks; index += 1) {
-    const loud = 0.2 * Math.sin(((index + 2) / (knocks + 3)) * Math.PI) ** 0.6 * (1 - (index / knocks) * 0.5);
+  for (let index = 0; index < KNOCKS; index += 1) {
+    const at = knockAt(index);
+    const loud = 0.2 * Math.sin(((index + 2) / (KNOCKS + 3)) * Math.PI) ** 0.6 * (1 - (index / KNOCKS) * 0.5);
     tone(later(stage, at), { pitch: [[0, wood * 1.25], [0.012, wood], [0.07, wood * 0.94]], level: [[0, 0], [0.002, loud], [0.02, loud * 0.35], [0.075, 0]] });
     breath(later(stage, at), { band: [[0, 2400], [0.03, 1300]], narrow: 1.5, level: [[0, 0], [0.002, loud * 0.7], [0.03, 0]] });
-    at += 0.052 - index * 0.0007;
   }
 }
 
@@ -176,7 +177,7 @@ export const voices: Partial<Record<SpeciesId, Voice>> = {
   chaffinch: { choir: "songbird", pause: [11, 22], answers: 0.8, lasts: 1.9, call: chaffinch },
   bullfinch: { choir: "songbird", pause: [9, 19], answers: 0.75, lasts: 0.6, call: bullfinch },
   "eurasian-jay": { choir: "caller", loud: 1.7, pause: [22, 45], answers: 0.55, lasts: 0.8, call: jay },
-  "great-spotted-woodpecker": { choir: "caller", pause: [18, 36], answers: 0.6, lasts: 0.8, call: woodpecker },
+  "great-spotted-woodpecker": { choir: "caller", seated: true, pause: [18, 36], answers: 0.6, lasts: 0.8, call: woodpecker },
   goshawk: { choir: "caller", loud: 1.4, pause: [26, 50], answers: 0.45, lasts: 1.3, call: goshawk },
   "tawny-owl": { choir: "night", loud: 0.65, pause: [20, 40], answers: 0.75, lasts: 4, call: owl },
   wolf: { choir: "night", loud: 0.65, pause: [34, 66], answers: 0.8, lasts: 3.6, call: wolf },

@@ -39,6 +39,23 @@ const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
 const table = () => screen.queryByRole("table");
 
 describe("FinalCount", () => {
+  it("tells that the winner is known, but not before everybody could see it", () => {
+    const decided = vi.fn();
+    const { unmount } = render(<Count onDecided={decided} />);
+    after(16);
+    expect(decided).not.toHaveBeenCalled();
+    after(4.5);
+    expect(heading()).toBe("Ana wins");
+    expect(decided).toHaveBeenCalledTimes(1);
+    unmount();
+    // Whoever comes back later starts with the table, once the mist has gone.
+    const again = vi.fn();
+    const { rerender } = render(<Count counted onDecided={again} ready={false} />);
+    expect(again).not.toHaveBeenCalled();
+    rerender(<Count counted onDecided={again} />);
+    expect(again).toHaveBeenCalled();
+  });
+
   it("counts every group, then shows the winner's island without snow, then the table", () => {
     render(<Count />);
     expect(world.overview).toHaveBeenLastCalledWith("all");

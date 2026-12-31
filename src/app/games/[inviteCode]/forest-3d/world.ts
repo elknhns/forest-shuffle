@@ -144,8 +144,8 @@ export type ForestWorld = {
   /** The marked spot nearest to this point of the window, a full tree right there, or null beyond the ground of the own island. */
   spotAt(clientX: number, clientY: number): number | null;
   /** Where an animal is, as somebody hears it who stands at the camera: from -1 at the left to 1 at the right, and from 0 far away to 1 close by. */
-  hear(islandId: string, dwellerId: string): { pan: number; near: number } | null;
-  /** An animal is about to be heard: it starts in `startsIn` seconds and calls for `lasts`. Whoever can, raises its head for it. */
+  hear(islandId: string, dwellerId: string): { pan: number; near: number; flies: boolean } | null;
+  /** An animal is about to be heard: it starts in `startsIn` seconds and calls for `lasts`. Whoever can, raises its head or drums for it. */
   call(islandId: string, dwellerId: string, startsIn: number, lasts: number): void;
   /** Takes the camera to what happens and holds it there. Resolves after `ms`, also while nothing is drawn. */
   watch(watched: Watched, ms: number): Promise<void>;
@@ -1270,12 +1270,13 @@ export function createForestWorld(container: HTMLElement, { onPick, onVisit, onR
     },
     spotAt,
     hear(islandId, dwellerId) {
-      const animal = berths.get(islandId)?.island.group.getObjectByName(dwellerId);
-      if (!animal) {
+      const island = berths.get(islandId)?.island;
+      const animal = island?.group.getObjectByName(dwellerId);
+      if (!island || !animal) {
         return null;
       }
       const at = camera.worldToLocal(animal.getWorldPosition(new Vector3()));
-      return { pan: at.x / Math.max(1, Math.hypot(at.x, at.z) * 0.6), near: 1 - Math.min(1, Math.max(0, (at.length() - 7) / 45)) };
+      return { pan: at.x / Math.max(1, Math.hypot(at.x, at.z) * 0.6), near: 1 - Math.min(1, Math.max(0, (at.length() - 7) / 45)), flies: island.flies(dwellerId) };
     },
     call(islandId, dwellerId, startsIn, lasts) {
       berths.get(islandId)?.island.call(dwellerId, startsIn, lasts);

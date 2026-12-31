@@ -37,6 +37,11 @@ export function CardArt({ cardId, side, playable }: CardArtProps) {
   );
 }
 
+/** A card that nobody here may see. */
+export function CardBack() {
+  return <span className={styles.art} data-back=""><Art src={saplingImage} /></span>;
+}
+
 // The sliced artwork is already small, so it is served as is.
 function Art({ src, faded = false, blocked = false }: { src: string; faded?: boolean; blocked?: boolean }) {
   // eslint-disable-next-line @next/next/no-img-element

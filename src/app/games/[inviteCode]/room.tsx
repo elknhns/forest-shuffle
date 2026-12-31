@@ -28,6 +28,7 @@ import { useGraphics } from "./use-graphics";
 import { Frost } from "./frost";
 import { TurnSplash, type Splash } from "./turn-splash";
 import { useMoments } from "./use-moments";
+import { useTurnHolder } from "./use-turn-holder";
 import { WinterOverlay } from "./winter-overlay";
 
 const REFRESH_MS = 4000;
@@ -88,6 +89,9 @@ export function World({ table, user, present, game, header, teaches = false }: W
   const goHome = () => world.current?.endWatch();
   const [counted, setCounted] = useState<boolean | null>(null);
   const [showingBoards, setShowingBoards] = useState(false);
+  /** Once the winner is known it stays spring, also while the count is watched again. */
+  const [isSpring, setIsSpring] = useState(false);
+  const bloom = useCallback(() => setIsSpring(true), []);
   useEffect(() => setCounted(!teaches && wasCounted(table.inviteCode)), [table.inviteCode, teaches]);
   const finishCount = useCallback(() => {
     if (!teaches) {
@@ -97,6 +101,7 @@ export function World({ table, user, present, game, header, teaches = false }: W
   }, [table.inviteCode, teaches]);
   // Everything on the screen comes from what has been watched, so nobody sees a tree before its scene.
   const { shown: view, watching, playing, busy, mood, leave } = useMoments(present, { ready: picture !== "growing", still, skipsPast: counted === true && present?.status === "finished", play, linger: stay, done: goHome });
+  const turnId = useTurnHolder(view, { watching, busy });
   const visit = useCallback((id: string) => {
     leave();
     setVisitedId(id);
@@ -136,7 +141,7 @@ export function World({ table, user, present, game, header, teaches = false }: W
   const ownId = view ? view.viewerId : user?.id;
   const visited = visitedId === MIDDLE && view ? MIDDLE : (players.find(({ id }) => id === visitedId) ?? players.find(({ id }) => id === ownId) ?? players[0]).id;
   const sounds = useSound();
-  useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, suspense: mood.suspense, ownTurn: splash?.name === null ? splash.turn : null, still });
+  useForestSound({ world, view, visitedId: visited, watching, turnedWinter: mood.winter, suspense: mood.suspense, ownTurn: splash?.name === null ? splash.turn : null, spring: isSpring, still });
   const middle = useMemo(() => (view ? { clearing: view.clearing, deckCount: view.status === "finished" ? null : view.deckCount, open: visited === MIDDLE && !watching && mayDraw(view) && (teaches ? askedCard(view.version) : true) } : undefined), [teaches, view, visited, watching]);
 
   function openBoards() {
@@ -148,13 +153,13 @@ export function World({ table, user, present, game, header, teaches = false }: W
     <GameCode.Provider value={table.inviteCode}>
       <div className={styles.world}>
         {picture === "missing" ? null : (
-          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} turnId={turn === null ? null : playerId} visitedId={visited} winter={view?.winterCards} worldRef={world} />
+          <ForestScene homeId={ownId} insets={insets} onInspect={inspect} onPace={onPace} onReady={showWorld} onSpot={choose} onTake={take} onUnavailable={showCards} onVisit={visit} players={players} table={middle} turnId={turnId} visitedId={visited} winter={view?.winterCards} worldRef={world} />
         )}
       </div>
       {view?.status === "finished" && !showingBoards ? (
-        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} nextGame={teaches ? "Create a room" : undefined} onBoards={openBoards} onCounted={finishCount} onCover={cover} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
+        counted === null || stillness === null ? null : <FinalCount arrived={picture === "ready"} counted={counted} nextGame={teaches ? "Create a room" : undefined} onBoards={openBoards} onCounted={finishCount} onCover={cover} onDecided={bloom} ready={picture !== "growing" && !busy} still={still} view={view} world={world} />
       ) : view ? (
-        <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} teaches={teaches} visitedId={visited} watching={watching} world={world} />
+        <GameTable game={{ ...game, view }} settings={{ open: showingSettings, onToggle: setShowingSettings, struggling: pace?.struggling ?? false, movesIn3d: graphics?.movesIn3d ?? true, onLighten: () => graphics && change({ ...graphics, movesIn3d: false }) }} hasPicture={picture === "ready" || picture === "growing"} onCover={cover} onLeave={leave} onResults={() => setShowingBoards(false)} onVisit={visit} scene={scene} suspense={mood.suspense} playing={playing} still={still} teaches={teaches} turnId={turnId} visitedId={visited} watching={watching} world={world} />
       ) : (
         <>
           <div className={styles.header}>

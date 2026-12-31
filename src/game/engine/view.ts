@@ -37,6 +37,7 @@ export type GameView = {
   pending: PendingDecision | null;
   /** Who still decides about their first hand; until then it is nobody's turn. */
   choosing: string[];
+  /** Cards that this player may not see are null. */
   log: LogEntry[];
   /** The latest moves, oldest first, for everybody to watch. */
   events: EventView[];
@@ -71,7 +72,7 @@ export function viewGame(state: GameState, viewerId: string | null, { turnSecond
     extraTurns: state.extraTurns,
     pending: pendingDecision(state),
     choosing: state.choosing ?? [],
-    log: state.log,
+    log: state.log.map(({ secret, ...entry }) => (secret && entry.playerId !== viewerId ? { ...entry, cards: entry.cards?.map(() => null) } : entry)),
     events: viewEvents(state, viewerId),
     turnSecondsLeft
   };
