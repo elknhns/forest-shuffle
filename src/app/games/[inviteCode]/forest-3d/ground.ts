@@ -1,8 +1,8 @@
-import { BufferGeometry, Color, DataTexture, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat, Vector3 } from "three";
+import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, FloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, RGBAFormat, Vector3 } from "three";
 
 import type { Biome } from "./biomes";
 import { bumps } from "./bumps";
-import { denShader } from "./den";
+import { denShader, dimGround } from "./den";
 import { createCliffs, edgeOf, plateauOf } from "./cliffs";
 import { hash } from "./hash";
 import { meadowShader, type Patch } from "./meadow";
@@ -67,11 +67,11 @@ const soilPaint = /* glsl */ `
   }
 }
 `;
-/** Crumbs of earth that catch the low sun; from far away they would only flicker. */
+/** Crumbs of earth that catch the low sun, until snow fills the gaps between them; from far away they would only flicker. */
 const crumbs = /* glsl */ `
 #include <normal_fragment_maps>
-normal = normalize(normal + normalMatrix * vec3(floorSlope.x, 0.0, floorSlope.y) * 0.9);
-normal = bumped(normal, (soilNoise(vGround * 7.0) * 0.05 + soilNoise(vGround * 24.0 + 9.0) * 0.02) * smoothstep(40.0, 8.0, length(vViewPosition)));
+normal = normalize(normal + normalMatrix * vec3(floorSlope.x, 0.0, floorSlope.y) * 0.9 * (1.0 - 0.8 * uSnow));
+normal = bumped(normal, (soilNoise(vGround * 7.0) * 0.05 + soilNoise(vGround * 24.0 + 9.0) * 0.02) * (1.0 - 0.45 * uSnow) * smoothstep(40.0, 8.0, length(vViewPosition)));
 `;
 const soilShader = /* glsl */ `
 varying vec2 vGround;
@@ -110,7 +110,21 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
       shader.uniforms[name] = { value: new Color(color) };
     }
     shader.vertexShader = `varying vec2 vGround;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;")}`;
-    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + denShader + shader.fragmentShader.replace("void main() {", `${bumps}void main() {`).replace("#include <color_fragment>", `float den = denAt(vGround);\nif (den < 1.0) {\n  discard;\n}\n${soilPaint}\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(1.0, 1.45, den));`).replace("#include <normal_fragment_maps>", crumbs);
+    shader.fragmentShader = soilShader + soilNoise + plates + meadowShader + denShader + shader.fragmentShader.replace("void main() {", `${bumps}void main() {`).replace("#include <color_fragment>", `float den = denAt(vGround);\nif (den < 1.0) {\n  discard;\n}\n${soilPaint}\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(1.0, 1.45, den));`).replace("#include <normal_fragment_maps>", crumbs).replace("#include <opaque_fragment>", dimGround);
+  };
+  return material;
+}
+
+/** Lets the ground thin out towards its edge, in patches, so that whatever lies below it takes over without a line. */
+function meltEdge(material: MeshStandardMaterial): MeshStandardMaterial {
+  const dress = material.onBeforeCompile;
+  material.transparent = true;
+  material.onBeforeCompile = (shader, renderer) => {
+    dress.call(material, shader, renderer);
+    shader.vertexShader = `attribute float rim;\nvarying float vRim;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRim = rim;")}`;
+    shader.fragmentShader = `varying float vRim;\n${shader.fragmentShader.replace("#include <opaque_fragment>", `float ragged = (soilNoise(vGround * 0.9 + 60.0) - 0.5) * 0.3 + (soilNoise(vGround * 3.4 + 15.0) - 0.5) * 0.2 + (soilNoise(vGround * 13.0) - 0.5) * 0.12;
+diffuseColor.a *= (1.0 - smoothstep(0.62, 1.1, vRim + ragged)) * (1.0 - smoothstep(0.86, 1.0, vRim));
+#include <opaque_fragment>`)}`;
   };
   return material;
 }
@@ -118,16 +132,21 @@ function soilMaterial({ soil, grass }: Biome, meadow: { uPatches: { value: DataT
 /** No pebbles hang over the way down into a cave, however large it gets. */
 const CAVE_CLEAR = 1.95;
 
-/** The ground of one island, with its cliffs, if it has any, and pebbles. It is bare until `paint` lays grass on it. */
-export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }, cave: readonly [x: number, y: number, z: number] | null = null, hasCliffs = true) {
+/** The ground of one island, with its cliffs, if it has any, and pebbles. It is bare until `paint` lays grass on it. One that `melts` has no visible edge. */
+export function createGround(scene: Object3D, biome: Biome, outline: Outline, { snow, spring }: { snow: Snow; spring: Snow }, cave: readonly [x: number, y: number, z: number] | null = null, hasCliffs = true, melts = false) {
   const data = new Float32Array(MOST_PATCHES * 2 * 4);
   const meadow = { uPatches: { value: new DataTexture(data, MOST_PATCHES, 2, RGBAFormat, FloatType) }, uPatchCount: { value: 0 } };
   const den: Den = { uDen: { value: new Vector3() }, uDenSize: { value: 0 } };
-  const material = snowOn(soilMaterial(biome, meadow, spring, den), snow, "soil");
+  const soil = soilMaterial(biome, meadow, spring, den);
+  const material = snowOn(melts ? meltEdge(soil) : soil, snow, melts ? "soil-melting" : "soil");
   const [light, dark] = biome.pebbles.map((shade) => new Color(shade));
   const ground = new Mesh(new BufferGeometry(), material);
   const cliffs = hasCliffs ? createCliffs(scene, biome, snow) : null;
   ground.receiveShadow = true;
+  if (melts) {
+    // Before everything else that can be seen through, because all of it lies on the ground.
+    ground.renderOrder = -1;
+  }
   const stone = new IcosahedronGeometry(1, 0);
   const stoneMaterial = snowOn(new MeshStandardMaterial({ roughness: 1, flatShading: true }), snow, "pebbles");
   let pebbles: InstancedMesh | null = null;
@@ -163,6 +182,9 @@ export function createGround(scene: Object3D, biome: Biome, outline: Outline, { 
       const edge = edgeOf(outline, radius);
       ground.geometry.dispose();
       ground.geometry = plateauOf(edge);
+      if (melts) {
+        ground.geometry.setAttribute("rim", new Float32BufferAttribute([0, ...edge.map(() => 1)], 1));
+      }
       cliffs?.follow(edge);
       clearPebbles();
       const count = Math.floor(((radius * WIDEST) / 0.75) ** 2);

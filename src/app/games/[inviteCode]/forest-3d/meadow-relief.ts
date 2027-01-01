@@ -1,10 +1,12 @@
 import { BufferAttribute, PlaneGeometry, type Color } from "three";
 
-import { STREAM, type Ground } from "./meadow-land";
+import { ease, STREAM, type Ground } from "./meadow-land";
 
 /** The meadow reaches this far from its middle; further out the squares of its net are larger. */
 export const REACH = 250;
 const NEAR = 78;
+/** Deeper than any cave or hole. */
+const SUNK = 2;
 const spaced = (share: number) => NEAR * share + (REACH - NEAR) * share ** 5;
 
 /** Looks at the land once, at the corners of a net, because that takes a while. Everything else asks the net. */
@@ -38,13 +40,14 @@ export function reliefOf(land: (x: number, z: number) => Ground, squares: number
       const mix = (all: Float32Array) => (all[corner] * (1 - right) + all[corner + 1] * right) * (1 - down) + (all[corner + line] * (1 - right) + all[corner + line + 1] * right) * down;
       return { y: mix(y), edge: mix(edge), stream: mix(stream), owner: owner[corner + (right > 0.5 ? 1 : 0) + (down > 0.5 ? line : 0)] };
     },
-    /** The net itself, with the three `tones` of whoever owns each corner. */
+    /** The net itself, with the three `tones` of whoever owns each corner; the last ones belong to the clearing. Below the land of a player it sinks, out of the way of everything that is dug there. */
     geometry(tones: Color[][]): PlaneGeometry {
       const geometry = new PlaneGeometry(2, 2, squares, squares).rotateX(-Math.PI / 2);
       const position = geometry.getAttribute("position");
       const colors = [0, 1, 2].map(() => new Float32Array(position.count * 3));
       for (let corner = 0; corner < position.count; corner += 1) {
-        position.setXYZ(corner, axis[corner % line], y[corner], axis[Math.floor(corner / line)]);
+        const sunk = owner[corner] < tones.length - 1 ? SUNK * ease((-edge[corner] - 0.6) / 1.2) : 0;
+        position.setXYZ(corner, axis[corner % line], y[corner] - sunk, axis[Math.floor(corner / line)]);
         colors.forEach((list, tone) => tones[owner[corner]][tone].toArray(list, corner * 3));
       }
       ["low", "high", "ears"].forEach((name, tone) => geometry.setAttribute(name, new BufferAttribute(colors[tone], 3)));

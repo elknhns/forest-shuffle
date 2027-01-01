@@ -20,6 +20,11 @@ const petals = ["#d8301f", "#4a63c9", "#f6f2e4", "#f0c419", "#a763b8"].map((colo
 /** The ground around the cave and below the sign with the name stays free. */
 const isKeptFree = (x: number, z: number) => Math.hypot(x - CAVE.position[0], z - CAVE.position[2]) < 3.1 || (Math.abs(x + 0.4) < 1.1 && Math.abs(z - 5.4) < 0.9);
 
+/** So far into the clearing single tufts still grow. */
+export const OVERGROWN = 4;
+/** How much of the grass is left so far inside the clearing, from 1 at its edge to 0. It ends in patches. */
+const thickness = (inside: number, x: number, z: number) => (inside > OVERGROWN ? 0 : Math.min(1, Math.max(0, 1.1 - inside / OVERGROWN + (noiseAt(x * 0.9 + 12, z * 0.9 + 70) - 0.5) * 0.6)));
+
 /** The tall grass, a tuft for every square with this `spacing`, and the flowers that wait for a forest. The first `players` of the flats belong to players, the others to nobody. */
 export function grassOn(relief: Relief, flats: Flat[], players: number, tones: Color[][], spacing: number) {
   const wild: Plant[] = [];
@@ -40,8 +45,9 @@ export function grassOn(relief: Relief, flats: Flat[], players: number, tones: C
       const isFlat = ground.edge < 0.3 && outside(flat, x, z) < 0.25;
       const isOwn = isFlat && ground.owner < players;
       const [mapX, mapZ] = isOwn ? onMapOf(flat, x, z) : [0, 0];
-      // The cards of the clearing lie in the open; only its rim is overgrown.
-      if ((isOwn && isKeptFree(mapX, mapZ)) || (isFlat && !isOwn && outside(flat, x, z) < -0.9)) {
+      // The cards of the clearing lie in the open. Towards them there is less and less grass, and it is shorter.
+      const thick = isFlat && !isOwn ? thickness(-outside(flat, x, z), x, z) : 1;
+      if ((isOwn && isKeptFree(mapX, mapZ)) || hash(column + 17, row + 5) >= thick) {
         continue;
       }
       const [low, high, ears] = tones[ground.owner];
@@ -51,7 +57,7 @@ export function grassOn(relief: Relief, flats: Flat[], players: number, tones: C
         y: (isFlat ? 0 : ground.y) - 0.03,
         z,
         size: 1 + 0.7 * ease((ground.edge - 8) / 20),
-        high: (isFlat && !isOwn ? 0.5 : 1) * (0.34 + noiseAt(x * 0.4, z * 0.4) * 0.5 + hash(column, row + 4) * 0.16) * (ground.stream < 4 ? 1.35 : 1),
+        high: (0.3 + 0.7 * thick) * (0.34 + noiseAt(x * 0.4, z * 0.4) * 0.5 + hash(column, row + 4) * 0.16) * (ground.stream < 4 ? 1.35 : 1),
         turn: hash(column, row + 1) * Math.PI * 2,
         color: low.clone().lerp(high, ease((wide - 0.3) / 0.42)).lerp(ears, ease((noiseAt(x * 0.13 + 77, z * 0.13 + 77) - 0.55) / 0.3) * 0.6).multiplyScalar(0.8 + hash(column, row + 9) * 0.4)
       };

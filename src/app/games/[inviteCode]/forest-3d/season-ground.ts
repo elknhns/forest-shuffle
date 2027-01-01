@@ -1,13 +1,13 @@
-import { BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, MeshStandardMaterial, Object3D, SphereGeometry } from "three";
+import { BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, Mesh, MeshStandardMaterial, Object3D } from "three";
 
 import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { hash } from "./hash";
 import type { Outline } from "./outline";
 import type { Snow } from "./snow";
+import { blanketOf, driftMaterial, type Hill } from "./snow-blanket";
 import { noiseAt } from "./soil-noise";
 
 type Ground = { trees: PlacedTree[]; radius: number };
-export type Hill = { x: number; z: number; wide: number; high: number; turn: number };
 
 /** Dwellers sit in a ring around their trunk, which hills between the trees stay out of. */
 const DWELLERS = 1.75;
@@ -33,19 +33,6 @@ export function hillsOn({ trees, radius }: Ground, outline: Outline): Hill[] {
     }
   }
   return [...feet, ...hills];
-}
-
-/** One white dome for all hills. Its foot runs out flat, so that no edge shows on the ground. */
-function dome(): BufferGeometry {
-  const geometry = new SphereGeometry(1, 22, 9, 0, Math.PI * 2, 0, Math.PI / 2);
-  const position = geometry.getAttribute("position");
-  for (let vertex = 0; vertex < position.count; vertex += 1) {
-    const [x, z] = [position.getX(vertex), position.getZ(vertex)];
-    const away = Math.min(1, Math.hypot(x, z));
-    position.setY(vertex, (1 - away * away) ** 1.6 * (0.9 + noiseAt(x * 2 + 9, z * 2 + 9) * 0.25) + 0.012 * (1 - away));
-  }
-  geometry.computeVertexNormals();
-  return geometry;
 }
 
 export type Flower = { x: number; z: number; size: number; turn: number; color: string };
@@ -105,43 +92,38 @@ function blossom(): BufferGeometry {
 
 /** What the end of the game lays on an island: hills of snow, or the flowers of spring. Both rise out of the ground. */
 export function createSeasonGround(parent: Object3D, outline: Outline, { drifts, spring }: { drifts: Snow; spring: Snow }) {
-  const white = new MeshStandardMaterial({ color: "#f3f7fb", roughness: 0.95 });
+  const white = driftMaterial(drifts);
   const colorful = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const [hill, flower] = [dome(), blossom()];
+  const flower = blossom();
   let ground: Ground = { trees: [], radius: 0 };
-  let meshes: { hills: InstancedMesh; flowers: InstancedMesh } | null = null;
+  let meshes: { hills: Mesh; flowers: InstancedMesh } | null = null;
 
   function clear() {
     if (meshes) {
-      for (const mesh of [meshes.hills, meshes.flowers]) {
-        parent.remove(mesh);
-        mesh.dispose();
-      }
+      parent.remove(meshes.hills, meshes.flowers);
+      meshes.hills.geometry.dispose();
+      meshes.flowers.dispose();
       meshes = null;
     }
   }
   /** Only the end of a game needs them, so they are made then. */
   function build() {
-    const [hills, flowers] = [hillsOn(ground, outline), flowersOn(ground, outline)];
+    const flowers = flowersOn(ground, outline);
     const place = new Object3D();
-    const lay = <Thing extends { x: number; z: number; turn: number }>(shape: BufferGeometry, material: MeshStandardMaterial, things: Thing[], sizeOf: (thing: Thing) => [number, number, number]) => {
-      const mesh = new InstancedMesh(shape, material, Math.max(1, things.length));
-      mesh.count = things.length;
-      things.forEach((thing, index) => {
-        place.position.set(thing.x, 0, thing.z);
-        place.rotation.y = thing.turn;
-        place.scale.set(...sizeOf(thing));
-        place.updateMatrix();
-        mesh.setMatrixAt(index, place.matrix);
-      });
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
-    };
-    meshes = {
-      hills: lay(hill, white, hills, ({ wide, high }) => [wide, high, wide * 0.86]),
-      flowers: lay(flower, colorful, flowers, ({ size }) => [size, size, size])
-    };
+    const mesh = new InstancedMesh(flower, colorful, Math.max(1, flowers.length));
+    mesh.count = flowers.length;
+    flowers.forEach(({ x, z, turn, size }, index) => {
+      place.position.set(x, 0, z);
+      place.rotation.y = turn;
+      place.scale.setScalar(size);
+      place.updateMatrix();
+      mesh.setMatrixAt(index, place.matrix);
+    });
+    meshes = { hills: new Mesh(blanketOf(hillsOn(ground, outline), ground.radius, outline), white), flowers: mesh };
+    Object.values(meshes).forEach((thing) => {
+      thing.receiveShadow = true;
+      parent.add(thing);
+    });
     meshes.hills.name = "snow-hills";
     meshes.flowers.name = "flowers";
     const color = new Color();
@@ -160,7 +142,7 @@ export function createSeasonGround(parent: Object3D, outline: Outline, { drifts,
       if (!meshes) {
         build();
       }
-      const rise = (mesh: InstancedMesh, share: number) => {
+      const rise = (mesh: Mesh, share: number) => {
         mesh.visible = share > 0;
         mesh.scale.y = Math.max(0.001, share);
       };
@@ -169,7 +151,7 @@ export function createSeasonGround(parent: Object3D, outline: Outline, { drifts,
     },
     dispose() {
       clear();
-      [hill, flower, white, colorful].forEach((thing) => thing.dispose());
+      [flower, white, colorful].forEach((thing) => thing.dispose());
     }
   };
 }

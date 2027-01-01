@@ -5,6 +5,7 @@ import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CAVE, type PlacedTree } from "../../../../game/engine/forest-layout";
 import { MAX_SPOTS, placeOf } from "../../../../game/engine/forest-spots";
 import type { Biome } from "./biomes";
+import { darkInside } from "./den";
 import { hash } from "./hash";
 import type { Outline } from "./outline";
 import { photoShader, photosOf } from "./photos";
@@ -12,7 +13,7 @@ import { noiseAt } from "./soil-noise";
 import { snowOn, type Snow } from "./snow";
 
 /** What the cave is made of. */
-export const caveStone = (snow: Snow) => snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide }), snow, "cave");
+export const caveStone = (snow: Snow) => snowOn(darkInside(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide })), snow, "cave");
 /** The flat stones that toads sit on. */
 export const nestStone = (snow: Snow) => snowOn(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), snow, "nest");
 

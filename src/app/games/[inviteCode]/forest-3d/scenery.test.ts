@@ -13,6 +13,9 @@ import { outlineOf } from "./outline";
 import { encircles, sproutsOf } from "./plant-ring";
 import { rocksOn } from "./rocks";
 import { flowersOn, hillsOn } from "./season-ground";
+import { createSeason, STEAM_MS } from "./snow";
+import { blanketOf } from "./snow-blanket";
+import { cloudsOn } from "./steam";
 
 const outline = outlineOf(0);
 const pick = cardPicker();
@@ -97,6 +100,57 @@ describe("the end of the game", () => {
     expect(flowers.length).toBeGreaterThan(150);
     expect(new Set(flowers.map(({ color }) => color)).size).toBeGreaterThan(3);
     flowers.forEach(({ x, z }) => expect(Math.hypot(x - CAVE.position[0], z - CAVE.position[2])).toBeGreaterThan(2));
+  });
+});
+
+describe("the blanket of snow", () => {
+  const ground = { trees, radius: 12 };
+  const blanket = blanketOf(hillsOn(ground, outline), 12, outline);
+  const [position, deep] = [blanket.getAttribute("position"), blanket.getAttribute("deep")];
+  const corners = Array.from({ length: position.count }, (_, corner) => ({ x: position.getX(corner), y: position.getY(corner), z: position.getZ(corner), deep: deep.getX(corner) }));
+
+  it("is one piece that is high on the hills and runs out flat and thin", () => {
+    expect(Math.max(...corners.map(({ y }) => y))).toBeGreaterThan(0.4);
+    // At the edge of the land even a high hill has to end.
+    const inland = corners.filter(({ x, z }) => 12 * outline(Math.atan2(z, x)) - Math.hypot(x, z) > 1.1);
+    inland.filter((corner) => corner.deep < 0.5).forEach(({ y }) => expect(y).toBeLessThan(0.06));
+    expect(corners.some((corner) => corner.deep > 0 && corner.deep < 0.5)).toBe(true);
+    expect(new Set(corners.map(({ x, z }) => `${x.toFixed(3)} ${z.toFixed(3)}`)).size).toBe(corners.length);
+  });
+
+  it("leaves the cave free and never hangs over the edge", () => {
+    for (const { x, z } of corners.filter((corner) => corner.deep > 0)) {
+      expect(Math.hypot(x, z)).toBeLessThan(12 * outline(Math.atan2(z, x)));
+      expect(Math.hypot(x - CAVE.position[0], z - CAVE.position[2])).toBeGreaterThan(1.1);
+    }
+  });
+});
+
+describe("the steam of melting snow", () => {
+  it("rises from the whole ground and from every crown, but not from a sapling", () => {
+    const clouds = cloudsOn({ trees, radius: 12 }, outline);
+    clouds.forEach(({ x, z, from }) => {
+      expect(Math.hypot(x, z)).toBeLessThan(12 * outline(Math.atan2(z, x)) + 1);
+      expect(from).toBeLessThanOrEqual(0.5);
+    });
+    expect(clouds.filter(({ y }) => y > 0)).toHaveLength(3 * 5);
+    expect(cloudsOn({ trees: [], radius: 60 }, outline)).toHaveLength(210);
+  });
+
+  it("comes only when all snow goes, and not without movement", () => {
+    const season = createSeason();
+    const after = (ms: number) => (season.update(0), season.update(ms), season.steam.value);
+    season.turn(2, false, 0, true);
+    season.turn(1, false, 0, false);
+    expect(after(500)).toBe(0);
+    season.turn(1, true, 0, false);
+    expect(after(STEAM_MS / 2)).toBeCloseTo(0.5);
+    expect(season.isTurning()).toBe(true);
+    season.update(STEAM_MS + 1);
+    expect([season.steam.value, season.isTurning()]).toEqual([0, false]);
+    season.turn(2, false, 0, true);
+    season.turn(2, true, 0, true);
+    expect(after(500)).toBe(0);
   });
 });
 

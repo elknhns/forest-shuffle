@@ -1,5 +1,4 @@
-import { BufferGeometry, Color, ConeGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, SphereGeometry } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, SphereGeometry } from "three";
 
 import type { Biome } from "./biomes";
 import { hash } from "./hash";
@@ -24,29 +23,54 @@ export function denHalf(x: number, size = 1): number {
   const end = Math.max(0, (x - (DEN.from - DEN.round)) / DEN.round, (DEN.to + DEN.back - x) / DEN.back) / size;
   return end >= 1 ? 0 : DEN.half * size * Math.sqrt(1 - end * end);
 }
-/** How far down the floor is in the middle. It falls behind the opening, is level where the animals sit, and comes up again behind them. */
+/** How far down the floor is in the middle. It falls behind the opening, is level further in, and comes up again behind them. */
 export function denFloor(x: number): number {
   const share = Math.min(1, Math.max(0, (DEN.from - x) / (DEN.from - DEN.level)));
   const closes = Math.min(1, Math.max(0, (x - DEN.to) / DEN.back));
   return -DEN.deep * share * share * (3 - 2 * share) * Math.sqrt(closes);
 }
 
+/** How much of any light is left at a place in the cave, in its own measurements: even the sun does not reach who sits in there. */
+const caveLight = /* glsl */ `
+float caveLight(vec3 at) {
+  float within = 1.0 - smoothstep(0.92, 1.14, length(vec2(max(0.0, at.y - 0.36), at.z / 1.2)));
+  float behind = (1.0 - smoothstep(0.1, 0.62, at.x)) * smoothstep(-1.5, -1.15, at.x);
+  return 1.0 - within * behind;
+}
+`;
+/** Darkens a finished colour, whatever it is lit by. */
+const dim = (light: string) => `outgoingLight *= ${light};\n#include <opaque_fragment>`;
+
+/** Keeps the inside of the cave dark on what the cave itself is made of. */
+export function darkInside(material: MeshStandardMaterial): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying vec3 vCave;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvCave = position;")}`;
+    shader.fragmentShader = `varying vec3 vCave;\n${caveLight}${shader.fragmentShader.replace("#include <opaque_fragment>", dim("caveLight(vCave)"))}`;
+  };
+  return material;
+}
+
 /** Cuts the hole into the painted ground. `uDen` is where the cave is and how far it is turned; `uDenSize` is 0 while there is no hole. */
-export const denShader = /* glsl */ `
-uniform vec3 uDen;
+export const denShader = /* glsl */ `${caveLight}uniform vec3 uDen;
 uniform float uDenSize;
+/** A place on the ground in the measurements of the cave. */
+vec2 inDen(vec2 ground) {
+  vec2 from = (ground - uDen.xy) / uDenSize;
+  return vec2(from.x * cos(uDen.z) - from.y * sin(uDen.z), from.x * sin(uDen.z) + from.y * cos(uDen.z));
+}
 /** 0 in the middle of the hole and 1 at its uneven edge. */
 float denAt(vec2 ground) {
   if (uDenSize <= 0.0) {
     return 9.0;
   }
-  vec2 from = (ground - uDen.xy) / uDenSize;
-  vec2 at = vec2(from.x * cos(uDen.z) - from.y * sin(uDen.z), from.x * sin(uDen.z) + from.y * cos(uDen.z));
+  vec2 at = inDen(ground);
   float end = max(0.0, max((at.x - ${(DEN.from - DEN.round).toFixed(3)}) / ${DEN.round.toFixed(3)}, (${(DEN.to + DEN.back).toFixed(3)} - at.x) / ${DEN.back.toFixed(3)}));
   float rough = (soilNoise(at * 3.0 + 20.0) - 0.5) * 0.24;
   return length(vec2(end, at.y / ${DEN.half.toFixed(3)})) + rough;
 }
 `;
+/** The ground beside the hole is as dark as the cave around it. */
+export const dimGround = dim("(uDenSize > 0.0 ? caveLight(vec3(inDen(vGround), 0.0).xzy) : 1.0)");
 
 /** The floor and the walls below the ground: earth at the opening, and no light further in. */
 export function createDen(soil: Biome["soil"]) {
@@ -75,7 +99,7 @@ export function createDen(soil: Biome["soil"]) {
   geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
   geometry.setIndex(faces);
   geometry.computeVertexNormals();
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide });
+  const material = darkInside(new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }));
   const den = new Mesh(geometry, material);
   den.name = "den";
   den.receiveShadow = true;
@@ -88,58 +112,42 @@ export function createDen(soil: Biome["soil"]) {
   };
 }
 
+/** The opening as the eyes fill it: half its width, its lowest and highest eyes, and how far inside those two are. */
+const MOUTH = { half: 0.76, low: -0.02, high: 0.76, deep: -0.22, front: 0.08 };
+/** Two pairs keep this distance while there is room, and a new one tries so many places. */
+const [APART, TRIES] = [0.38, 90];
 /**
- * Where the animals sit: in rows one behind the other and each a little higher, the first ones in the middle. All of them look out
- * above the ground, for whoever stands before the cave, and below the upper edge of its opening, for whoever looks down on it.
+ * Where each pair of eyes looks out of the dark: all over the opening, as if everybody had found a ledge of their own. The upper
+ * ones are further in front, or its edge would hide them from whoever looks down on the cave. Nobody moves when another one comes.
  */
-const ROWS = { front: 0.34, back: -0.3, step: 0.13, rise: 0.075, low: 0.2 };
-/** Where each pair of eyes looks out of the dark. */
-export function eyePairs(cards: number): Array<{ x: number; y: number; z: number }> {
-  const pairs = Math.min(cards, MOST_PAIRS);
-  const columns = Math.max(1, Math.min(10, Math.ceil(Math.sqrt(pairs * 2))));
-  const rows = Math.ceil(pairs / columns);
-  const across = Math.min(0.29, 1.24 / Math.max(1, columns - 1));
-  const back = Math.min(ROWS.step, (ROWS.front - ROWS.back) / Math.max(1, rows - 1));
-  return Array.from({ length: pairs }, (_, pair) => {
-    const row = Math.floor(pair / columns);
-    const inRow = Math.min(columns, pairs - row * columns);
-    const jolt = ((pair * 7) % 5) / 5 - 0.4;
-    // Every other row looks through the gaps of the one before it.
-    const shift = rows > 1 && inRow === columns ? (row % 2 ? 0.25 : -0.25) : 0;
-    const x = ROWS.front - row * back;
-    return { x, y: ROWS.low + row * ROWS.rise + jolt * 0.04, z: ((pair % columns) - (inRow - 1) / 2 + shift) * across * 0.94 };
-  });
-}
-
-/** The head of somebody who sits in the dark: hardly to be seen, but there. It looks to +x. */
-function headShape(): BufferGeometry {
-  const parts = [
-    new SphereGeometry(0.085, 12, 9).scale(0.9, 0.95, 1),
-    new SphereGeometry(0.045, 8, 6).scale(1.2, 0.8, 1).translate(0.075, -0.03, 0),
-    new SphereGeometry(0.13, 10, 8).scale(0.9, 1, 0.95).translate(-0.06, -0.15, 0),
-    ...[-1, 1].map((side) => new ConeGeometry(0.03, 0.075, 6).rotateX(side * 0.35).translate(-0.01, 0.09, side * 0.055))
-  ];
-  const head = mergeGeometries(parts.map((part) => part.toNonIndexed()));
-  parts.forEach((part) => part.dispose());
-  return head;
-}
+const places = Array.from({ length: MOST_PAIRS }).reduce<Array<{ x: number; y: number; z: number }>>((taken, _, pair) => {
+  let best = { x: 0, y: 0, z: 0, room: -1 };
+  for (let attempt = 0; attempt < TRIES && best.room < APART; attempt += 1) {
+    // The first one looks out of the middle.
+    const [across, up] = pair === 0 ? [0, 0.4] : [hash(pair + 3, attempt + 11) * 2 - 1, hash(attempt + 29, pair + 7)];
+    // The opening is round at the top.
+    const z = across * MOUTH.half * Math.sqrt(1 - (up * 0.86) ** 2);
+    const [x, y] = [MOUTH.deep + (MOUTH.front - MOUTH.deep) * up, MOUTH.low + (MOUTH.high - MOUTH.low) * up];
+    const room = Math.min(Infinity, ...taken.map((other) => Math.hypot(other.y - y, other.z - z)));
+    if (room > best.room) {
+      best = { x, y, z, room };
+    }
+  }
+  return [...taken, { x: best.x, y: best.y, z: best.z }];
+}, []);
+export const eyePairs = (cards: number) => places.slice(0, cards);
 
 /** Whether this pair is just closing its eyes, each in its own rhythm. */
 const openness = (pair: number, now: number) => (Math.abs(((now / 1000 + pair * 1.37) % (3.1 + ((pair * 0.43) % 3))) - 0.12) < 0.12 ? 0.1 : 1);
 
-/** Everybody in the dark of a cave, in two draw calls: their eyes, and what they belong to. */
+/** Everybody in the dark of a cave, in one draw call: nothing but their eyes, so who it is stays a secret. */
 export function createEyes(cave: Object3D) {
   const [shape, material] = [new SphereGeometry(0.024, 10, 8), new MeshBasicMaterial({ color: "#ffd873", toneMapped: false })];
   const eyes = new InstancedMesh(shape, material, MOST_PAIRS * 2);
   eyes.name = "eyes";
   eyes.count = 0;
   eyes.frustumCulled = false;
-  const [headGeometry, fur] = [headShape(), new MeshBasicMaterial({ color: "#2b211b" })];
-  const heads = new InstancedMesh(headGeometry, fur, MOST_PAIRS);
-  heads.name = "heads";
-  heads.count = 0;
-  heads.frustumCulled = false;
-  cave.add(heads, eyes);
+  cave.add(eyes);
   const place = new Object3D();
   let [shown, pairs] = [0, eyePairs(0)];
   return {
@@ -149,28 +157,19 @@ export function createEyes(cave: Object3D) {
         [shown, pairs] = [cards, eyePairs(cards)];
       }
       eyes.count = pairs.length * 2;
-      heads.count = pairs.length;
       const own = size ** -0.6;
       pairs.forEach(({ x, y, z }, pair) => {
-        place.position.set(x, y, z);
-        place.scale.setScalar(own);
-        place.updateMatrix();
-        heads.setMatrixAt(pair, place.matrix);
         for (const side of [0, 1]) {
-          place.position.set(x + 0.07 * own, y + 0.015 * own, z + (side ? 0.036 : -0.036) * own);
+          place.position.set(x, y, z + (side ? 0.036 : -0.036) * own);
           place.scale.set(own, own * (still ? 1 : openness(pair, now)), own);
           place.updateMatrix();
           eyes.setMatrixAt(pair * 2 + side, place.matrix);
         }
       });
-      heads.instanceMatrix.needsUpdate = true;
       eyes.instanceMatrix.needsUpdate = true;
     },
     dispose() {
       eyes.dispose();
-      heads.dispose();
-      headGeometry.dispose();
-      fur.dispose();
       shape.dispose();
       material.dispose();
     }

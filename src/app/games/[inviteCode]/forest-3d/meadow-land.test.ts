@@ -83,3 +83,26 @@ describe("the grass of the meadow", () => {
     expect(awayFromTrees({ ...at, ragged: -9 }, [[0, 0]])).toBe(0);
   });
 });
+
+describe("the clearing in the meadow", () => {
+  const flats = flatsFor(2);
+  const relief = reliefOf(landAround(flats), 420);
+  const tones = [fieldOf(), fieldOf(), fieldOf()];
+
+  it("has less and less grass towards the cards, which lie in the open", () => {
+    const { wild } = grassOn(relief, flats, 2, tones, 0.27);
+    const between = (from: number, to: number) => wild.filter(({ x, z }) => Math.hypot(x, z) >= from && Math.hypot(x, z) < to);
+    const thick = ([from, to]: number[]) => between(from, to).length / (to ** 2 - from ** 2);
+    const rings = [[9, 9.9], [8, 9], [7, 8], [6, 7]].map(thick);
+    rings.slice(1).forEach((ring, index) => expect(ring).toBeLessThan(rings[index]));
+    expect(rings[3]).toBeGreaterThan(0);
+    expect(between(0, 5.9)).toHaveLength(0);
+  });
+
+  it("lies on the hills, which make room for holes only below the land of the players", () => {
+    const position = relief.geometry(tones).getAttribute("position");
+    const heights = (x: number, z: number) => Array.from({ length: position.count }, (_, corner) => corner).filter((corner) => Math.hypot(position.getX(corner) - x, position.getZ(corner) - z) < 1).map((corner) => position.getY(corner));
+    expect(Math.min(...heights(0, 0))).toBeGreaterThan(-0.1);
+    expect(Math.max(...heights(flats[0].x, flats[0].z))).toBeLessThan(-1.5);
+  });
+});

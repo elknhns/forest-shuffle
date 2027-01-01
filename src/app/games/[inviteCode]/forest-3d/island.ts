@@ -26,6 +26,7 @@ import { outlineOf } from "./outline";
 import { encircles } from "./plant-ring";
 import { caveStone, createRocks, nestStone } from "./rocks";
 import { createSeasonGround } from "./season-ground";
+import { createSteam } from "./steam";
 import { isInTheWay, saplingShape, treeShape, type Sight } from "./sight";
 import type { Season } from "./snow";
 import { perchOf, turnOf } from "./tree-turn";
@@ -144,6 +145,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
   const rocks = createRocks(group, biome, outline, snow, isMeadow ? ROCKY : undefined);
   const litter = createLitter(group, snow, season.litter, still);
   const seasonGround = createSeasonGround(group, outline, season);
+  const steam = createSteam(group, outline, season.steam);
   const blades = createMovingMaterial({ kind: "sway", amount: 0.05 }, 0.25, 0, season, undefined, "grass");
   blades.picture.side = FrontSide;
   const { banner, dispose: disposeBanner } = createBanner(name, biome);
@@ -657,6 +659,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
     ground.resize(radius);
     rocks.show(trees, radius);
     seasonGround.show({ trees, radius });
+    steam.show({ trees, radius });
     const { x, z, radius: wide } = heart();
     bounds.position.set(x, 3.1, z);
     bounds.scale.set(wide, 1, wide);
@@ -705,6 +708,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
     // The season reaches an island whether or not anybody is near it.
     litter.tend(tended);
     seasonGround.update();
+    steam.update(presence);
     veil(now);
     if (!tended && !lit && now - updatedAt < IDLE_PACE && [...items.values()].every(({ arrived }) => arrived)) {
       return;
@@ -860,6 +864,7 @@ export function createIsland({ name, biome, seat, season, environment, still, cl
       rocks.dispose();
       litter.dispose();
       seasonGround.dispose();
+      steam.dispose();
       nestStones?.dispose();
       cobble.dispose();
     }

@@ -1280,6 +1280,10 @@ describe("winter in the world", () => {
     expect(shown("flowers")).toEqual([false, true, false]);
     expect(shown("snow-hills")).toEqual([true, false, true]);
     expect(flakes()).toBe(0);
+    // Steam rises where the snow has melted, and is gone soon after.
+    expect(shown("steam")).toEqual([false, true, false]);
+    draw(6000);
+    expect(shown("steam")).toEqual([false, false, false]);
     world.bloom(null);
     draw(3000);
     depths().forEach((depth) => expect(depth).toBeCloseTo(0.45));
