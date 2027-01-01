@@ -19,19 +19,25 @@ describe("the cave", () => {
     expect(denHalf(-1.2)).toBe(0);
   });
 
-  it.each([1, 2, 8, 20, 45, 60])("lets %i animals look out side by side, seen from the front and from above", (cards) => {
+  it.each([1, 2, 8, 20, 45, 60])("lets %i animals look out all over its opening, seen from the front and from above", (cards) => {
     const pairs = eyePairs(cards);
     expect(pairs).toHaveLength(cards);
     pairs.forEach((pair, index) => {
       expect(Math.abs(pair.z)).toBeLessThan(0.8);
-      // Inside the cave and above the ground, so the edge of the hole hides nobody.
-      expect(pair.x).toBeLessThan(0.4);
-      expect(pair.y).toBeGreaterThan(0.12);
+      // Well inside, where no light comes.
+      expect(pair.x).toBeLessThan(0.11);
       // The camera looks down at this slope, past the upper edge of the opening.
       expect(pair.y).toBeLessThan(1.13 - (0.88 - pair.x) * 0.42);
       for (const other of pairs.slice(index + 1)) {
-        expect(Math.hypot(pair.x - other.x, pair.y - other.y, pair.z - other.z)).toBeGreaterThan(0.09);
+        expect(Math.hypot(pair.y - other.y, pair.z - other.z)).toBeGreaterThan(0.07);
       }
     });
+  });
+
+  it("spreads the eyes from the floor to the roof, and moves nobody when another one comes", () => {
+    const heights = eyePairs(8).map(({ y }) => y);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.45);
+    expect(eyePairs(20).slice(0, 8)).toEqual(eyePairs(8));
+    expect(eyePairs(90)).toHaveLength(60);
   });
 });

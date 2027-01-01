@@ -10,6 +10,8 @@ import { createMovingMaterial } from "./moving-material";
 import { createPlanting } from "./planting";
 import { caveStone, nestStone } from "./rocks";
 import { createSpotMarks } from "./spot-marks";
+import { blanketOf, driftMaterial } from "./snow-blanket";
+import { createSteam } from "./steam";
 import { beamOn } from "./sunbeams";
 
 /** A box with a colour for each of its corners, like every model. */
@@ -64,6 +66,16 @@ export function createExtras() {
 
   const litter = createLitter(pictures, snow, snow, false);
   litter.show(layoutForest([{ id: "extra", cardId: "oak-1", slots: { top: [], bottom: [], left: [], right: [] } }]), true);
+  const drift = new Mesh(blanketOf([{ x: 0, z: 0, wide: 1, high: 0.3, turn: 0 }], 3, () => 1), driftMaterial(snow));
+  drift.name = "snow-hills";
+  drift.receiveShadow = true;
+  pictures.add(drift);
+  materials.push(drift.material);
+  undo.push(() => drift.geometry.dispose());
+  const steam = createSteam(pictures, () => 1, snow);
+  steam.show({ trees: [], radius: 2 });
+  steam.update(1);
+  undo.push(() => steam.dispose());
   const light = createAwakening(new Vector3());
   const planting = createPlanting();
   planting.dig(pictures, new Vector3(), biomeOf(0).soil, 0, 0);

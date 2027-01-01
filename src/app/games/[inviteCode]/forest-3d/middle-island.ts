@@ -56,7 +56,7 @@ function placesFor(count: number): Vector3[] {
 export function createMiddleIsland(scene: Scene, snow: Snow, onLoaded: () => void, environment: Environment = FIRST_ENVIRONMENT) {
   const group = new Group();
   group.name = MIDDLE;
-  const ground = createGround(group, environment === "meadow" ? sand : stone, middleOutline, { snow, spring: { value: 0 } }, null, environment === "canyon");
+  const ground = createGround(group, environment === "meadow" ? sand : stone, middleOutline, { snow, spring: { value: 0 } }, null, environment === "canyon", environment === "meadow");
   ground.resize(MIDDLE_RADIUS);
   ground.paint([]);
   /** Everything that lies on the ground. */

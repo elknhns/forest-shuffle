@@ -4,7 +4,7 @@ import { burrowAt, DEPTH, heapAt, HILLS, holeAt, holeOf, VISIT } from "./burrow"
 import { moundAt } from "./crowd";
 import type { Place } from "./motion";
 
-const place: Place = { room: { out: 0.76, aside: 0.8 }, height: 0, seed: 0.37 };
+const place: Place = { room: { out: 0.76, aside: 0.8 }, height: 0, seed: 0.37, tree: { away: 1.05, top: 6 } };
 const heaps = (time: number, at = place) => Array.from({ length: HILLS }, (_, hole) => heapAt(at, hole, time));
 
 describe("the mole", () => {
@@ -22,6 +22,20 @@ describe("the mole", () => {
       expect(holes.slice(0, HILLS)).toEqual([0, 1, 2, 3, 4]);
       expect(new Set(holes.slice(HILLS)).size).toBe(HILLS);
       holes.slice(1).forEach((hole, index) => expect(hole).not.toBe(holes[index]));
+    }
+  });
+
+  it("digs its holes all the way around the trunk, and goes around it from one to the next", () => {
+    for (const seed of [0.1, 0.37, 0.8]) {
+      const at = { ...place, seed };
+      const angles = Array.from({ length: HILLS }, (_, hole) => holeAt(at, hole)).map(({ out, aside }) => Math.atan2(aside, out + 1.05)).sort((a, b) => a - b);
+      const gaps = angles.map((angle, index) => (index ? angle - angles[index - 1] : angle - angles[HILLS - 1] + Math.PI * 2));
+      expect(Math.max(...gaps)).toBeLessThan(2);
+      expect(Math.min(...gaps)).toBeGreaterThan(0.5);
+      for (let time = 0; time < 300; time += 0.1) {
+        const { out, aside } = burrowAt(at, time);
+        expect(Math.hypot(out + 1.05, aside)).toBeGreaterThan(1);
+      }
     }
   });
 

@@ -4,7 +4,8 @@ import { Modal } from "@mantine/core";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { getSpecies, type CardFace } from "../../../game/engine/cards";
-import styles from "./game-table.module.css";
+import styles from "./card-details.module.css";
+import { CardText, wideImages } from "./followed-card";
 import { ribbons, TreeSymbol } from "./symbols";
 
 const HOLD_MS = 450;
@@ -95,32 +96,37 @@ export function useReadingHint(turn: number | null): { hint: string | null; lear
   return { hint, learned };
 }
 
-/** Everything that is printed on a card, large enough to be read on a phone. */
+/** How the pieces of a card lie: a whole one, two beside each other, or one above the other. */
+const shapeOf = (faces: CardFace[]) => (faces.length < 2 ? "whole" : wideImages.has(faces[0].image) ? "stacked" : "beside");
+
+/** A card over the darkened table, as it looks when the camera follows an animal: the whole card, and what each piece says next to that piece. */
 export function CardDetails({ faces, onClose }: { faces: CardFace[]; onClose: () => void }) {
-  // While the window closes, the card is still seen in it.
+  // While it fades, the card is still seen.
   const last = useRef(faces);
   if (faces.length > 0) {
     last.current = faces;
   }
   return (
-    <Modal centered onClose={onClose} opened={faces.length > 0} title="Card details">
-      {last.current.map((face) => {
-        const { name, cost, text, bonus } = getSpecies(face.species);
-        const { name: symbol } = ribbons[face.symbol];
-        return (
-          <div className={styles.inspect} key={face.image}>
+    <Modal.Root fullScreen onClose={onClose} opened={faces.length > 0} transitionProps={{ transition: "fade", duration: 220 }}>
+      <Modal.Content aria-label="Card details" classNames={{ content: styles.details }} onClick={onClose}>
+        <div className={styles.card} data-shape={shapeOf(last.current)}>
+          <div className={styles.pieces} data-wide={wideImages.has(last.current[0]?.image)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt="" src={face.image} />
-            <div>
-              <strong>{name}</strong>
-              <p>{cost === 0 ? "Free to play" : `Costs ${cost} card${cost === 1 ? "" : "s"}`}</p>
-              <p className={styles.symbol}><TreeSymbol symbol={face.symbol} /> {symbol} symbol</p>
-              <p>{text}</p>
-              {bonus && cost > 0 ? <p className="hint">You get the bonus when every card you pay with shows the {symbol} symbol.</p> : null}
-            </div>
+            {last.current.map(({ image }) => <img alt="" key={image} src={image} />)}
           </div>
-        );
-      })}
-    </Modal>
+          {last.current.map((face) => {
+            const { cost, bonus } = getSpecies(face.species);
+            const { name: symbol } = ribbons[face.symbol];
+            return (
+              <CardText face={face} key={face.image}>
+                <p className={styles.symbol}><TreeSymbol symbol={face.symbol} /> {symbol} symbol</p>
+                {bonus && cost > 0 ? <p className={styles.hint}>You get the bonus when every card you pay with shows the {symbol} symbol.</p> : null}
+              </CardText>
+            );
+          })}
+        </div>
+        <button aria-label="Close card details" className={styles.close} onClick={onClose} type="button">×</button>
+      </Modal.Content>
+    </Modal.Root>
   );
 }

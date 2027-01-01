@@ -207,12 +207,6 @@
 .table[data-reading="true"] > :is(.top, .bottom) { visibility: hidden; opacity: 0; }
 .table[data-reading="true"] > .top { translate: 0 -40px; }
 .table[data-reading="true"] > .bottom { translate: 0 60px; }
-.inspect { display: flex; align-items: center; gap: 16px; }
-.inspect + .inspect { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-.inspect img { flex: 0 0 auto; max-width: 46%; max-height: min(300px, 38dvh); border-radius: 8px; object-fit: contain; }
-.inspect strong { font-size: 1.25rem; }
-.inspect p { margin: 5px 0 0; line-height: 1.35; }
-.symbol { --size: 24px; display: flex; align-items: center; gap: 7px; }
 .lying { flex: 0 0 auto; touch-action: pan-x pan-y; user-select: none; -webkit-touch-callout: none; }
 .lying > :disabled { pointer-events: none; }
 

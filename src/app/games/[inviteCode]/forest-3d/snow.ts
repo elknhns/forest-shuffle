@@ -55,6 +55,8 @@ export function createCover() {
       }
     },
     isTurning: () => change !== null,
+    /** How deep it will lie in the end. */
+    goal: () => change?.to ?? snow.value,
     update(now: number) {
       if (change) {
         change.since ??= now;
@@ -70,26 +72,48 @@ export function createCover() {
 const litterLeft = [1, 0.4, 0, 0] as const;
 const driftsAt = [0, 0, 0, 1] as const;
 
+/** For so long steam rises from a place whose snow melts, in milliseconds. */
+export const STEAM_MS = 5200;
+
 /** Everything a season does to one island; all of it spreads like the snow. */
 export function createSeason() {
   const covers = { snow: createCover(), litter: createCover(), drifts: createCover(), spring: createCover() };
   const all = Object.values(covers);
+  /** How far the steam has come, from 0 to 1; 0 is also when there is none. */
+  const steam: Snow = { value: 0 };
+  let melting: { delay: number; since: number | null } | null = null;
   return {
     snow: covers.snow.snow,
     litter: covers.litter.snow,
     drifts: covers.drifts.snow,
     /** 1 when the forest of a winner is in bloom. */
     spring: covers.spring.snow,
+    steam,
     /** `stage` is the number of winter cards; `blooms` ends every winter. */
     turn(stage: number, blooms: boolean, far: number, calm: boolean) {
-      covers.snow.turn(blooms ? 0 : snowDepth[stage], far, calm);
+      const depth = blooms ? 0 : snowDepth[stage];
+      if (calm || depth > 0) {
+        melting = null;
+        steam.value = 0;
+      } else if (covers.snow.goal() > 0) {
+        melting = { delay: far * (SPREAD_MS - COVER_MS), since: null };
+      }
+      covers.snow.turn(depth, far, calm);
       covers.litter.turn(blooms ? 0 : litterLeft[stage], far, calm);
       covers.drifts.turn(blooms ? 0 : driftsAt[stage], far, calm);
       covers.spring.turn(blooms ? 1 : 0, far, calm);
     },
-    isTurning: () => all.some((cover) => cover.isTurning()),
+    isTurning: () => melting !== null || all.some((cover) => cover.isTurning()),
     update(now: number) {
       all.forEach((cover) => cover.update(now));
+      if (melting) {
+        melting.since ??= now;
+        steam.value = Math.max(0, (now - melting.since - melting.delay) / STEAM_MS);
+        if (steam.value >= 1) {
+          melting = null;
+          steam.value = 0;
+        }
+      }
     }
   };
 }

@@ -30,7 +30,7 @@ describe("the warm-up", () => {
 
   it("knows what happens around a card, the leaves on the ground and the snow", () => {
     const extras = createExtras();
-    expect(["dig", "awakening", "marks", "leaves", "snow"].filter((name) => !extras.pictures.getObjectByName(name))).toEqual([]);
+    expect(["dig", "awakening", "marks", "leaves", "snow", "snow-hills", "steam"].filter((name) => !extras.pictures.getObjectByName(name))).toEqual([]);
     extras.dispose();
   });
 

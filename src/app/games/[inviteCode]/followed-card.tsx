@@ -32,7 +32,7 @@ export function useCover(reading: boolean, bars: Insets): Insets {
 }
 
 /** The halves above and below a tree are wide, all other cards are tall. */
-const wideImages = new Set(baseCards.flatMap((card) => (card.kind === "split" && card.axis === "vertical" ? Object.values(card.faces).map((face) => face?.image) : [])));
+export const wideImages: ReadonlySet<string | undefined> = new Set(baseCards.flatMap((card) => (card.kind === "split" && card.axis === "vertical" ? Object.values(card.faces).map((face) => face?.image) : [])));
 
 /** One line for each effect, with what it gives in front. */
 export function effectLines(text: string): Array<{ gives: string; rest: string }> {
@@ -43,21 +43,29 @@ export function effectLines(text: string): Array<{ gives: string; rest: string }
   });
 }
 
+/** What a card says, in large letters for a dark picture. */
+export function CardText({ face, children }: { face: CardFace; children?: React.ReactNode }) {
+  const { name, cost, text } = getSpecies(face.species);
+  return (
+    <div className={styles.text}>
+      <h2 className="display">{name}</h2>
+      <p className={styles.cost}>{cost === 0 ? "Free to play" : `Costs ${cost} card${cost === 1 ? "" : "s"}`}</p>
+      {effectLines(text).map(({ gives, rest }) => <p key={gives + rest}>{gives ? <strong>{gives}</strong> : null}{rest}</p>)}
+      {children}
+    </div>
+  );
+}
+
 /** The card of the animal or tree that the camera stays with, lying on the picture itself without a frame. */
 export function FollowedCard({ face, onClose }: { face: CardFace; onClose: () => void }) {
   const content = useRef<HTMLDivElement>(null);
   useSlide(content, "right");
-  const { name, cost, text } = getSpecies(face.species);
   return (
-    <aside aria-label={name} className={styles.followed}>
+    <aside aria-label={getSpecies(face.species).name} className={styles.followed}>
       <div className={styles.content} data-wide={wideImages.has(face.image)} ref={content}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img alt="" src={face.image} />
-        <div>
-          <h2 className="display">{name}</h2>
-          <p className={styles.cost}>{cost === 0 ? "Free to play" : `Costs ${cost} card${cost === 1 ? "" : "s"}`}</p>
-          {effectLines(text).map(({ gives, rest }) => <p key={gives + rest}>{gives ? <strong>{gives}</strong> : null}{rest}</p>)}
-        </div>
+        <CardText face={face} />
       </div>
       <button aria-label="Back to the forest" onClick={onClose} type="button">×</button>
     </aside>

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import React, { useRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { baseCards } from "../../../game/engine/cards";
+import { baseCards, getSpecies } from "../../../game/engine/cards";
 import { applyAction } from "../../../game/engine/engine";
 import type { EventView } from "../../../game/engine/events";
 import { playOptions } from "../../../game/engine/options";
@@ -12,6 +12,8 @@ import type { GameState } from "../../../game/engine/state";
 import { cardPicker, testGame, testTree } from "../../../game/engine/testing";
 import { viewGame } from "../../../game/engine/view";
 import type { ForestWorld } from "./forest-3d/world";
+import { cardFaces } from "./card-art";
+import { CardDetails } from "./card-details";
 import { GameTable, type SceneHandlers } from "./game-table";
 import { Hand } from "./hand";
 import { useGame } from "./use-game";
@@ -873,6 +875,17 @@ describe("game table", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Deck and clearing/ }));
     fireEvent.contextMenu(button("Take Birch from the clearing"));
     expect(await screen.findByText("Free to play")).toBeTruthy();
+  });
+
+  it("shows a card with two halves as a whole, with the text of each half", async () => {
+    const onClose = vi.fn();
+    const faces = cardFaces(cardPicker().dweller("european-hare", "left"));
+    render(<MantineProvider><CardDetails faces={faces} onClose={onClose} /></MantineProvider>);
+    const dialog = await screen.findByRole("dialog", { name: "Card details" });
+    expect(within(dialog).getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(faces.map(({ species }) => getSpecies(species).name));
+    expect([...dialog.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual(faces.map(({ image }) => image));
+    fireEvent.click(dialog);
+    expect(onClose).toHaveBeenCalled();
   });
 
   it("reads a card that is held, without choosing it, and not one that is pulled", () => {
